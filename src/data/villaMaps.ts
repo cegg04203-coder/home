@@ -3,11 +3,14 @@ import type { FloorId, FurnitureCollision, FurnitureInstance, SeatSlot, Vec2 } f
 export interface FloorZoneRect {
   kind:
     | 'wood'
+    | 'aged_wood'
     | 'kitchen_tile'
     | 'rug_living'
     | 'rug_entry'
     | 'rug_bedroom'
     | 'rug_study'
+    | 'rug_cellar'
+    | 'rug_nook'
     | 'balcony_deck'
     | 'gallery_runner';
   x: number;
@@ -30,6 +33,7 @@ export interface FloorMapConfig {
   diningTableSlots?: Vec2[];
   hasBalconyRailing?: boolean;
   hasStringLights?: boolean;
+  isBasement?: boolean;
 }
 
 export const FLOOR_1_MAP: FloorMapConfig = {
@@ -92,12 +96,12 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       colliders: [{ x: 6.5, y: 2.6, w: 1.8, h: 1.3 }],
     },
 
-    // === 2. 三层别墅观光电梯 ===
+    // === 2. 四层别墅观光电梯 ===
     {
       id: 'f1_elevator',
       floor: 1,
       spriteKey: 'elevator',
-      label: '别墅电梯（选择 1F / 2F / 3F）',
+      label: '别墅电梯（选择 B1 / 1F / 2F / 3F）',
       x: 11.2,
       y: 2.2,
       scale: 1.0,
@@ -387,12 +391,12 @@ export const FLOOR_2_MAP: FloorMapConfig = {
   ],
   windows: [{ wall: 'left', start: 5.2, end: 11.5 }],
   furniture: [
-    // === 1. 三层别墅电梯 ===
+    // === 1. 四层别墅电梯 ===
     {
       id: 'f2_elevator',
       floor: 2,
       spriteKey: 'elevator',
-      label: '别墅电梯（选择 1F / 2F / 3F）',
+      label: '别墅电梯（选择 B1 / 1F / 2F / 3F）',
       x: 11.2,
       y: 2.2,
       scale: 1.0,
@@ -662,12 +666,12 @@ export const FLOOR_3_MAP: FloorMapConfig = {
     { wall: 'left', start: 3.8, end: 10.6 },
   ],
   furniture: [
-    // === 1. 三层别墅电梯 ===
+    // === 1. 四层别墅电梯 ===
     {
       id: 'f3_elevator',
       floor: 3,
       spriteKey: 'elevator',
-      label: '别墅电梯（选择 1F / 2F / 3F）',
+      label: '别墅电梯（选择 B1 / 1F / 2F / 3F）',
       x: 11.2,
       y: 2.2,
       scale: 1.0,
@@ -938,9 +942,282 @@ export const FLOOR_3_MAP: FloorMapConfig = {
   ],
 };
 
-export const ALL_FLOOR_MAPS: FloorMapConfig[] = [FLOOR_1_MAP, FLOOR_2_MAP, FLOOR_3_MAP];
+export const FLOOR_B1_MAP: FloorMapConfig = {
+  floor: 0,
+  title: 'B1 · 私密地下听音室与珍藏角落',
+  shortTitle: 'B1 · 私密地下室',
+  subtitle: '暖黄壁灯、做旧深木地板、懒人沙发听音角、时光珍藏展示柜与双人秘密角落',
+  spawnPos: { x: 11.2, y: 4.8 },
+  elevatorArrivalPos: { x: 11.2, y: 4.8 },
+  bounds: { minX: 1.0, maxX: 23.0, minY: 1.0, maxY: 23.0 },
+  isBasement: true,
+  windows: [],
+  zones: [
+    { kind: 'aged_wood', x: 0, y: 0, w: 24, h: 24 },
+    { kind: 'rug_cellar', x: 1.8, y: 7.4, w: 9.2, h: 9.8 },
+    { kind: 'gallery_runner', x: 13.4, y: 2.6, w: 8.4, h: 4.4 },
+    { kind: 'rug_nook', x: 12.6, y: 13.0, w: 9.2, h: 8.6 },
+  ],
+  furniture: [
+    // === 1. 四层别墅电梯 ===
+    {
+      id: 'b1_elevator',
+      floor: 0,
+      spriteKey: 'elevator',
+      label: '别墅电梯（选择 B1 / 1F / 2F / 3F）',
+      x: 11.2,
+      y: 2.2,
+      scale: 1.0,
+      occluder: true,
+      interaction: 'elevator',
+      interactionRadius: 3.0,
+      colliders: [{ x: 10.0, y: 1.0, w: 2.4, h: 2.1 }],
+    },
+
+    // === 2. 黑胶听音角 & 舒适懒人沙发 ===
+    {
+      id: 'b1_fireplace',
+      floor: 0,
+      spriteKey: 'fireplace',
+      label: '地下室砖砌暖炉',
+      x: 6.2,
+      y: 7.4,
+      scale: 1.06,
+      occluder: true,
+      lightKey: 'fireplace',
+      colliders: [{ x: 5.3, y: 6.6, w: 1.8, h: 1.4 }],
+    },
+    {
+      id: 'b1_vinyl_radio',
+      floor: 0,
+      spriteKey: 'radio',
+      label: '地下室黑胶听音台（白噪音 / 音乐共享）',
+      x: 2.3,
+      y: 9.8,
+      scale: 0.98,
+      occluder: true,
+      interaction: 'radio',
+      interactionRadius: 2.7,
+      colliders: [{ x: 1.6, y: 9.0, w: 1.4, h: 1.5 }],
+    },
+    {
+      id: 'b1_lamp_audio',
+      floor: 0,
+      spriteKey: 'floor_lamp',
+      label: '听音角暖黄落地灯',
+      x: 9.6,
+      y: 8.2,
+      scale: 1.02,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 9.1, y: 7.7, w: 0.9, h: 0.9 }],
+    },
+    {
+      id: 'b1_beanbag_1',
+      floor: 0,
+      spriteKey: 'beanbag',
+      label: '焦糖绒面懒人沙发（左 · 窝着听歌）',
+      x: 4.5,
+      y: 12.6,
+      scale: 1.0,
+      footYOffset: -10,
+      occluder: false,
+      interaction: 'seat',
+      interactionRadius: 2.7,
+      colliders: [{ x: 3.7, y: 11.9, w: 1.6, h: 1.4 }],
+      seats: [
+        {
+          id: 'b1_beanbag_left',
+          kind: 'sit',
+          seatPos: { x: 4.5, y: 12.6 },
+          exitPos: { x: 4.5, y: 14.5 },
+          dir: 'SE',
+          label: '左侧懒人沙发',
+          drawOffsetX: 2,
+          drawOffsetY: -6,
+        },
+      ],
+    },
+    {
+      id: 'b1_beanbag_2',
+      floor: 0,
+      spriteKey: 'beanbag',
+      label: '鼠尾草绒面懒人沙发（右 · 并肩发呆）',
+      x: 7.9,
+      y: 12.6,
+      scale: 1.0,
+      flipX: true,
+      footYOffset: -10,
+      occluder: false,
+      interaction: 'seat',
+      interactionRadius: 2.7,
+      colliders: [{ x: 7.1, y: 11.9, w: 1.6, h: 1.4 }],
+      seats: [
+        {
+          id: 'b1_beanbag_right',
+          kind: 'sit',
+          seatPos: { x: 7.9, y: 12.6 },
+          exitPos: { x: 7.9, y: 14.5 },
+          dir: 'SE',
+          label: '右侧懒人沙发',
+          drawOffsetX: 2,
+          drawOffsetY: -6,
+        },
+      ],
+    },
+    {
+      id: 'b1_plant_left',
+      floor: 0,
+      spriteKey: 'plant_monstera',
+      label: '阴生龟背竹',
+      x: 2.2,
+      y: 16.4,
+      scale: 0.96,
+      occluder: true,
+      colliders: [{ x: 1.7, y: 15.9, w: 1.0, h: 1.0 }],
+    },
+
+    // === 3. 珍藏储藏柜与收藏展示区 ===
+    {
+      id: 'b1_shelf_l',
+      floor: 0,
+      spriteKey: 'bookshelf',
+      label: '典藏旧书柜（翻阅治愈书摘）',
+      x: 14.4,
+      y: 4.2,
+      scale: 1.08,
+      occluder: true,
+      interaction: 'bookshelf',
+      interactionRadius: 2.6,
+      colliders: [{ x: 13.5, y: 3.4, w: 1.8, h: 1.4 }],
+    },
+    {
+      id: 'b1_cabinet',
+      floor: 0,
+      spriteKey: 'cabinet',
+      label: '暖木时光珍藏柜（查看小屋纪念藏品）',
+      x: 17.8,
+      y: 4.2,
+      scale: 1.0,
+      occluder: true,
+      interaction: 'collection_cabinet',
+      interactionRadius: 2.9,
+      colliders: [{ x: 16.6, y: 3.3, w: 2.4, h: 1.6 }],
+    },
+    {
+      id: 'b1_shelf_r',
+      floor: 0,
+      spriteKey: 'bookshelf',
+      label: '黑胶与手办储藏架',
+      x: 21.1,
+      y: 4.6,
+      scale: 1.06,
+      occluder: true,
+      colliders: [{ x: 20.2, y: 3.8, w: 1.8, h: 1.4 }],
+    },
+    {
+      id: 'b1_lamp_vault',
+      floor: 0,
+      spriteKey: 'floor_lamp',
+      label: '展示区暖光灯',
+      x: 21.4,
+      y: 8.6,
+      scale: 1.0,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 20.9, y: 8.1, w: 0.9, h: 0.9 }],
+    },
+
+    // === 4. 双人私密休闲小角落 ===
+    {
+      id: 'b1_divider_shelf',
+      floor: 0,
+      spriteKey: 'bookshelf',
+      label: '半隔断收纳书柜',
+      x: 11.4,
+      y: 13.6,
+      scale: 1.02,
+      occluder: true,
+      colliders: [{ x: 10.5, y: 12.8, w: 1.8, h: 1.4 }],
+    },
+    {
+      id: 'b1_secret_sofa',
+      floor: 0,
+      spriteKey: 'sofa',
+      label: '双人秘密角落沙发（并肩独处）',
+      x: 16.6,
+      y: 15.2,
+      scale: 1.12,
+      footYOffset: -14,
+      occluder: false,
+      interaction: 'seat',
+      interactionRadius: 2.8,
+      colliders: [{ x: 15.0, y: 14.4, w: 3.3, h: 1.5 }],
+      seats: [
+        {
+          id: 'b1_sofa_left',
+          kind: 'sit',
+          seatPos: { x: 16.0, y: 15.6 },
+          exitPos: { x: 16.0, y: 17.1 },
+          dir: 'SE',
+          label: '秘密角落左侧',
+          drawOffsetX: -4,
+          drawOffsetY: -12,
+        },
+        {
+          id: 'b1_sofa_right',
+          kind: 'sit',
+          seatPos: { x: 17.2, y: 14.7 },
+          exitPos: { x: 17.6, y: 17.1 },
+          dir: 'SE',
+          label: '秘密角落右侧',
+          drawOffsetX: 2,
+          drawOffsetY: -10,
+        },
+      ],
+    },
+    {
+      id: 'b1_tea_table',
+      floor: 0,
+      spriteKey: 'coffee_table',
+      label: '私密休闲茶几（五子棋 / 像素你画我猜）',
+      x: 17.0,
+      y: 19.0,
+      scale: 1.04,
+      interaction: 'minigames',
+      interactionRadius: 2.7,
+      colliders: [{ x: 15.7, y: 18.2, w: 2.6, h: 1.5 }],
+    },
+    {
+      id: 'b1_lamp_nook',
+      floor: 0,
+      spriteKey: 'floor_lamp',
+      label: '角落暖黄落地灯',
+      x: 20.6,
+      y: 15.6,
+      scale: 1.02,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 20.1, y: 15.1, w: 0.9, h: 0.9 }],
+    },
+    {
+      id: 'b1_plant_nook',
+      floor: 0,
+      spriteKey: 'plant_monstera',
+      label: '角落绿植',
+      x: 13.4,
+      y: 19.8,
+      scale: 0.96,
+      occluder: true,
+      colliders: [{ x: 12.9, y: 19.3, w: 1.0, h: 1.0 }],
+    },
+  ],
+};
+
+export const ALL_FLOOR_MAPS: FloorMapConfig[] = [FLOOR_B1_MAP, FLOOR_1_MAP, FLOOR_2_MAP, FLOOR_3_MAP];
 
 export function getFloorMap(floor: FloorId): FloorMapConfig {
+  if (floor === 0) return FLOOR_B1_MAP;
   if (floor === 2) return FLOOR_2_MAP;
   if (floor === 3) return FLOOR_3_MAP;
   return FLOOR_1_MAP;

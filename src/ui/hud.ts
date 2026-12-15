@@ -1,12 +1,24 @@
-import type { CharacterId, ChatMessage, ConnectionStatus, CostumeId, EmoteId, FloorId, HeldItem } from '../types';
+import {
+  formatFloorCode,
+  type CharacterId,
+  type ChatMessage,
+  type ConnectionStatus,
+  type CostumeId,
+  type EmoteId,
+  type FloorId,
+  type HeldItem,
+  type TimeOfDay,
+} from '../types';
 import { ROOM_PREFIX } from '../systems/network';
 import { getCostumeDef } from '../engine/costumeBaker';
+import { formatLocalClock, getTimeOfDayMeta } from '../systems/timeOfDay';
 
 export interface HudCallbacks {
   onSendChat: (text: string) => void;
   onEmote: (emote: EmoteId) => void;
   onPrimaryAction: () => void;
   onOpenWardrobe: () => void;
+  onOpenEnvControl: () => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
   onCreateRoom: (customCode?: string) => void;
@@ -25,6 +37,7 @@ export class VillaHud {
   private cb: HudCallbacks;
 
   private floorPillEl!: HTMLDivElement;
+  private timeBtnEl!: HTMLButtonElement;
   private connDotEl!: HTMLSpanElement;
   private connTextEl!: HTMLSpanElement;
   private chatBoxEl!: HTMLDivElement;
@@ -63,6 +76,7 @@ export class VillaHud {
       <div class="hud-top">
         <div class="hud-group">
           <div class="hud-pill" id="hud-floor-pill">🏠 1F · 暖木大客厅与厨房</div>
+          <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
         </div>
 
         <div class="hud-group">
@@ -115,6 +129,7 @@ export class VillaHud {
     `;
 
     this.floorPillEl = this.root.querySelector('#hud-floor-pill')!;
+    this.timeBtnEl = this.root.querySelector('#hud-time-btn')!;
     this.connDotEl = this.root.querySelector('#hud-conn-dot')!;
     this.connTextEl = this.root.querySelector('#hud-conn-text')!;
     this.chatBoxEl = this.root.querySelector('#chat-box')!;
@@ -126,6 +141,7 @@ export class VillaHud {
     this.joyZone = this.root.querySelector('#joystick-zone')!;
     this.joyKnob = this.root.querySelector('#joystick-knob')!;
 
+    this.root.querySelector('#hud-time-btn')!.addEventListener('click', () => this.cb.onOpenEnvControl());
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
@@ -222,16 +238,29 @@ export class VillaHud {
 
   public updateFloor(floor: FloorId, status: ConnectionStatus): void {
     const label =
-      floor === 1
-        ? '🏠 1F · 客厅与开放厨房'
-        : floor === 2
-          ? '🏡 2F · 主卧、画廊与阳台'
-          : '✨ 3F · 阁楼书房与观星露台';
+      floor === 0
+        ? '🕯️ B1 · 私密地下听音收藏室'
+        : floor === 1
+          ? '🏠 1F · 客厅与开放厨房'
+          : floor === 2
+            ? '🏡 2F · 主卧、画廊与阳台'
+            : '✨ 3F · 阁楼书房与观星露台';
     const partnerTag =
       status.phase === 'connected'
-        ? ` ｜ 伙伴在 ${status.remoteFloor}F`
+        ? ` ｜ 伙伴在 ${formatFloorCode(status.remoteFloor)}`
         : '';
     this.floorPillEl.textContent = `${label}${partnerTag}`;
+  }
+
+  public updateTimeBadge(tod: TimeOfDay, autoMode: boolean, floor: FloorId): void {
+    const meta = getTimeOfDayMeta(tod);
+    if (floor === 0) {
+      this.timeBtnEl.textContent = autoMode ? `🕯️ B1私密光 · 自动 ${formatLocalClock()}` : `🕯️ B1私密光 · 手动`;
+      return;
+    }
+    this.timeBtnEl.textContent = autoMode
+      ? `${meta.icon} 自动 ${formatLocalClock()}`
+      : `${meta.icon} 手动·${meta.label.slice(-2)}`;
   }
 
   public updateConnection(status: ConnectionStatus, currentFloor: FloorId): void {
@@ -354,7 +383,7 @@ export class VillaHud {
           <div style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
               status.phase === 'connected'
-                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 点对点直连（延迟 ${status.pingMs ?? '--'}ms，位于 ${status.remoteFloor}F）`
+                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 点对点直连（延迟 ${status.pingMs ?? '--'}ms，位于 ${formatFloorCode(status.remoteFloor)}）`
                 : '🟡 等待伙伴输入房间码加入...（房主建房后将自动把便签与二楼画作同步给访客）'
             }
           </div>

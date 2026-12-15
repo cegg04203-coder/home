@@ -1,17 +1,72 @@
-import type {
-  CharacterId,
-  CostumeId,
-  FloorId,
-  Painting,
-  RadioState,
-  StickyNote,
-  TimeOfDay,
-  WeatherType,
+import {
+  formatFloorCode,
+  type CharacterId,
+  type CostumeId,
+  type FloorId,
+  type Painting,
+  type RadioState,
+  type StickyNote,
+  type TimeOfDay,
+  type WeatherType,
 } from '../types';
 import { HEALING_QUOTES } from '../data/quotes';
 import { ALL_FLOOR_MAPS } from '../data/villaMaps';
 import { COSTUME_CATALOG } from '../engine/costumeBaker';
+import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../systems/timeOfDay';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
+
+interface CellarCurio {
+  id: string;
+  icon: string;
+  name: string;
+  tag: string;
+  story: string;
+}
+
+const CELLAR_CURIOS: CellarCurio[] = [
+  {
+    id: 'vinyl',
+    icon: '💿',
+    name: '初版暖木黑胶唱片',
+    tag: '声音记忆',
+    story: '背面写着一行小字：“雨天播放 A 面第 3 首，适合配一杯刚拉好花的热拿铁。”',
+  },
+  {
+    id: 'starjar',
+    icon: '✨',
+    name: '三楼收集的星光玻璃瓶',
+    tag: '夜空珍藏',
+    story: '装满了一点点三楼观星露台的微风与流星余晖，在地下室的暖灯下会悄悄发亮。',
+  },
+  {
+    id: 'polaroid',
+    icon: '📷',
+    name: '泛黄的双人拍立得',
+    tag: '小屋纪念',
+    story: '定格了第一天搬进这栋 150㎡ 四层暖木大别墅的傍晚，橘猫正懒洋洋趴在窗边。',
+  },
+  {
+    id: 'whisker',
+    icon: '🐱',
+    name: '小橘猫掉落的幸运胡须',
+    tag: '萌宠彩蛋',
+    story: '据说捡到猫咪自然掉落的胡须并好好收在珍藏柜里，会带来一整年的温柔好运。',
+  },
+  {
+    id: 'candle',
+    icon: '🕯️',
+    name: '雪松与琥珀香薰蜡烛',
+    tag: '私密氛围',
+    story: '点亮后空气里弥漫着淡淡的旧木头、雨后苔藓与温热红茶的静谧气息。',
+  },
+  {
+    id: 'mug',
+    icon: '🏺',
+    name: '手作粗陶双耳杯',
+    tag: '生活器物',
+    story: '杯身留有微微不规则的手捏指印，是某个安静周末一起揉泥烧制出来的孤品。',
+  },
+];
 
 interface ConstellationDef {
   name: string;
@@ -68,7 +123,7 @@ export interface FeatureModalsHooks {
   getRadio: () => RadioState;
   getNotes: () => StickyNote[];
   getPaintings: () => Painting[];
-  getEnv: () => { timeOfDay: TimeOfDay; weather: WeatherType };
+  getEnv: () => { timeOfDay: TimeOfDay; weather: WeatherType; autoTimeOfDay: boolean };
   onSelectFloor: (floor: FloorId) => void;
   onElevatorClose: () => void;
   onSelectCharacter: (character: CharacterId) => void;
@@ -83,7 +138,7 @@ export interface FeatureModalsHooks {
   onDeleteNote: (id: string) => void;
   onSaveStudioPainting: (painting: Painting) => void;
   onDeletePainting: (id: string) => void;
-  onEnvChange: (timeOfDay: TimeOfDay, weather: WeatherType) => void;
+  onEnvChange: (timeOfDay: TimeOfDay, weather: WeatherType, autoTimeOfDay: boolean) => void;
   onPageTurnSfx: () => void;
   onToast: (msg: string) => void;
 }
@@ -103,10 +158,12 @@ export class VillaFeatureModals {
     | 'elevator'
     | 'wardrobe'
     | 'craft'
-    | 'telescope' = 'none';
+    | 'telescope'
+    | 'cabinet' = 'none';
   private activeGalleryIdx = 0;
   private currentQuoteIdx = 0;
   private currentConstellationIdx = 0;
+  private activeCurioId = CELLAR_CURIOS[0].id;
 
   // Free-draw easel state
   private easelPixels = new Array<string>(1024).fill('');
@@ -159,9 +216,10 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'gallery') this.openGallerySlot(this.activeGalleryIdx);
     else if (this.currentModal === 'elevator') this.openElevator();
     else if (this.currentModal === 'wardrobe') this.openWardrobe();
+    else if (this.currentModal === 'cabinet') this.openCollectionCabinet();
   }
 
-  // === A. 3-Floor Villa Elevator Panel ===
+  // === A. 4-Floor Villa Elevator Panel (B1 / 1F / 2F / 3F) ===
   public openElevator(): void {
     this.currentModal = 'elevator';
     this.overlay.classList.remove('hidden');
@@ -173,18 +231,19 @@ export class VillaFeatureModals {
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>⬆️ 三层暖木别墅电梯</h3>
+        <h3>⬆️ 四层暖木别墅电梯（B1 / 1F / 2F / 3F）</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
       <p class="modal-desc">请选择目标楼层，电梯门将缓缓合上并平稳送达（联机伙伴将实时看到你所在楼层）。</p>
       <div class="elevator-panel">
         ${floorsTopDown
           .map((m) => {
+            const code = formatFloorCode(m.floor);
             const isHere = m.floor === curFloor;
             const partnerHere = partner.connected && partner.floor === m.floor;
             return `
-              <button type="button" class="elevator-floor-btn ${isHere ? 'current' : ''}" data-floor="${m.floor}">
-                <span class="elev-num">${m.floor}F</span>
+              <button type="button" class="elevator-floor-btn ${isHere ? 'current' : ''} ${m.isBasement ? 'basement' : ''}" data-floor="${m.floor}">
+                <span class="elev-num">${code}</span>
                 <span class="elev-info">
                   <strong>${m.title}</strong>
                   <small>${m.subtitle}</small>
@@ -205,13 +264,61 @@ export class VillaFeatureModals {
       btn.addEventListener('click', () => {
         const targetFloor = Number(btn.dataset.floor) as FloorId;
         if (targetFloor === curFloor) {
-          this.hooks.onToast(`您目前就在 ${curFloor}F 哦～`);
+          this.hooks.onToast(`您目前就在 ${formatFloorCode(curFloor)} 哦～`);
           this.close();
           return;
         }
         this.currentModal = 'none';
         this.overlay.classList.add('hidden');
         this.hooks.onSelectFloor(targetFloor);
+      });
+    });
+  }
+
+  // === A2. B1 Underground Collection & Curio Display Cabinet ===
+  public openCollectionCabinet(): void {
+    this.currentModal = 'cabinet';
+    this.overlay.classList.remove('hidden');
+    const notes = this.hooks.getNotes();
+    const paintings = this.hooks.getPaintings();
+    const selected = CELLAR_CURIOS.find((c) => c.id === this.activeCurioId) ?? CELLAR_CURIOS[0];
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🏺 B1 暖木时光珍藏柜 · 收藏展示区</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <div class="cabinet-stats-row">
+        <div class="cab-stat"><span>🖼️ 像素画收藏</span><strong>${paintings.length} 幅</strong></div>
+        <div class="cab-stat"><span>📌 共享便签</span><strong>${notes.length} 张</strong></div>
+        <div class="cab-stat"><span>👗 衣帽间套装</span><strong>${COSTUME_CATALOG.length} 套</strong></div>
+      </div>
+
+      <div class="cabinet-grid">
+        ${CELLAR_CURIOS.map(
+          (c) => `
+            <button type="button" class="curio-card ${c.id === selected.id ? 'active' : ''}" data-curio="${c.id}">
+              <span class="curio-icon">${c.icon}</span>
+              <span class="curio-name">${c.name}</span>
+              <span class="curio-tag">${c.tag}</span>
+            </button>
+          `
+        ).join('')}
+      </div>
+
+      <div class="curio-story-box">
+        <div class="curio-story-head">${selected.icon} <strong>${selected.name}</strong> <span class="book-tag" style="margin:0 0 0 6px;"># ${selected.tag}</span></div>
+        <p>${selected.story}</p>
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-curio]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeCurioId = btn.dataset.curio!;
+        this.hooks.onPageTurnSfx();
+        this.openCollectionCabinet();
       });
     });
   }
@@ -733,25 +840,40 @@ export class VillaFeatureModals {
     });
   }
 
-  // === 3. Window Day/Night & Weather Switcher ===
+  // === 3. Window Day/Night & Weather Switcher (with System Time Auto Mode!) ===
   public openWindowControl(): void {
     this.currentModal = 'window';
     this.overlay.classList.remove('hidden');
     const env = this.hooks.getEnv();
+    const sysTod = getSystemTimeOfDay();
+    const sysMeta = getTimeOfDayMeta(sysTod);
+    const clock = formatLocalClock();
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🌤️ 落地窗 · 昼夜光影与窗外天气</h3>
+        <h3>🌤️ 昼夜光影与窗外天气</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
       <div class="env-body">
+        <div class="auto-time-banner ${env.autoTimeOfDay ? 'is-auto' : 'is-manual'}">
+          <div>
+            <strong>${env.autoTimeOfDay ? '🕒 当前：自动跟随系统时间' : '✋ 当前：手动定格昼夜模式'}</strong>
+            <div class="sub-line">
+              设备时钟 ${clock}（对应 ${sysMeta.icon} ${sysMeta.label}）· 06:00 白天 / 17:00 黄昏 / 19:30 深夜
+            </div>
+          </div>
+          <button type="button" class="${env.autoTimeOfDay ? 'btn-warm' : 'btn-primary'}" id="btn-auto-time">
+            ${env.autoTimeOfDay ? '✓ 已开启自动' : '🕒 跟随系统时间'}
+          </button>
+        </div>
+
         <div class="env-section">
-          <div class="env-label">昼夜光影（同步影响三层全屋光束与氛围）</div>
+          <div class="env-label">手动切换昼夜光影（B1 地下室将始终保留低照度私密暖灯氛围）</div>
           <div class="env-btn-group">
-            <button type="button" class="env-choice ${env.timeOfDay === 'day' ? 'active' : ''}" data-tod="day">☀️ 暖阳白天</button>
-            <button type="button" class="env-choice ${env.timeOfDay === 'dusk' ? 'active' : ''}" data-tod="dusk">🌇 橘色黄昏</button>
-            <button type="button" class="env-choice ${env.timeOfDay === 'night' ? 'active' : ''}" data-tod="night">🌙 星夜月光</button>
+            <button type="button" class="env-choice ${!env.autoTimeOfDay && env.timeOfDay === 'day' ? 'active' : ''}" data-tod="day">☀️ 暖阳白天</button>
+            <button type="button" class="env-choice ${!env.autoTimeOfDay && env.timeOfDay === 'dusk' ? 'active' : ''}" data-tod="dusk">🌇 橘色黄昏</button>
+            <button type="button" class="env-choice ${!env.autoTimeOfDay && env.timeOfDay === 'night' ? 'active' : ''}" data-tod="night">🌙 星夜月光</button>
           </div>
         </div>
         <div class="env-section">
@@ -766,17 +888,23 @@ export class VillaFeatureModals {
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#btn-auto-time')!.addEventListener('click', () => {
+      const cur = this.hooks.getEnv();
+      const targetTod = getSystemTimeOfDay();
+      this.hooks.onEnvChange(targetTod, cur.weather, true);
+      this.openWindowControl();
+    });
     this.card.querySelectorAll<HTMLButtonElement>('[data-tod]').forEach((b) => {
       b.addEventListener('click', () => {
         const cur = this.hooks.getEnv();
-        this.hooks.onEnvChange(b.dataset.tod as TimeOfDay, cur.weather);
+        this.hooks.onEnvChange(b.dataset.tod as TimeOfDay, cur.weather, false);
         this.openWindowControl();
       });
     });
     this.card.querySelectorAll<HTMLButtonElement>('[data-w]').forEach((b) => {
       b.addEventListener('click', () => {
         const cur = this.hooks.getEnv();
-        this.hooks.onEnvChange(cur.timeOfDay, b.dataset.w as WeatherType);
+        this.hooks.onEnvChange(cur.timeOfDay, b.dataset.w as WeatherType, cur.autoTimeOfDay);
         this.openWindowControl();
       });
     });

@@ -1,4 +1,9 @@
-export type FloorId = 1 | 2 | 3;
+/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F */
+export type FloorId = 0 | 1 | 2 | 3;
+
+export function formatFloorCode(floor: FloorId): string {
+  return floor === 0 ? 'B1' : `${floor}F`;
+}
 export type CharacterId = 'milo' | 'lin';
 /** Backward-compatible alias */
 export type OutfitId = CharacterId;
@@ -110,6 +115,7 @@ export interface ChatMessage {
 
 export interface WorldSyncState {
   timeOfDay: TimeOfDay;
+  autoTimeOfDay: boolean;
   weather: WeatherType;
   bedsideLamps: { left: boolean; right: boolean };
   tableItems: TableItem[];
@@ -128,6 +134,7 @@ export interface PersistedSave {
   outfit: CharacterId;
   costume: CostumeId;
   timeOfDay: TimeOfDay;
+  autoTimeOfDay: boolean;
   weather: WeatherType;
   bedsideLamps: { left: boolean; right: boolean };
   notes: StickyNote[];
@@ -163,7 +170,8 @@ export type InteractionKind =
   | 'gallery_slot'
   | 'easel'
   | 'bookshelf'
-  | 'telescope';
+  | 'telescope'
+  | 'collection_cabinet';
 
 export interface SeatSlot {
   id: string;

@@ -22,6 +22,7 @@ import {
   loadPersistedSave,
   savePersistedState,
 } from './systems/storage';
+import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { CozyAudioEngine } from './systems/audio';
 import { VillaNetwork, type NetPacket } from './systems/network';
 import { VillaHud } from './ui/hud';
@@ -98,8 +99,12 @@ class VillaApp {
       emoteUntil: 0,
     };
 
+    const initialAutoTime = save.autoTimeOfDay;
+    const initialTod = initialAutoTime ? getSystemTimeOfDay() : save.timeOfDay;
+
     this.world = {
-      timeOfDay: save.timeOfDay,
+      timeOfDay: initialTod,
+      autoTimeOfDay: initialAutoTime,
       weather: save.weather,
       bedsideLamps: { ...save.bedsideLamps },
       tableItems: [],
@@ -130,6 +135,7 @@ class VillaApp {
       window.innerHeight
     );
     this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
+    this.renderer.updateLighting(0, this.localPlayer.floor, this.world.timeOfDay, true);
 
     this.setupNetwork();
     this.setupModalsAndHud();
@@ -137,8 +143,11 @@ class VillaApp {
     this.handleResize();
     window.addEventListener('resize', () => this.handleResize());
 
+    this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+    this.startAutoTimeSyncTimer();
+
     this.pushSystemChat(
-      '欢迎来到 150㎡ 治愈系三层暖木大别墅！前往上方电梯可直达 1F/2F/3F，右上角「👗 衣帽间」支持多套服装自由搭配。'
+      '欢迎来到 150㎡ 治愈系四层暖木大别墅！搭乘上方电梯可直达 B1 地下室 / 1F / 2F / 3F，默认已开启「跟随系统时间」自动昼夜光影。'
     );
 
     const urlRoom = new URLSearchParams(window.location.search).get('room');
@@ -212,9 +221,13 @@ class VillaApp {
         break;
       }
       case 'WORLD_SNAPSHOT': {
-        this.world = { ...packet.world };
+        this.world = {
+          ...packet.world,
+          autoTimeOfDay: packet.world.autoTimeOfDay ?? true,
+        };
         this.audio.applyRadioState(this.world.radio);
         this.persistLocalSave();
+        this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.miniGames.refresh();
         this.featureModals.refreshIfOpen();
         this.toast('✨ 已同步房主的小屋便签、二楼画作与光影！');
@@ -241,7 +254,9 @@ class VillaApp {
       case 'ENV_UPDATE': {
         this.world.timeOfDay = packet.timeOfDay;
         this.world.weather = packet.weather;
+        this.world.autoTimeOfDay = packet.autoTimeOfDay ?? this.world.autoTimeOfDay;
         this.persistLocalSave();
+        this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.featureModals.refreshIfOpen();
         break;
       }
@@ -325,6 +340,7 @@ class VillaApp {
       onEmote: (emote) => this.triggerEmote(emote),
       onPrimaryAction: () => this.triggerPrimaryAction(),
       onOpenWardrobe: () => this.featureModals.openWardrobe(),
+      onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onChangeNickname: (name) => {
         this.localPlayer.name = name;
         this.persistLocalSave();
@@ -365,12 +381,14 @@ class VillaApp {
           this.localPlayer.name = imported.nickname;
           this.localPlayer.outfit = imported.outfit;
           this.localPlayer.costume = imported.costume;
-          this.world.timeOfDay = imported.timeOfDay;
+          this.world.autoTimeOfDay = imported.autoTimeOfDay;
+          this.world.timeOfDay = imported.autoTimeOfDay ? getSystemTimeOfDay() : imported.timeOfDay;
           this.world.weather = imported.weather;
           this.world.bedsideLamps = imported.bedsideLamps;
           this.world.notes = imported.notes;
           this.world.paintings = imported.paintings;
           savePersistedState(imported);
+          this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
           this.syncPlayerNow();
           this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world });
           this.hud.closeRoomModal();
@@ -439,7 +457,11 @@ class VillaApp {
       getRadio: () => this.world.radio,
       getNotes: () => this.world.notes,
       getPaintings: () => this.world.paintings,
-      getEnv: () => ({ timeOfDay: this.world.timeOfDay, weather: this.world.weather }),
+      getEnv: () => ({
+        timeOfDay: this.world.timeOfDay,
+        weather: this.world.weather,
+        autoTimeOfDay: this.world.autoTimeOfDay,
+      }),
       onSelectFloor: (floor) => this.startElevatorTravel(floor),
       onElevatorClose: () => {
         if (this.elevatorAnim.phase === 'idle') {
@@ -544,14 +566,17 @@ class VillaApp {
         this.network.send({ type: 'PAINTINGS_UPDATE', paintings: this.world.paintings });
         this.toast('已从二楼相框墙取下画作');
       },
-      onEnvChange: (timeOfDay, weather) => {
+      onEnvChange: (timeOfDay, weather, autoTimeOfDay) => {
         this.world.timeOfDay = timeOfDay;
         this.world.weather = weather;
+        this.world.autoTimeOfDay = autoTimeOfDay;
         this.persistLocalSave();
-        this.network.send({ type: 'ENV_UPDATE', timeOfDay, weather });
-        const todLabel = timeOfDay === 'day' ? '暖阳白天' : timeOfDay === 'dusk' ? '橘色黄昏' : '星夜月光';
+        this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+        this.network.send({ type: 'ENV_UPDATE', timeOfDay, weather, autoTimeOfDay });
+        const todMeta = getTimeOfDayMeta(timeOfDay);
         const wLabel = weather === 'clear' ? '晴朗' : weather === 'rain' ? '细雨' : '轻雪';
-        this.toast(`🌤️ 已切换为「${todLabel} · ${wLabel}」`);
+        const modeText = autoTimeOfDay ? '自动跟随系统时间' : '手动定格';
+        this.toast(`🌤️ ${modeText}：「${todMeta.label} · ${wLabel}」`);
       },
       onPageTurnSfx: () => this.audio.triggerPageRustle(0.32),
       onToast: (msg) => this.toast(msg),
@@ -744,6 +769,9 @@ class VillaApp {
       case 'telescope':
         this.featureModals.openTelescope();
         break;
+      case 'collection_cabinet':
+        this.featureModals.openCollectionCabinet();
+        break;
       case 'coffee_maker':
         this.featureModals.openCraft('coffee');
         break;
@@ -915,12 +943,11 @@ class VillaApp {
 
     if (ev.phase === 'travel_hold') {
       ev.timer += dt;
-      // Show intermediate 2F briefly when travelling between 1F and 3F
-      if (Math.abs(ev.targetFloor - ev.fromFloor) === 2 && ev.timer > 0.16 && ev.timer < 0.36) {
-        vis.displayFloor = 2;
-      } else if (ev.timer >= 0.36) {
-        vis.displayFloor = ev.targetFloor;
-      }
+      const span = Math.abs(ev.targetFloor - ev.fromFloor);
+      const stepDir = ev.targetFloor > ev.fromFloor ? 1 : -1;
+      const frac = Math.min(1, ev.timer / 0.48);
+      const stepped = Math.round(ev.fromFloor + stepDir * span * frac) as FloorId;
+      vis.displayFloor = stepped;
 
       if (ev.timer >= 0.48) {
         const destMap = getFloorMap(ev.targetFloor);
@@ -931,6 +958,7 @@ class VillaApp {
         this.localPlayer.pose = 'idle';
         this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
         this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+        this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.syncPlayerNow();
         this.audio.playElevatorDing(true);
         this.toast(`✨ 叮～ 已抵达 ${destMap.title}`);
@@ -1055,13 +1083,38 @@ class VillaApp {
     }, 2800);
   }
 
+  private startAutoTimeSyncTimer(): void {
+    window.setInterval(() => {
+      if (this.world.autoTimeOfDay) {
+        const sysTod = getSystemTimeOfDay();
+        if (sysTod !== this.world.timeOfDay) {
+          this.world.timeOfDay = sysTod;
+          this.persistLocalSave();
+          if (this.network.getRole() !== 'guest') {
+            this.network.send({
+              type: 'ENV_UPDATE',
+              timeOfDay: this.world.timeOfDay,
+              weather: this.world.weather,
+              autoTimeOfDay: true,
+            });
+          }
+          const meta = getTimeOfDayMeta(sysTod);
+          this.toast(`🕒 已随系统时间平滑切换为「${meta.icon} ${meta.label}」`);
+          this.featureModals.refreshIfOpen();
+        }
+      }
+      this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+    }, 10_000);
+  }
+
   private buildSaveObject() {
     return {
-      version: 2,
+      version: 3,
       nickname: this.localPlayer.name,
       outfit: this.localPlayer.outfit,
       costume: this.localPlayer.costume,
       timeOfDay: this.world.timeOfDay,
+      autoTimeOfDay: this.world.autoTimeOfDay,
       weather: this.world.weather,
       bedsideLamps: { ...this.world.bedsideLamps },
       notes: this.world.notes,
@@ -1078,6 +1131,7 @@ class VillaApp {
   }
 
   private update(dt: number, timeSec: number): void {
+    this.renderer.updateLighting(dt, this.localPlayer.floor, this.world.timeOfDay);
     this.updateElevatorAnim(dt);
     if (this.isElevatorBusy()) {
       return;

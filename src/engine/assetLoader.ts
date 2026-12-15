@@ -30,6 +30,7 @@ export interface LoadedAssets {
   furniture: Record<string, HTMLImageElement>;
   tiles: {
     wood: HTMLCanvasElement[];
+    agedWood: HTMLCanvasElement[];
     kitchen: HTMLCanvasElement[];
     balcony: HTMLCanvasElement;
     grass: HTMLCanvasElement;
@@ -183,7 +184,51 @@ function buildProceduralTiles(): LoadedAssets['tiles'] {
     ctx.fillRect(42, 12, 4, 2);
   });
 
-  return { wood, kitchen, balcony, grass };
+  // 3 deep weathered dark-walnut plank variations for cozy private B1 basement
+  const agedWoodPalettes = [
+    ['#755138', '#6b4830', '#7e593e', '#5f3f29'],
+    ['#6f4c33', '#65432c', '#78543a', '#593a25'],
+    ['#7a563c', '#6e4b32', '#825d42', '#62422b'],
+  ];
+
+  const agedWood = agedWoodPalettes.map((pal, v) =>
+    createIsoDiamondCanvas((ctx) => {
+      ctx.fillStyle = pal[0];
+      ctx.fillRect(0, 0, 64, 32);
+
+      for (let i = -2; i < 6; i++) {
+        const offset = i * 16;
+        ctx.fillStyle = pal[(i + v + 8) % pal.length];
+        ctx.beginPath();
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset + 16, 0);
+        ctx.lineTo(offset + 48, 32);
+        ctx.lineTo(offset + 32, 32);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(34, 19, 10, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset + 32, 32);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(235, 196, 148, 0.1)';
+        ctx.fillRect((offset + 18 + v * 7) % 58, (i * 9 + 13) % 26, 5, 1);
+      }
+      ctx.strokeStyle = 'rgba(30, 16, 8, 0.24)';
+      ctx.beginPath();
+      ctx.moveTo(32, 0.5);
+      ctx.lineTo(63.5, 16);
+      ctx.lineTo(32, 31.5);
+      ctx.lineTo(0.5, 16);
+      ctx.closePath();
+      ctx.stroke();
+    })
+  );
+
+  return { wood, agedWood, kitchen, balcony, grass };
 }
 
 export async function loadAllAssets(): Promise<LoadedAssets> {

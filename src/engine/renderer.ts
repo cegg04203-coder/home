@@ -1,17 +1,18 @@
-import type {
-  CharacterId,
-  CostumeId,
-  Dir8,
-  EmoteId,
-  FloorId,
-  FurnitureInstance,
-  HeldItem,
-  Painting,
-  PlayerState,
-  TimeOfDay,
-  Vec2,
-  WeatherType,
-  WorldSyncState,
+import {
+  formatFloorCode,
+  type CharacterId,
+  type CostumeId,
+  type Dir8,
+  type EmoteId,
+  type FloorId,
+  type FurnitureInstance,
+  type HeldItem,
+  type Painting,
+  type PlayerState,
+  type TimeOfDay,
+  type Vec2,
+  type WeatherType,
+  type WorldSyncState,
 } from '../types';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
@@ -100,6 +101,11 @@ export class VillaRenderer {
   private shootingStars: ShootingStar[] = [];
 
   private paintingCanvasCache = new Map<string, HTMLCanvasElement>();
+
+  // Smoothly interpolated ambient tint & lamp boost for graceful Day/Dusk/Night & B1 transitions
+  private curTint = { r: 255, g: 240, b: 205, a: 0 };
+  private curLampBoost = 0.22;
+  private lightingInitialized = false;
 
   constructor(assets: LoadedAssets) {
     this.assets = assets;
@@ -214,6 +220,31 @@ export class VillaRenderer {
       life: 0,
       maxLife: 1.15,
     });
+  }
+
+  public updateLighting(dt: number, floor: FloorId, tod: TimeOfDay, snap = false): void {
+    const target =
+      floor === 0
+        ? { r: 28, g: 17, b: 14, a: 0.34, lamp: 0.96 }
+        : tod === 'night'
+          ? { r: 18, g: 28, b: 62, a: 0.43, lamp: 1.0 }
+          : tod === 'dusk'
+            ? { r: 225, g: 118, b: 62, a: 0.16, lamp: 0.68 }
+            : { r: 255, g: 240, b: 205, a: 0.0, lamp: 0.22 };
+
+    if (snap || !this.lightingInitialized) {
+      this.curTint = { r: target.r, g: target.g, b: target.b, a: target.a };
+      this.curLampBoost = target.lamp;
+      this.lightingInitialized = true;
+      return;
+    }
+
+    const k = 1 - Math.exp(-3.2 * dt);
+    this.curTint.r += (target.r - this.curTint.r) * k;
+    this.curTint.g += (target.g - this.curTint.g) * k;
+    this.curTint.b += (target.b - this.curTint.b) * k;
+    this.curTint.a += (target.a - this.curTint.a) * k;
+    this.curLampBoost += (target.lamp - this.curLampBoost) * k;
   }
 
   public updateParticles(dt: number, timeSec: number, players: PlayerState[], currentFloor: FloorId): void {
@@ -344,6 +375,10 @@ export class VillaRenderer {
             box = this.drawVillaElevator(ctx, iso, floor, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'telescope') {
             box = this.drawBrassTelescope(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'beanbag') {
+            box = this.drawBeanbagChair(ctx, iso, Boolean(furn.flipX), isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'cabinet') {
+            box = this.drawCollectionCabinet(ctx, iso, isHighlighted, timeSec);
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
           }
@@ -496,7 +531,11 @@ export class VillaRenderer {
 
     ctx.fillStyle = '#fff8e8';
     ctx.font = 'bold 28px ui-monospace, monospace';
-    ctx.fillText(`${this.elevatorVis.displayFloor}F  ${arrow}  ${this.elevatorVis.toFloor}F`, cx, cy + 20);
+    ctx.fillText(
+      `${formatFloorCode(this.elevatorVis.displayFloor)}  ${arrow}  ${formatFloorCode(this.elevatorVis.toFloor)}`,
+      cx,
+      cy + 20
+    );
     ctx.restore();
   }
 
@@ -553,18 +592,18 @@ export class VillaRenderer {
     const left = tileToIso(0, MAP_ROWS);
     const right = tileToIso(MAP_COLS, 0);
 
-    // Subtle warm palette differentiation for 3F cozy attic study
-    const plasterL = map.floor === 3 ? '#e8dac2' : '#efe2cc';
-    const plasterR = map.floor === 3 ? '#efe2cb' : '#f5ebd8';
-    const wainscotL = map.floor === 3 ? '#a97748' : '#c3905e';
-    const wainscotR = map.floor === 3 ? '#b78452' : '#ce9b67';
+    // Rich wall tones per floor (warm moody espresso-terracotta for private B1 cellar!)
+    const plasterL = map.isBasement ? '#715546' : map.floor === 3 ? '#e8dac2' : '#efe2cc';
+    const plasterR = map.isBasement ? '#7c5f4e' : map.floor === 3 ? '#efe2cb' : '#f5ebd8';
+    const wainscotL = map.isBasement ? '#4b3324' : map.floor === 3 ? '#a97748' : '#c3905e';
+    const wainscotR = map.isBasement ? '#563b2a' : map.floor === 3 ? '#b78452' : '#ce9b67';
 
-    this.drawWallPlane(ctx, top, left, plasterL, wainscotL, '#8e613a', '#4a301f');
-    this.drawWallPlane(ctx, top, right, plasterR, wainscotR, '#9b6b40', '#4a301f');
+    this.drawWallPlane(ctx, top, left, plasterL, wainscotL, map.isBasement ? '#3b261a' : '#8e613a', '#352014');
+    this.drawWallPlane(ctx, top, right, plasterR, wainscotR, map.isBasement ? '#442c1e' : '#9b6b40', '#352014');
 
     // Deep warm timber ceiling crown bevel on top of back walls (tall enough to hide top void!)
     const crownH = 34;
-    ctx.fillStyle = '#5c3c24';
+    ctx.fillStyle = map.isBasement ? '#3d271a' : '#5c3c24';
     ctx.beginPath();
     ctx.moveTo(top.x, top.y - WALL_HEIGHT - crownH);
     ctx.lineTo(right.x, right.y - WALL_HEIGHT - crownH);
@@ -573,7 +612,7 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#4a2f1c';
+    ctx.fillStyle = map.isBasement ? '#301e14' : '#4a2f1c';
     ctx.beginPath();
     ctx.moveTo(top.x, top.y - WALL_HEIGHT - crownH);
     ctx.lineTo(left.x, left.y - WALL_HEIGHT - crownH);
@@ -581,6 +620,10 @@ export class VillaRenderer {
     ctx.lineTo(top.x, top.y - WALL_HEIGHT);
     ctx.closePath();
     ctx.fill();
+
+    if (map.isBasement) {
+      this.drawBasementWallSconces(ctx, timeSec);
+    }
 
     for (const win of map.windows) {
       this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
@@ -854,13 +897,49 @@ export class VillaRenderer {
     }
   }
 
+  private drawBasementWallSconces(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    const leftPositions = [4.2, 9.4, 15.2, 20.2];
+    const rightPositions = [4.5, 15.4, 20.4];
+    const drawSconce = (wx: number, wy: number, phase: number) => {
+      const flicker = 0.9 + Math.sin(timeSec * 5.2 + phase) * 0.1;
+      // Soft amber wall halo behind lamp
+      const halo = ctx.createRadialGradient(wx, wy - 4, 2, wx, wy - 4, 38 * flicker);
+      halo.addColorStop(0, 'rgba(255, 224, 138, 0.52)');
+      halo.addColorStop(1, 'rgba(255, 180, 82, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(wx, wy - 4, 38 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Brass wall bracket & frosted warm glass lantern
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(Math.round(wx - 5), Math.round(wy - 12), 10, 18);
+      ctx.fillStyle = '#c89b4b';
+      ctx.fillRect(Math.round(wx - 4), Math.round(wy + 1), 8, 4);
+      ctx.fillRect(Math.round(wx - 3), Math.round(wy - 11), 6, 3);
+      ctx.fillStyle = '#ffe9a8';
+      ctx.fillRect(Math.round(wx - 3), Math.round(wy - 8), 6, 9);
+      ctx.fillStyle = '#fff9df';
+      ctx.fillRect(Math.round(wx - 1), Math.round(wy - 6), 2, 5);
+    };
+
+    leftPositions.forEach((ty, i) => {
+      const p = tileToIso(0, ty);
+      drawSconce(p.x + 2, p.y - 104, i * 1.3);
+    });
+    rightPositions.forEach((tx, i) => {
+      const p = tileToIso(tx, 0);
+      drawSconce(p.x - 2, p.y - 104, i * 1.9 + 2);
+    });
+  }
+
   private drawInteriorFloors(
     ctx: CanvasRenderingContext2D,
     map: FloorMapConfig,
     world: WorldSyncState,
     timeSec: number
   ): void {
-    const { wood, kitchen, balcony } = this.assets.tiles;
+    const { wood, agedWood, kitchen, balcony } = this.assets.tiles;
 
     for (let tx = 0; tx < MAP_COLS; tx++) {
       for (let ty = 0; ty < MAP_ROWS; ty++) {
@@ -871,7 +950,9 @@ export class VillaRenderer {
         let tileCanvas = wood[(tx * 3 + ty * 7) % wood.length];
         for (const z of map.zones) {
           if (tx >= z.x && tx < z.x + z.w && ty >= z.y && ty < z.y + z.h) {
-            if (z.kind === 'kitchen_tile') {
+            if (z.kind === 'aged_wood') {
+              tileCanvas = agedWood[(tx * 5 + ty * 3) % agedWood.length];
+            } else if (z.kind === 'kitchen_tile') {
               tileCanvas = kitchen[(tx + ty) & 1];
             } else if (z.kind === 'balcony_deck') {
               tileCanvas = balcony;
@@ -920,6 +1001,8 @@ export class VillaRenderer {
       rug_entry: { outer: '#b87649', inner: '#e8d4b4', accent: '#8e9e79' },
       rug_bedroom: { outer: '#859c7b', inner: '#f4ebda', accent: '#c9a675' },
       rug_study: { outer: '#526b5c', inner: '#e8dec9', accent: '#c98e4c' },
+      rug_cellar: { outer: '#87433a', inner: '#cbb596', accent: '#b37a42' },
+      rug_nook: { outer: '#5e6b52', inner: '#d4c3a4', accent: '#b87f47' },
       gallery_runner: { outer: '#a66246', inner: '#ebd9be', accent: '#d69c5e' },
     };
     const st = styleMap[zone.kind] || styleMap.rug_living;
@@ -1109,7 +1192,7 @@ export class VillaRenderer {
     ctx.fillStyle = '#ffe599';
     ctx.font = 'bold 10px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`${this.elevatorVis.moving ? this.elevatorVis.displayFloor : floor}F`, 0, -119);
+    ctx.fillText(formatFloorCode(this.elevatorVis.moving ? this.elevatorVis.displayFloor : floor), 0, -119);
 
     // Brass call-button plate on right frame
     ctx.fillStyle = '#cfa052';
@@ -1223,6 +1306,180 @@ export class VillaRenderer {
       h: 82,
       footY: cy,
     };
+  }
+
+  /**
+   * Custom 2.5D Hi-Bit Plush Corduroy Beanbag Chair for B1 Listening Corner!
+   */
+  private drawBeanbagChair(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    isSage: boolean,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+    const main = isSage ? '#6f8f6b' : '#c66d4b';
+    const light = isSage ? '#8eb089' : '#df8966';
+    const shade = isSage ? '#4d674a' : '#964b31';
+
+    ctx.fillStyle = 'rgba(30, 16, 8, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 2, 34, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 2, 38, 17, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Dark pixel outline shell
+    ctx.fillStyle = '#3a241b';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 12, 32, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx - 10, cy - 28, 22, 18, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Base plump body
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 11, 29, 17, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Seat cushion & high backrest
+    ctx.fillStyle = main;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 15, 27, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx - 10, cy - 28, 19, 15, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft highlight crease & cozy throw pillow accent
+    ctx.fillStyle = light;
+    ctx.beginPath();
+    ctx.ellipse(cx - 12, cy - 33, 12, 7, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx + 4, cy - 16, 15, 7, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny cream knitted bolster pillow
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 18, cy - 29, 14, 10);
+    ctx.fillStyle = '#efe2c8';
+    ctx.fillRect(cx - 17, cy - 28, 12, 8);
+
+    return { x: cx - 34, y: cy - 48, w: 68, h: 52, footY: cy };
+  }
+
+  /**
+   * Custom 2.5D Hi-Bit Warm-Oak Glass Curio & Memory Display Cabinet for B1!
+   */
+  private drawCollectionCabinet(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+
+    ctx.fillStyle = 'rgba(30, 16, 8, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 2, 54, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, 58, 23, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.transform(1, 0.5, 0, 1, 0, 0);
+
+    // Side mahogany depth panel
+    ctx.fillStyle = '#4e311d';
+    ctx.fillRect(-48, -118, 10, 114);
+    ctx.fillStyle = '#341f12';
+    ctx.fillRect(-48, -118, 2, 114);
+
+    // Main cabinet body
+    ctx.fillStyle = '#341f12';
+    ctx.fillRect(-40, -122, 84, 120);
+    ctx.fillStyle = '#7b5031';
+    ctx.fillRect(-38, -120, 80, 116);
+    // Top cornice
+    ctx.fillStyle = '#99673e';
+    ctx.fillRect(-42, -124, 88, 7);
+
+    // Upper warmly-lit glass display vitrine
+    ctx.fillStyle = '#462c1c';
+    ctx.fillRect(-32, -110, 68, 62);
+    // Warm interior cabinet LED spotlight glow
+    const glow = ctx.createLinearGradient(0, -110, 0, -48);
+    glow.addColorStop(0, 'rgba(255, 228, 148, 0.45)');
+    glow.addColorStop(1, 'rgba(255, 200, 110, 0.08)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-32, -110, 68, 62);
+
+    // Shelf bars
+    ctx.fillStyle = '#6f4628';
+    ctx.fillRect(-32, -82, 68, 4);
+    ctx.fillRect(-32, -52, 68, 4);
+
+    // Miniature collectibles on top shelf: ceramic mug, glowing star jar, tiny framed polaroid
+    ctx.fillStyle = '#f2e5ce';
+    ctx.fillRect(-24, -95, 10, 12); // ceramic vase
+    ctx.fillStyle = '#7cb6d9';
+    ctx.fillRect(-4, -97, 12, 14); // starry glass jar
+    ctx.fillStyle = '#fff5b8';
+    ctx.fillRect(0, -93, 4, 4); // star glow inside jar
+    ctx.fillStyle = '#faf3e4';
+    ctx.fillRect(16, -98, 14, 15); // polaroid frame
+    ctx.fillStyle = '#e08952';
+    ctx.fillRect(18, -96, 10, 9);
+
+    // Bottom shelf: vintage vinyl sleeves & amber scented candle
+    const sleeveColors = ['#c9624b', '#6d9470', '#d8a451', '#5a6f94'];
+    sleeveColors.forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(-26 + i * 7, -72, 5, 19);
+    });
+    ctx.fillStyle = '#e59a4a';
+    ctx.fillRect(14, -64, 10, 11); // candle jar
+    ctx.fillStyle = '#fff2a2';
+    ctx.fillRect(18, -68 + Math.round(Math.sin(timeSec * 9)), 2, 4); // tiny candle flame
+
+    // Glass mullion & subtle reflection diagonal
+    ctx.fillStyle = '#7b5031';
+    ctx.fillRect(1, -110, 3, 62);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(-28, -108, 10, 58);
+
+    // Lower solid wooden storage drawers with brass handles
+    ctx.fillStyle = '#643f26';
+    ctx.fillRect(-32, -44, 32, 34);
+    ctx.fillRect(4, -44, 32, 34);
+    ctx.fillStyle = '#d4a657';
+    ctx.fillRect(-6, -30, 4, 8);
+    ctx.fillRect(7, -30, 4, 8);
+
+    ctx.restore();
+
+    return { x: cx - 50, y: cy - 126, w: 100, h: 132, footY: cy };
   }
 
   private drawFurnitureSprite(
@@ -1591,17 +1848,35 @@ export class VillaRenderer {
     world: WorldSyncState,
     timeSec: number
   ): void {
-    if (world.timeOfDay === 'dusk') {
-      ctx.fillStyle = 'rgba(225, 118, 62, 0.14)';
-      ctx.fillRect(this.camX - 1600, this.camY - 1200, 3200, 2400);
-    } else if (world.timeOfDay === 'night') {
-      ctx.fillStyle = 'rgba(18, 28, 62, 0.42)';
+    // 1. Smoothly interpolated global Day/Dusk/Night or B1 low-light private cellar tint
+    if (this.curTint.a > 0.005) {
+      ctx.fillStyle = `rgba(${Math.round(this.curTint.r)}, ${Math.round(this.curTint.g)}, ${Math.round(this.curTint.b)}, ${this.curTint.a.toFixed(3)})`;
       ctx.fillRect(this.camX - 1600, this.camY - 1200, 3200, 2400);
     }
 
-    const boost = world.timeOfDay === 'night' ? 1.0 : world.timeOfDay === 'dusk' ? 0.65 : 0.22;
+    // 2. Warm glowing light pools for active lamps, fireplace & B1 wall sconces
+    const boost = this.curLampBoost;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+
+    if (map.isBasement) {
+      const sconceTiles: Array<[number, number]> = [
+        [0.4, 4.2], [0.4, 9.4], [0.4, 15.2], [0.4, 20.2],
+        [4.5, 0.4], [15.4, 0.4], [20.4, 0.4],
+      ];
+      for (const [tx, ty] of sconceTiles) {
+        const p = tileToIso(tx, ty);
+        const ly = p.y - 96;
+        const grad = ctx.createRadialGradient(p.x, ly, 4, p.x, ly, 125);
+        grad.addColorStop(0, 'rgba(255, 212, 122, 0.34)');
+        grad.addColorStop(0.55, 'rgba(255, 178, 86, 0.14)');
+        grad.addColorStop(1, 'rgba(255, 160, 70, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, ly, 125, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     for (const furn of map.furniture) {
       if (!furn.lightKey) continue;

@@ -78,11 +78,12 @@ function createSamplePainting(): Painting {
 
 export function getDefaultSave(): PersistedSave {
   return {
-    version: 2,
+    version: 3,
     nickname: '暖木旅人',
     outfit: 'milo',
     costume: 'casual_hoodie',
     timeOfDay: 'day',
+    autoTimeOfDay: true,
     weather: 'clear',
     bedsideLamps: { left: true, right: true },
     notes: [...DEFAULT_NOTES],
@@ -135,7 +136,7 @@ export function sanitizeSave(
     : fallback.paintings;
 
   return {
-    version: 2,
+    version: 3,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
         ? parsed.nickname.trim().slice(0, 16)
@@ -146,6 +147,7 @@ export function sanitizeSave(
         ? parsed.costume
         : fallback.costume,
     timeOfDay: parsed.timeOfDay === 'dusk' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'day',
+    autoTimeOfDay: typeof parsed.autoTimeOfDay === 'boolean' ? parsed.autoTimeOfDay : true,
     weather: parsed.weather === 'rain' || parsed.weather === 'snow' ? parsed.weather : 'clear',
     bedsideLamps: {
       left: parsed.bedsideLamps?.left ?? true,

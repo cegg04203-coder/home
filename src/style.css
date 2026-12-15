@@ -1450,6 +1450,127 @@ textarea:focus {
   margin-left: 4px;
 }
 
+/* === B1 Basement Elevator Accent & Collection Cabinet === */
+.elevator-floor-btn.basement {
+  background: #f5ece0;
+  border-color: rgba(111, 72, 40, 0.45);
+}
+
+.elevator-floor-btn.basement .elev-num {
+  background: linear-gradient(135deg, #3c261c, #241610);
+  color: #f3c87b;
+}
+
+.auto-time-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(111, 72, 40, 0.3);
+  background: #fff9ec;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.auto-time-banner.is-auto {
+  background: #f1f8ef;
+  border-color: #7ea378;
+}
+
+.cabinet-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cab-stat {
+  background: #fffaf0;
+  border: 1.5px solid rgba(111, 72, 40, 0.25);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.cab-stat strong {
+  font-size: 16px;
+  color: var(--wood-dark);
+}
+
+.cabinet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.curio-card {
+  padding: 10px;
+  border-radius: 12px;
+  border: 2px solid rgba(111, 72, 40, 0.24);
+  background: #fffdf8;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  transition: transform 0.1s, border-color 0.15s;
+}
+
+.curio-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--amber);
+}
+
+.curio-card.active {
+  border-color: var(--amber);
+  background: #fff3dc;
+}
+
+.curio-icon {
+  font-size: 24px;
+}
+
+.curio-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--wood-dark);
+}
+
+.curio-tag {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.curio-story-box {
+  background: #fffaf0;
+  border: 1.5px solid rgba(138, 92, 52, 0.34);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.curio-story-head {
+  font-size: 14px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+}
+
+.curio-story-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
 @media (max-width: 720px) {
   .hud-top {
     top: 8px;

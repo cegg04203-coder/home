@@ -31,7 +31,7 @@ export type NetPacket =
   | { type: 'WORLD_SNAPSHOT'; world: WorldSyncState }
   | { type: 'CHAT'; message: ChatMessage }
   | { type: 'EMOTE'; emote: EmoteId }
-  | { type: 'ENV_UPDATE'; timeOfDay: TimeOfDay; weather: WeatherType }
+  | { type: 'ENV_UPDATE'; timeOfDay: TimeOfDay; weather: WeatherType; autoTimeOfDay: boolean }
   | { type: 'LAMPS_UPDATE'; bedsideLamps: { left: boolean; right: boolean } }
   | { type: 'TABLE_ITEMS'; tableItems: TableItem[] }
   | { type: 'NOTES_UPDATE'; notes: StickyNote[] }
