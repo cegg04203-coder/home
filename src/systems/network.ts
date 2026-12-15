@@ -1,6 +1,7 @@
 import Peer, { type DataConnection, type MediaConnection } from 'peerjs';
 import type {
   CalendarEvent,
+  ChannelType,
   ChatMessage,
   ChristmasMode,
   ConnectionStatus,
@@ -22,20 +23,70 @@ import type {
 export const ROOM_PREFIX = 'villa-150-';
 const HEARTBEAT_INTERVAL_MS = 5000;
 const STALE_CONNECTION_MS = 16000;
-const CONNECT_TIMEOUT_MS = 10000;
+const CONNECT_TIMEOUT_MS = 8000; // 8s timeout -> auto-switch candidate node/relay profile & retry!
 const MAX_CONNECT_RETRIES = 3;
+const ACK_RETRY_INTERVAL_MS = 1200;
+const ACK_MAX_RETRIES = 5;
 
-const ICE_SERVERS: RTCIceServer[] = [
+const STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
   { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.relay.metered.ca:80' },
 ];
+
+/**
+ * Free public OpenRelay / Metered TURN relay fallback nodes (UDP + TCP + 443 TLS)
+ * to traverse symmetric NAT, cellular CGNAT, and one-sided VPN environments.
+ */
+const TURN_RELAY_SERVERS: RTCIceServer[] = [
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:standard.relay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:standard.relay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+];
+
+export function buildRtcConfig(policy: 'all' | 'relay'): RTCConfiguration {
+  return {
+    iceServers: policy === 'relay' ? TURN_RELAY_SERVERS : [...STUN_SERVERS, ...TURN_RELAY_SERVERS],
+    iceTransportPolicy: policy,
+    iceCandidatePoolSize: 10,
+  };
+}
 
 export type NetPacket =
   | { type: 'HELLO'; player: PlayerState }
   | { type: 'PLAYER_STATE'; player: PlayerState }
   | { type: 'WORLD_SNAPSHOT'; world: WorldSyncState }
+  | { type: 'REQUEST_SNAPSHOT' }
   | { type: 'CHAT'; message: ChatMessage }
   | { type: 'EMOTE'; emote: EmoteId }
   | { type: 'ENV_UPDATE'; timeOfDay: TimeOfDay; weather: WeatherType; autoTimeOfDay: boolean }
@@ -53,10 +104,27 @@ export type NetPacket =
   | { type: 'CAT_PET'; byName: string; at: number }
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'PING'; sentAt: number }
-  | { type: 'PONG'; sentAt: number };
+  | { type: 'PONG'; sentAt: number }
+  | { type: 'ACK'; seq: number };
 
-const CRITICAL_PACKET_TYPES = new Set<NetPacket['type']>([
+interface ReliableEnvelope {
+  __rel: {
+    seq: number;
+    payload: NetPacket;
+  };
+}
+
+interface UnackedEntry {
+  seq: number;
+  packet: NetPacket;
+  sentAt: number;
+  retries: number;
+}
+
+const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
+  'HELLO',
   'WORLD_SNAPSHOT',
+  'REQUEST_SNAPSHOT',
   'CHAT',
   'ENV_UPDATE',
   'LAMPS_UPDATE',
@@ -68,6 +136,8 @@ const CRITICAL_PACKET_TYPES = new Set<NetPacket['type']>([
   'GOMOKU_UPDATE',
   'PICTIONARY_UPDATE',
   'MEMORY_UPDATE',
+  'XMAS_TREE_CHEER',
+  'STAR_WISH',
 ]);
 
 const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
@@ -88,7 +158,7 @@ export interface NetworkCallbacks {
   onStatusChange: (status: ConnectionStatus) => void;
   onPacket: (packet: NetPacket) => void;
   onRemoteStream: (stream: MediaStream) => void;
-  onPeerConnected: (role: 'host' | 'guest') => void;
+  onPeerConnected: (role: 'host' | 'guest', isReconnect: boolean) => void;
   onPeerDisconnected: () => void;
   onAutoReconnectToast?: (msg: string) => void;
 }
@@ -111,22 +181,34 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 8);
 }
 
+/** Pure exponential backoff helper (1s -> 2s -> 4s, capped at 6s). */
+export function computeBackoffMs(attempt: number): number {
+  const base = Math.min(6000, 1000 * Math.pow(2, Math.max(0, attempt - 1)));
+  return base + Math.floor(Math.random() * 260);
+}
+
 export class VillaNetwork {
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
   private mediaCall: MediaConnection | null = null;
   private pingTimer: number | null = null;
+  private ackTimer: number | null = null;
   private connectTimeoutTimer: number | null = null;
   private retryDelayTimer: number | null = null;
+  private snapshotVerifyTimer: number | null = null;
   private lastActivityAt = 0;
   private callbacks: NetworkCallbacks;
 
-  // Ordered reliable queue for critical state sync packets during brief reconnects
-  private pendingQueue: NetPacket[] = [];
+  // Reliable delivery sequence + ACK retransmission buffer
+  private nextSeq = 1;
+  private unackedMap = new Map<number, UnackedEntry>();
+  private receivedSeqs: number[] = [];
+  private receivedSeqSet = new Set<number>();
 
-  // Remember last active room so mobile foreground switch can seamlessly recover!
-  private activeSession: { role: 'host' | 'guest'; roomCode: string } | null = null;
-  private attemptCounter = 0;
+  // Session memory for automatic lock-screen / foreground / drop recovery
+  private activeSession: { role: 'host' | 'guest'; roomCode: string; hasEverConnected: boolean } | null = null;
+  private signalingReconnectAttempts = 0;
+  private snapshotReceivedForConn = false;
 
   public status: ConnectionStatus = {
     phase: 'solo',
@@ -136,6 +218,8 @@ export class VillaNetwork {
     remoteFloor: 1,
     stageText: '',
     retryCount: 0,
+    channelType: 'unknown',
+    icePolicy: 'all',
     errorMessage: '',
     pingMs: null,
   };
@@ -143,12 +227,13 @@ export class VillaNetwork {
   constructor(callbacks: NetworkCallbacks) {
     this.callbacks = callbacks;
     this.bindLifecycleRecovery();
+    this.startAckRetransmitLoop();
   }
 
   private bindLifecycleRecovery(): void {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        this.attemptForegroundRecovery('回到前台');
+        this.attemptForegroundRecovery('切回前台');
       }
     });
     window.addEventListener('online', () => {
@@ -158,13 +243,24 @@ export class VillaNetwork {
 
   private attemptForegroundRecovery(reason: string): void {
     if (!this.activeSession) return;
-    if (this.conn?.open && Date.now() - this.lastActivityAt < STALE_CONNECTION_MS) {
-      // Send immediate keepalive ping to verify live channel
-      this.sendRaw({ type: 'PING', sentAt: Date.now() });
+    const { role, roomCode } = this.activeSession;
+
+    // Check WebRTC ICE state directly when returning from lock screen / background
+    const pc = this.getUnderlyingPeerConnection();
+    const iceState = pc?.iceConnectionState;
+    const channelHealthy =
+      Boolean(this.conn?.open) &&
+      iceState !== 'failed' &&
+      iceState !== 'closed' &&
+      Date.now() - this.lastActivityAt < STALE_CONNECTION_MS;
+
+    if (channelHealthy) {
+      // Immediately probe with heartbeat + refresh channel stats
+      this.sendWire({ type: 'PING', sentAt: Date.now() });
+      void this.probeChannelType();
       return;
     }
 
-    const { role, roomCode } = this.activeSession;
     if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
       try {
         this.peer.reconnect();
@@ -176,20 +272,78 @@ export class VillaNetwork {
     if (role === 'guest') {
       if (this.status.phase === 'connecting') return;
       this.callbacks.onAutoReconnectToast?.(`🔄 ${reason}，正在自动重连房间 ${roomCode}...`);
-      this.joinRoom(roomCode, 1);
+      this.joinRoom(roomCode, 1, this.status.icePolicy);
     } else if (role === 'host') {
       if (!this.peer || this.peer.destroyed) {
         this.callbacks.onAutoReconnectToast?.(`🔄 ${reason}，正在自动恢复房主房间 ${roomCode}...`);
-        this.createRoom(roomCode, 1);
-      } else if (this.conn && !this.conn.open) {
+        this.createRoom(roomCode, 1, this.status.icePolicy);
+      } else if (!this.conn?.open) {
         this.conn = null;
         this.emitStatus({
           phase: 'waiting',
-          stageText: `房间 ${roomCode} 已恢复，等待伙伴重连...`,
+          channelType: 'unknown',
+          stageText: `房间 ${roomCode} 已保活恢复，等待伙伴自动重连...`,
           errorMessage: '',
           pingMs: null,
         });
       }
+    }
+  }
+
+  private getUnderlyingPeerConnection(): RTCPeerConnection | null {
+    if (!this.conn) return null;
+    const maybePc = (this.conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+    return maybePc ?? null;
+  }
+
+  /**
+   * Inspects live RTCPeerConnection stats to accurately detect P2P direct vs TURN relay channel.
+   */
+  private async probeChannelType(): Promise<void> {
+    const pc = this.getUnderlyingPeerConnection();
+    if (!pc || typeof pc.getStats !== 'function') return;
+    try {
+      const stats = await pc.getStats();
+      let activePair: { localCandidateId?: string; remoteCandidateId?: string; currentRoundTripTime?: number } | null =
+        null;
+      const candidates = new Map<string, { candidateType?: string; protocol?: string }>();
+
+      stats.forEach((report) => {
+        if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+          candidates.set(report.id, {
+            candidateType: report.candidateType,
+            protocol: report.protocol,
+          });
+        } else if (report.type === 'candidate-pair') {
+          if (report.state === 'succeeded' && (report.nominated || !activePair)) {
+            activePair = report;
+          }
+        }
+      });
+
+      if (!activePair) return;
+      const pair = activePair as { localCandidateId?: string; remoteCandidateId?: string; currentRoundTripTime?: number };
+      const localC = pair.localCandidateId ? candidates.get(pair.localCandidateId) : null;
+      const remoteC = pair.remoteCandidateId ? candidates.get(pair.remoteCandidateId) : null;
+      const isRelay = localC?.candidateType === 'relay' || remoteC?.candidateType === 'relay';
+      const nextType: ChannelType = isRelay ? 'relay' : 'p2p';
+      const statsRtt =
+        typeof pair.currentRoundTripTime === 'number' && pair.currentRoundTripTime > 0
+          ? Math.round(pair.currentRoundTripTime * 1000)
+          : this.status.pingMs;
+
+      if (this.status.channelType !== nextType || (statsRtt !== null && this.status.pingMs === null)) {
+        this.emitStatus({
+          channelType: nextType,
+          pingMs: statsRtt,
+          stageText:
+            nextType === 'relay'
+              ? 'TURN 中继模式已接通（穿透 VPN/移动网 · 5s 心跳保活）'
+              : 'P2P 直连模式已接通（低延迟 · 5s 心跳保活）',
+        });
+      }
+    } catch {
+      // Ignore stats probe errors on browsers with restricted RTCPeerConnection stats
     }
   }
 
@@ -206,6 +360,10 @@ export class VillaNetwork {
     return this.status.role;
   }
 
+  public getPendingAckCount(): number {
+    return this.unackedMap.size;
+  }
+
   private clearConnectTimers(): void {
     if (this.connectTimeoutTimer !== null) {
       clearTimeout(this.connectTimeoutTimer);
@@ -215,87 +373,122 @@ export class VillaNetwork {
       clearTimeout(this.retryDelayTimer);
       this.retryDelayTimer = null;
     }
+    if (this.snapshotVerifyTimer !== null) {
+      clearTimeout(this.snapshotVerifyTimer);
+      this.snapshotVerifyTimer = null;
+    }
   }
 
-  private armConnectTimeout(role: 'host' | 'guest', roomCode: string, attempt: number): void {
+  /**
+   * 8-second connection timeout: automatically switches candidate node policy
+   * (Attempt 1: P2P+TURN auto -> Attempt 2: Forced TURN TCP/443 relay -> Attempt 3: Full pool retry)
+   * using exponential backoff!
+   */
+  private armConnectTimeout(
+    role: 'host' | 'guest',
+    roomCode: string,
+    attempt: number,
+    policy: 'all' | 'relay'
+  ): void {
     this.clearConnectTimers();
     this.connectTimeoutTimer = window.setTimeout(() => {
-      // If already waiting (for host) or connected, timeout is no longer relevant
       if (role === 'host' && (this.status.phase === 'waiting' || this.status.phase === 'connected')) return;
       if (role === 'guest' && this.status.phase === 'connected') return;
 
       if (attempt < MAX_CONNECT_RETRIES) {
         const nextAttempt = attempt + 1;
+        // On 8s timeout during normal P2P attempt, automatically switch to TURN relay candidate mode!
+        const nextPolicy: 'all' | 'relay' = policy === 'all' ? 'relay' : 'all';
+        const delayMs = computeBackoffMs(attempt);
+        const switchNote =
+          nextPolicy === 'relay'
+            ? '8 秒未直连，自动切换免费 TURN 中继节点重试'
+            : '8 秒超时，切换全量 STUN+TURN 候选节点重试';
+
         this.emitStatus({
           phase: role === 'host' ? 'creating' : 'connecting',
           retryCount: nextAttempt,
-          stageText: `连接超时（10s），正在第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次自动重试...`,
+          icePolicy: nextPolicy,
+          stageText: `${switchNote}（第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次）...`,
           errorMessage: '',
         });
+        this.callbacks.onAutoReconnectToast?.(
+          `🛰️ ${switchNote}（第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次）`
+        );
+
         this.retryDelayTimer = window.setTimeout(() => {
           if (!this.activeSession || this.activeSession.roomCode !== roomCode) return;
           if (role === 'host') {
-            this.createRoom(roomCode, nextAttempt);
+            this.createRoom(roomCode, nextAttempt, nextPolicy);
           } else {
-            this.joinRoom(roomCode, nextAttempt);
+            this.joinRoom(roomCode, nextAttempt, nextPolicy);
           }
-        }, 900);
+        }, delayMs);
       } else {
         this.teardownPeerOnly();
         this.emitStatus({
           phase: 'error',
           retryCount: attempt,
-          stageText: '连接超时，已达最大重试次数',
+          channelType: 'unknown',
+          stageText: '连接超时，已达最大自动重试次数',
           errorMessage:
             role === 'guest'
-              ? `连续 ${MAX_CONNECT_RETRIES} 次连接房间 ${roomCode} 超时，请确认房主在线或点击重试。`
-              : `连续 ${MAX_CONNECT_RETRIES} 次连接信令服务器超时，请检查网络后点击重试。`,
+              ? `已尝试 P2P 与 TURN 中继共 ${MAX_CONNECT_RETRIES} 次仍未连上房间 ${roomCode}，请确认房主在线或点击「中继模式重连」。`
+              : `连续 ${MAX_CONNECT_RETRIES} 次连接信令服务器超时，请检查网络或点击重试。`,
         });
       }
     }, CONNECT_TIMEOUT_MS);
   }
 
-  public retryLastSession(): void {
+  public retryLastSession(forceRelay = false): void {
     if (!this.activeSession) return;
+    const policy: 'all' | 'relay' = forceRelay ? 'relay' : 'all';
     if (this.activeSession.role === 'host') {
-      this.createRoom(this.activeSession.roomCode, 1);
+      this.createRoom(this.activeSession.roomCode, 1, policy);
     } else {
-      this.joinRoom(this.activeSession.roomCode, 1);
+      this.joinRoom(this.activeSession.roomCode, 1, policy);
     }
   }
 
-  public createRoom(customCode?: string, attempt = 1): string {
+  public createRoom(customCode?: string, attempt = 1, icePolicy: 'all' | 'relay' = 'all'): string {
     this.teardownPeerOnly();
     const code = normalizeRoomCode(customCode || '') || generateRoomCode();
     const peerId = `${ROOM_PREFIX}${code}`;
-    this.activeSession = { role: 'host', roomCode: code };
-    this.attemptCounter = attempt;
+    const prevEver = this.activeSession?.roomCode === code ? this.activeSession.hasEverConnected : false;
+    this.activeSession = { role: 'host', roomCode: code, hasEverConnected: prevEver };
+    this.signalingReconnectAttempts = 0;
 
     this.emitStatus({
       phase: 'creating',
       role: 'host',
       roomCode: code,
       retryCount: attempt,
-      stageText: `正在连接信令服务器创建房间 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
+      channelType: 'unknown',
+      icePolicy,
+      stageText:
+        icePolicy === 'relay'
+          ? `正在使用 TURN 中继模式注册房间 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`
+          : `正在连接信令并预热 STUN/TURN 候选池 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
       errorMessage: '',
       remoteName: '',
       pingMs: null,
     });
 
-    this.armConnectTimeout('host', code, attempt);
+    this.armConnectTimeout('host', code, attempt, icePolicy);
 
     const peer = new Peer(peerId, {
       debug: 1,
-      config: { iceServers: ICE_SERVERS },
+      config: buildRtcConfig(icePolicy),
     });
     this.peer = peer;
 
     peer.on('open', () => {
       this.clearConnectTimers();
+      this.signalingReconnectAttempts = 0;
       this.emitStatus({
         phase: 'waiting',
         retryCount: 0,
-        stageText: `信令已就绪 · 等待伙伴输入 ${code} 加入`,
+        stageText: `信令已就绪（${icePolicy === 'relay' ? '中继兜底模式' : 'P2P+TURN 双栈'}）· 等待伙伴加入 ${code}`,
         errorMessage: '',
       });
     });
@@ -316,62 +509,66 @@ export class VillaNetwork {
     });
 
     peer.on('error', (err) => {
-      this.handlePeerError(err, 'host', code, attempt);
+      this.handlePeerError(err, 'host', code, attempt, icePolicy);
     });
 
     peer.on('disconnected', () => {
-      if (!this.activeSession) return;
-      if (!peer.destroyed) {
-        this.emitStatus({
-          stageText: '信令暂时波动，正在自动恢复信令连接...',
-        });
-        try {
-          peer.reconnect();
-        } catch {
-          // Handled on foreground or retry
-        }
-      }
+      this.handleSignalingDisconnected(peer, 'host', code, icePolicy);
     });
 
     return code;
   }
 
-  public joinRoom(rawCode: string, attempt = 1): void {
+  public joinRoom(rawCode: string, attempt = 1, icePolicy: 'all' | 'relay' = 'all'): void {
     const code = normalizeRoomCode(rawCode);
     if (!code) {
-      this.emitStatus({ phase: 'error', stageText: '房间码格式无效', errorMessage: '请输入有效的 4 位房间码' });
+      this.emitStatus({
+        phase: 'error',
+        stageText: '房间码格式无效',
+        errorMessage: '请输入有效的 4 位房间码',
+      });
       return;
     }
 
     this.teardownPeerOnly();
     const guestId = `${ROOM_PREFIX}G-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     const hostPeerId = `${ROOM_PREFIX}${code}`;
-    this.activeSession = { role: 'guest', roomCode: code };
-    this.attemptCounter = attempt;
+    const prevEver = this.activeSession?.roomCode === code ? this.activeSession.hasEverConnected : false;
+    this.activeSession = { role: 'guest', roomCode: code, hasEverConnected: prevEver };
+    this.signalingReconnectAttempts = 0;
 
     this.emitStatus({
       phase: 'connecting',
       role: 'guest',
       roomCode: code,
       retryCount: attempt,
-      stageText: `正在连接信令服务器（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
+      channelType: 'unknown',
+      icePolicy,
+      stageText:
+        icePolicy === 'relay'
+          ? `正在使用 TURN 中继模式连接房间 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`
+          : `正在连接信令与预热候选节点（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
       errorMessage: '',
       remoteName: '',
       pingMs: null,
     });
 
-    this.armConnectTimeout('guest', code, attempt);
+    this.armConnectTimeout('guest', code, attempt, icePolicy);
 
     const peer = new Peer(guestId, {
       debug: 1,
-      config: { iceServers: ICE_SERVERS },
+      config: buildRtcConfig(icePolicy),
     });
     this.peer = peer;
 
     peer.on('open', () => {
+      this.signalingReconnectAttempts = 0;
       this.emitStatus({
         phase: 'connecting',
-        stageText: `信令已连上，正在与房主 ${code} 建立 P2P 通道（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
+        stageText:
+          icePolicy === 'relay'
+            ? `信令已连上，正在通过 TURN 中继与房主 ${code} 握手（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`
+            : `信令已连上，正在尝试 P2P/TURN 握手连接房主 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
       });
       const conn = peer.connect(hostPeerId, { reliable: true });
       this.bindDataConnection(conn, 'guest');
@@ -386,40 +583,153 @@ export class VillaNetwork {
     });
 
     peer.on('error', (err) => {
-      this.handlePeerError(err, 'guest', code, attempt);
+      this.handlePeerError(err, 'guest', code, attempt, icePolicy);
     });
+
+    peer.on('disconnected', () => {
+      this.handleSignalingDisconnected(peer, 'guest', code, icePolicy);
+    });
+  }
+
+  private handleSignalingDisconnected(
+    peer: Peer,
+    role: 'host' | 'guest',
+    roomCode: string,
+    icePolicy: 'all' | 'relay'
+  ): void {
+    if (!this.activeSession || this.peer !== peer || peer.destroyed) return;
+    this.signalingReconnectAttempts += 1;
+    const delay = computeBackoffMs(this.signalingReconnectAttempts);
+
+    this.emitStatus({
+      stageText: `信令服务器波动，${(delay / 1000).toFixed(1)}s 后自动指数退避重连...`,
+    });
+
+    this.retryDelayTimer = window.setTimeout(() => {
+      if (!this.activeSession || this.peer !== peer) return;
+      if (!peer.destroyed && peer.disconnected) {
+        try {
+          peer.reconnect();
+          return;
+        } catch {
+          // Fall through to full recreate
+        }
+      }
+      if (!this.conn?.open) {
+        if (role === 'host') this.createRoom(roomCode, 1, icePolicy);
+        else this.joinRoom(roomCode, 1, icePolicy);
+      }
+    }, delay);
   }
 
   private bindDataConnection(conn: DataConnection, role: 'host' | 'guest'): void {
     this.conn = conn;
+    this.receivedSeqs = [];
+    this.receivedSeqSet.clear();
+    this.snapshotReceivedForConn = false;
+
+    // Watch underlying RTCPeerConnection ICE failures early (don't wait forever!)
+    const pc = this.getUnderlyingPeerConnection();
+    if (pc) {
+      pc.addEventListener('iceconnectionstatechange', () => {
+        if (this.conn !== conn) return;
+        const st = pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') {
+          void this.probeChannelType();
+        } else if (st === 'failed' && this.activeSession && this.status.phase !== 'connected') {
+          // Early ICE failure -> immediately fail over to TURN relay on guest!
+          if (role === 'guest' && this.status.icePolicy !== 'relay') {
+            const code = this.activeSession.roomCode;
+            this.callbacks.onAutoReconnectToast?.('🛰️ P2P 穿透受阻，自动切换 TURN 中继模式重连...');
+            this.joinRoom(code, Math.min(MAX_CONNECT_RETRIES, this.status.retryCount + 1), 'relay');
+          }
+        }
+      });
+    }
 
     conn.on('open', () => {
       this.clearConnectTimers();
       this.lastActivityAt = Date.now();
+      const isReconnect = Boolean(this.activeSession?.hasEverConnected);
+      if (this.activeSession) {
+        this.activeSession.hasEverConnected = true;
+      }
+
       this.emitStatus({
         phase: 'connected',
         role,
         retryCount: 0,
-        stageText: 'P2P 直连稳定（5s 心跳保活中）',
+        channelType: this.status.icePolicy === 'relay' ? 'relay' : 'p2p',
+        stageText:
+          this.status.icePolicy === 'relay'
+            ? '中继模式已连通（5s 心跳保活中）'
+            : '通道已连通，正在检测 P2P / 中继类型...',
         errorMessage: '',
       });
+
       this.startHeartbeat();
-      this.flushPendingQueue();
-      this.callbacks.onPeerConnected(role);
+      void this.probeChannelType();
+      // Re-probe after 1.2s once ICE nomination finalizes
+      window.setTimeout(() => void this.probeChannelType(), 1200);
+
+      // Flush any unacknowledged critical state packets in strict seq order!
+      this.flushUnackedEntries();
+      this.callbacks.onPeerConnected(role, isReconnect);
+
+      // Guest safety net: if full WORLD_SNAPSHOT hasn't arrived within 1.6s, explicitly request it!
+      if (role === 'guest') {
+        this.snapshotVerifyTimer = window.setTimeout(() => {
+          if (this.conn === conn && conn.open && !this.snapshotReceivedForConn) {
+            this.send({ type: 'REQUEST_SNAPSHOT' }, { reliable: true });
+          }
+        }, 1600);
+      }
     });
 
     conn.on('data', (raw) => {
       this.lastActivityAt = Date.now();
-      const packet = raw as NetPacket;
+      if (!raw || typeof raw !== 'object') return;
+
+      // Unwrap reliable ACK-tracked envelope
+      let packet: NetPacket;
+      if ('__rel' in (raw as Record<string, unknown>)) {
+        const env = raw as ReliableEnvelope;
+        const seq = env.__rel.seq;
+        // Immediately reply with ACK receipt!
+        this.sendWire({ type: 'ACK', seq });
+        // Deduplicate retransmitted sequence numbers so discrete moves never double-apply!
+        if (this.receivedSeqSet.has(seq)) {
+          return;
+        }
+        this.receivedSeqSet.add(seq);
+        this.receivedSeqs.push(seq);
+        if (this.receivedSeqs.length > 240) {
+          const old = this.receivedSeqs.shift()!;
+          this.receivedSeqSet.delete(old);
+        }
+        packet = env.__rel.payload;
+      } else {
+        packet = raw as NetPacket;
+      }
+
       if (!packet || typeof packet !== 'object' || !('type' in packet)) return;
+
+      if (packet.type === 'ACK') {
+        this.unackedMap.delete(packet.seq);
+        return;
+      }
       if (packet.type === 'PING') {
-        this.sendRaw({ type: 'PONG', sentAt: packet.sentAt });
+        this.sendWire({ type: 'PONG', sentAt: packet.sentAt });
         return;
       }
       if (packet.type === 'PONG') {
         const rtt = Math.max(1, Math.round(Date.now() - packet.sentAt));
         this.emitStatus({ pingMs: rtt });
+        void this.probeChannelType();
         return;
+      }
+      if (packet.type === 'WORLD_SNAPSHOT') {
+        this.snapshotReceivedForConn = true;
       }
       if (packet.type === 'HELLO' || packet.type === 'PLAYER_STATE') {
         if (
@@ -443,35 +753,39 @@ export class VillaNetwork {
       this.callbacks.onPeerDisconnected();
       if (!this.activeSession) return;
 
-      if (this.status.role === 'host' && this.peer && !this.peer.destroyed) {
+      const { role: sessionRole, roomCode } = this.activeSession;
+      if (sessionRole === 'host' && this.peer && !this.peer.destroyed) {
         this.emitStatus({
           phase: 'waiting',
           remoteName: '',
           pingMs: null,
-          stageText: `伙伴已离线，房间 ${this.activeSession.roomCode} 保持开启等待重连`,
+          channelType: 'unknown',
+          stageText: `伙伴暂时掉线，房间 ${roomCode} 保持开启，重连后将自动同步全量进度`,
           errorMessage: '',
         });
-      } else if (this.status.role === 'guest') {
-        // Auto-retry once smoothly on unexpected drop before showing error
-        const code = this.activeSession.roomCode;
+      } else if (sessionRole === 'guest') {
+        const delayMs = computeBackoffMs(1);
         this.emitStatus({
           phase: 'connecting',
           remoteName: '',
           pingMs: null,
-          stageText: `连接意外断开，正在自动重连房间 ${code}...`,
+          channelType: 'unknown',
+          stageText: `连接断开，${(delayMs / 1000).toFixed(1)}s 后自动重连房间 ${roomCode} 并恢复进度...`,
           errorMessage: '',
         });
+        this.callbacks.onAutoReconnectToast?.(`🔄 连接波动，正在自动重连房间 ${roomCode}...`);
         this.retryDelayTimer = window.setTimeout(() => {
-          if (this.activeSession?.role === 'guest' && this.activeSession.roomCode === code) {
-            this.joinRoom(code, 1);
+          if (this.activeSession?.role === 'guest' && this.activeSession.roomCode === roomCode) {
+            this.joinRoom(roomCode, 1, this.status.icePolicy);
           }
-        }, 1200);
+        }, delayMs);
       }
     });
 
     conn.on('error', (err) => {
       this.emitStatus({
         phase: 'error',
+        channelType: 'unknown',
         stageText: '数据通道异常',
         errorMessage: `数据通道异常：${err.message || '连接中断'}`,
       });
@@ -482,23 +796,27 @@ export class VillaNetwork {
     err: { type?: string; message?: string },
     role: 'host' | 'guest',
     roomCode: string,
-    attempt: number
+    attempt: number,
+    icePolicy: 'all' | 'relay'
   ): void {
     const transientTypes = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'webrtc']);
     if (err.type && transientTypes.has(err.type) && attempt < MAX_CONNECT_RETRIES && this.activeSession) {
       const nextAttempt = attempt + 1;
+      const nextPolicy: 'all' | 'relay' = err.type === 'webrtc' ? 'relay' : icePolicy;
+      const delayMs = computeBackoffMs(attempt);
       this.clearConnectTimers();
       this.emitStatus({
         phase: role === 'host' ? 'creating' : 'connecting',
         retryCount: nextAttempt,
-        stageText: `网络波动（${err.type}），正在第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次自动重试...`,
+        icePolicy: nextPolicy,
+        stageText: `通道波动（${err.type}），${(delayMs / 1000).toFixed(1)}s 后第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次重试...`,
         errorMessage: '',
       });
       this.retryDelayTimer = window.setTimeout(() => {
         if (!this.activeSession || this.activeSession.roomCode !== roomCode) return;
-        if (role === 'host') this.createRoom(roomCode, nextAttempt);
-        else this.joinRoom(roomCode, nextAttempt);
-      }, 1200);
+        if (role === 'host') this.createRoom(roomCode, nextAttempt, nextPolicy);
+        else this.joinRoom(roomCode, nextAttempt, nextPolicy);
+      }, delayMs);
       return;
     }
 
@@ -506,13 +824,14 @@ export class VillaNetwork {
     const map: Record<string, string> = {
       'unavailable-id': '该房间码已被占用，请更换房间码或随机生成。',
       'peer-unavailable': '未找到该房间，请确认房主已建房且房间码输入正确。',
-      network: '无法连接到信令服务器，请检查网络后点击重试。',
+      network: '无法连接到信令服务器，请检查网络或尝试中继模式重试。',
       'server-error': 'PeerJS 公共信令服务暂时繁忙，请稍后重试。',
       'browser-incompatible': '当前浏览器不支持 WebRTC 点对点联机。',
     };
     const msg = (err.type && map[err.type]) || err.message || 'WebRTC 连接失败';
     this.emitStatus({
       phase: 'error',
+      channelType: 'unknown',
       stageText: err.type ? `错误：${err.type}` : '连接失败',
       errorMessage: msg,
     });
@@ -525,7 +844,6 @@ export class VillaNetwork {
       if (!this.conn?.open) return;
       const silentMs = Date.now() - this.lastActivityAt;
       if (silentMs > STALE_CONNECTION_MS) {
-        // Peer stopped responding -> force recovery!
         this.stopHeartbeat();
         try {
           this.conn.close();
@@ -534,7 +852,7 @@ export class VillaNetwork {
         }
         return;
       }
-      this.sendRaw({ type: 'PING', sentAt: Date.now() });
+      this.sendWire({ type: 'PING', sentAt: Date.now() });
     }, HEARTBEAT_INTERVAL_MS);
   }
 
@@ -545,10 +863,42 @@ export class VillaNetwork {
     }
   }
 
-  private sendRaw(packet: NetPacket): boolean {
+  /**
+   * Periodic ACK retransmission loop: resends unacknowledged critical packets every 1.2s (up to 5x)
+   * so packet drops NEVER stall Gomoku, Memory Cards, Wardrobe, or Crafting sync!
+   */
+  private startAckRetransmitLoop(): void {
+    if (this.ackTimer !== null) clearInterval(this.ackTimer);
+    this.ackTimer = window.setInterval(() => {
+      if (!this.conn?.open || this.unackedMap.size === 0) return;
+      const now = Date.now();
+      for (const [seq, entry] of this.unackedMap.entries()) {
+        if (now - entry.sentAt < ACK_RETRY_INTERVAL_MS) continue;
+        if (entry.retries >= ACK_MAX_RETRIES) {
+          this.unackedMap.delete(seq);
+          continue;
+        }
+        entry.retries += 1;
+        entry.sentAt = now;
+        this.sendWire({ __rel: { seq: entry.seq, payload: entry.packet } });
+      }
+    }, 600);
+  }
+
+  private flushUnackedEntries(): void {
+    if (!this.conn?.open || this.unackedMap.size === 0) return;
+    const sorted = [...this.unackedMap.values()].sort((a, b) => a.seq - b.seq);
+    const now = Date.now();
+    for (const entry of sorted) {
+      entry.sentAt = now;
+      this.sendWire({ __rel: { seq: entry.seq, payload: entry.packet } });
+    }
+  }
+
+  private sendWire(raw: NetPacket | ReliableEnvelope): boolean {
     if (this.conn && this.conn.open) {
       try {
-        this.conn.send(packet);
+        this.conn.send(raw);
         return true;
       } catch {
         return false;
@@ -557,34 +907,41 @@ export class VillaNetwork {
     return false;
   }
 
-  private enqueuePacket(packet: NetPacket): void {
-    if (REPLACEABLE_SNAPSHOT_TYPES.has(packet.type)) {
-      this.pendingQueue = this.pendingQueue.filter((p) => p.type !== packet.type);
-    }
-    this.pendingQueue.push(packet);
-    if (this.pendingQueue.length > 40) {
-      this.pendingQueue.shift();
-    }
-  }
-
-  private flushPendingQueue(): void {
-    if (!this.conn?.open || this.pendingQueue.length === 0) return;
-    const batch = this.pendingQueue.splice(0, this.pendingQueue.length);
-    for (const pkt of batch) {
-      if (!this.sendRaw(pkt)) {
-        this.enqueuePacket(pkt);
-        break;
-      }
-    }
-  }
-
-  public send(packet: NetPacket): void {
-    if (this.sendRaw(packet)) {
+  /**
+   * Send a packet to peer. Critical discrete events automatically use seq + ACK retransmission;
+   * callers can also explicitly pass `{ reliable: true }` (e.g. for costume change, crafting, floor change).
+   */
+  public send(packet: NetPacket, opts?: { reliable?: boolean }): void {
+    const needAck = Boolean(opts?.reliable) || ACK_REQUIRED_TYPES.has(packet.type);
+    if (!needAck) {
+      this.sendWire(packet);
       return;
     }
-    // Buffer critical state/game packets while temporarily reconnecting so state never desyncs!
-    if (this.activeSession && CRITICAL_PACKET_TYPES.has(packet.type)) {
-      this.enqueuePacket(packet);
+
+    // Deduplicate older replaceable snapshots in unacked buffer so only newest state is tracked
+    if (REPLACEABLE_SNAPSHOT_TYPES.has(packet.type)) {
+      for (const [k, v] of this.unackedMap.entries()) {
+        if (v.packet.type === packet.type) {
+          this.unackedMap.delete(k);
+        }
+      }
+    }
+
+    const seq = this.nextSeq++;
+    const entry: UnackedEntry = {
+      seq,
+      packet,
+      sentAt: Date.now(),
+      retries: 0,
+    };
+    this.unackedMap.set(seq, entry);
+    if (this.unackedMap.size > 60) {
+      const oldestKey = this.unackedMap.keys().next().value;
+      if (oldestKey !== undefined) this.unackedMap.delete(oldestKey);
+    }
+
+    if (this.conn?.open) {
+      this.sendWire({ __rel: { seq, payload: packet } });
     }
   }
 
@@ -611,22 +968,36 @@ export class VillaNetwork {
     this.clearConnectTimers();
     this.stopHeartbeat();
     if (this.mediaCall) {
-      try { this.mediaCall.close(); } catch { /* ignore */ }
+      try {
+        this.mediaCall.close();
+      } catch {
+        /* ignore */
+      }
       this.mediaCall = null;
     }
     if (this.conn) {
-      try { this.conn.close(); } catch { /* ignore */ }
+      try {
+        this.conn.close();
+      } catch {
+        /* ignore */
+      }
       this.conn = null;
     }
     if (this.peer) {
-      try { this.peer.destroy(); } catch { /* ignore */ }
+      try {
+        this.peer.destroy();
+      } catch {
+        /* ignore */
+      }
       this.peer = null;
     }
   }
 
   public disconnect(silent = false): void {
     this.activeSession = null;
-    this.pendingQueue = [];
+    this.unackedMap.clear();
+    this.receivedSeqs = [];
+    this.receivedSeqSet.clear();
     this.teardownPeerOnly();
     if (!silent) {
       this.emitStatus({
@@ -637,6 +1008,8 @@ export class VillaNetwork {
         remoteFloor: 1,
         stageText: '',
         retryCount: 0,
+        channelType: 'unknown',
+        icePolicy: 'all',
         errorMessage: '',
         pingMs: null,
       });

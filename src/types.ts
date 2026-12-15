@@ -199,6 +199,8 @@ export interface PersistedSave {
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 
+export type ChannelType = 'unknown' | 'p2p' | 'relay';
+
 export interface ConnectionStatus {
   phase: ConnectionPhase;
   role: 'solo' | 'host' | 'guest';
@@ -207,6 +209,8 @@ export interface ConnectionStatus {
   remoteFloor: FloorId;
   stageText: string;
   retryCount: number;
+  channelType: ChannelType;
+  icePolicy: 'all' | 'relay';
   errorMessage: string;
   pingMs: number | null;
 }

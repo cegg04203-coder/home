@@ -184,18 +184,27 @@ class VillaApp {
       onStatusChange: (status) => {
         this.hud?.updateConnection(status, this.localPlayer.floor);
       },
-      onPeerConnected: (role) => {
+      onPeerConnected: (role, isReconnect) => {
         this.audio.playCelebration();
-        this.network.send({ type: 'HELLO', player: this.localPlayer });
+        this.network.send({ type: 'HELLO', player: this.localPlayer }, { reliable: true });
         if (role === 'host') {
-          this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world });
+          // Immediately push full room snapshot (floors, weather, gomoku, memory, pictionary, calendar, notes, table items)
+          this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world }, { reliable: true });
           const outStream = this.audio.getOutgoingMusicStream();
           if (outStream && this.world.radio.trackName) {
             this.network.shareAudioStream(outStream);
           }
-          this.pushSystemChat('🟢 伙伴已加入别墅！已自动同步共享便签、画廊画作与房间光影。');
+          this.pushSystemChat(
+            isReconnect
+              ? '🔄 伙伴已无缝重连！已自动下发全量房间快照（小游戏棋盘、日历与餐桌状态已恢复）。'
+              : '🟢 伙伴已加入别墅！已自动同步共享便签、日历、画廊画作与小游戏状态。'
+          );
         } else {
-          this.pushSystemChat('🟢 已成功连接到房主的三层大别墅！正在同步房间状态...');
+          this.pushSystemChat(
+            isReconnect
+              ? '🔄 已自动重连回房主别墅！正在无缝恢复全量房间与小游戏进度...'
+              : '🟢 已成功连接到房主的大别墅！正在同步房间状态...'
+          );
         }
         this.miniGames?.refresh();
       },
@@ -246,6 +255,13 @@ class VillaApp {
         }
         break;
       }
+      case 'REQUEST_SNAPSHOT': {
+        if (this.network.getRole() === 'host') {
+          this.network.send({ type: 'HELLO', player: this.localPlayer }, { reliable: true });
+          this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world }, { reliable: true });
+        }
+        break;
+      }
       case 'WORLD_SNAPSHOT': {
         this.world = {
           ...packet.world,
@@ -260,7 +276,7 @@ class VillaApp {
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
         this.miniGames.refresh();
         this.featureModals.refreshIfOpen();
-        this.toast('✨ 已同步房主的小屋便签、日历约定、二楼画作与光影！');
+        this.toast('✨ 已无缝同步全量房间快照（昼夜、小游戏、日历与餐桌状态已对齐）');
         break;
       }
       case 'CHAT': {
@@ -410,7 +426,7 @@ class VillaApp {
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
         this.persistLocalSave();
-        this.syncPlayerNow();
+        this.syncPlayerNow(true);
         this.toast(character === 'milo' ? '👦 角色形象已切换为 Milo（栗色短发）' : '👧 角色形象已切换为 Lin（黑茶齐肩发）');
       },
       onCreateRoom: (custom) => {
@@ -420,8 +436,9 @@ class VillaApp {
       onJoinRoom: (code) => {
         this.network.joinRoom(code);
       },
-      onRetryRoom: () => {
-        this.network.retryLastSession();
+      onRetryRoom: (forceRelay = false) => {
+        this.network.retryLastSession(forceRelay);
+        this.toast(forceRelay ? '🛰️ 正在强制切换 TURN 中继模式重连...' : '🔄 正在重新连接房间...');
       },
       onDisconnectRoom: () => {
         this.network.disconnect();
@@ -558,21 +575,21 @@ class VillaApp {
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
         this.persistLocalSave();
-        this.syncPlayerNow();
+        this.syncPlayerNow(true);
         this.toast(character === 'milo' ? '👦 已切换为 Milo 形象（保留当前服装）' : '👧 已切换为 Lin 形象（保留当前服装）');
       },
       onSelectCostume: (costume: CostumeId) => {
         this.localPlayer.costume = costume;
         this.audio.playPop(660);
         this.persistLocalSave();
-        this.syncPlayerNow();
+        this.syncPlayerNow(true);
         this.toast(`👗 已换上「${getCostumeDef(costume).name}」！`);
       },
       onToggleFestiveHat: (enabled: boolean) => {
         this.localPlayer.festiveHat = enabled;
         this.audio.playPop(enabled ? 740 : 480);
         this.persistLocalSave();
-        this.syncPlayerNow();
+        this.syncPlayerNow(true);
         this.toast(enabled ? '🎅 已戴上圣诞小红帽（保留原有发型）！' : '已取下圣诞小红帽');
       },
       onCraftStepSfx: (kind) => this.audio.playCraftStep(kind),
@@ -580,7 +597,7 @@ class VillaApp {
         this.localPlayer.heldItem = item;
         this.audio.playCelebration();
         this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 8);
-        this.syncPlayerNow();
+        this.syncPlayerNow(true);
         const labelMap: Record<Exclude<HeldItem, 'none'>, string> = {
           coffee: '☕ 热拿铁制作完成并已端起！走到餐桌按 E 放下供伙伴享用～',
           cake: '🍰 草莓蛋糕制作完成并已端起！走到餐桌按 E 放下供伙伴享用～',
@@ -1188,7 +1205,7 @@ class VillaApp {
         this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
         this.hud.updateFloor(this.localPlayer.floor, this.network.status);
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
-        this.syncPlayerNow();
+        this.syncPlayerNow(true);
         this.audio.playElevatorDing(true);
         this.toast(`✨ 叮～ 已抵达 ${destMap.title}`);
         ev.phase = 'fade_in';
@@ -1387,8 +1404,8 @@ class VillaApp {
     savePersistedState(this.buildSaveObject());
   }
 
-  private syncPlayerNow(): void {
-    this.network.send({ type: 'PLAYER_STATE', player: this.localPlayer });
+  private syncPlayerNow(reliable = false): void {
+    this.network.send({ type: 'PLAYER_STATE', player: this.localPlayer }, { reliable });
   }
 
   private update(dt: number, timeSec: number): void {
