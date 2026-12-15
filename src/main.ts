@@ -30,8 +30,14 @@ import { isChristmasActive } from './systems/calendar';
 import { CozyAudioEngine } from './systems/audio';
 import { VillaNetwork, type NetPacket } from './systems/network';
 import { VillaHud } from './ui/hud';
-import { MiniGamesModal, createInitialGomoku, createInitialPictionary } from './ui/minigames';
+import {
+  MiniGamesModal,
+  createInitialGomoku,
+  createInitialPictionary,
+  createMemoryGame,
+} from './ui/minigames';
 import { VillaFeatureModals } from './ui/modals';
+import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './systems/pictionaryJudge';
 
 const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
@@ -76,6 +82,7 @@ class VillaApp {
 
   private lastNetSyncAt = 0;
   private lastTimeMs = performance.now();
+  private pendingCanvasResize = false;
 
   constructor() {
     this.canvas = document.getElementById('villa-canvas') as HTMLCanvasElement;
@@ -128,6 +135,7 @@ class VillaApp {
       },
       gomoku: createInitialGomoku(),
       pictionary: createInitialPictionary(),
+      memory: createMemoryGame(isChristmasActive(save.christmasMode) ? 'christmas' : 'villa', '4x4', 'bonus_turn', 1),
       catLastPetAt: 0,
       lastWishAt: 0,
     };
@@ -147,6 +155,7 @@ class VillaApp {
     this.setupNetwork();
     this.setupModalsAndHud();
     this.setupInputListeners();
+    this.setupMobileViewportGuard();
     this.handleResize();
     window.addEventListener('resize', () => this.handleResize());
 
@@ -202,6 +211,7 @@ class VillaApp {
         this.audio.attachRemoteStream(stream);
         this.toast('🎵 已接通伙伴分享的实时背景音乐流！');
       },
+      onAutoReconnectToast: (msg) => this.toast(msg),
       onPacket: (packet) => this.handlePacket(packet),
     });
   }
@@ -215,11 +225,13 @@ class VillaApp {
           costume: packet.player.costume || 'casual_hoodie',
           festiveHat: Boolean(packet.player.festiveHat),
         };
+        let floorChanged = false;
         if (!this.remotePlayer) {
           this.remotePlayer = incoming;
           this.remoteTarget = { x: incoming.x, y: incoming.y };
+          floorChanged = true;
         } else {
-          const floorChanged = this.remotePlayer.floor !== incoming.floor;
+          floorChanged = this.remotePlayer.floor !== incoming.floor;
           this.remoteTarget = { x: incoming.x, y: incoming.y };
           this.remotePlayer = {
             ...incoming,
@@ -228,7 +240,10 @@ class VillaApp {
           };
         }
         this.hud.updateFloor(this.localPlayer.floor, this.network.status);
-        this.featureModals.refreshIfOpen();
+        // Only refresh elevator modal when partner actually changes floor (never disrupt open text inputs!)
+        if (floorChanged) {
+          this.featureModals.refreshElevatorOnly();
+        }
         break;
       }
       case 'WORLD_SNAPSHOT': {
@@ -237,6 +252,7 @@ class VillaApp {
           autoTimeOfDay: packet.world.autoTimeOfDay ?? true,
           calendarEvents: packet.world.calendarEvents ?? this.world.calendarEvents,
           christmasMode: packet.world.christmasMode ?? 'auto',
+          memory: packet.world.memory ?? this.world.memory,
         };
         this.audio.applyRadioState(this.world.radio);
         this.persistLocalSave();
@@ -343,6 +359,19 @@ class VillaApp {
         this.miniGames.refresh();
         break;
       }
+      case 'MEMORY_UPDATE': {
+        const prevMatched = this.world.memory.lastMatchedAt;
+        this.world.memory = packet.memory;
+        if (packet.memory.lastMatchedAt > prevMatched) {
+          this.audio.playPop(720);
+          if (packet.memory.phase === 'finished') {
+            this.audio.playCelebration();
+            this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 22);
+          }
+        }
+        this.miniGames.refresh();
+        break;
+      }
       case 'CAT_PET': {
         this.world.catLastPetAt = packet.at;
         this.audio.playCatPurr();
@@ -390,6 +419,9 @@ class VillaApp {
       },
       onJoinRoom: (code) => {
         this.network.joinRoom(code);
+      },
+      onRetryRoom: () => {
+        this.network.retryLastSession();
       },
       onDisconnectRoom: () => {
         this.network.disconnect();
@@ -452,13 +484,19 @@ class VillaApp {
       isChristmasActive: () => isChristmasActive(this.world.christmasMode),
       getGomoku: () => this.world.gomoku,
       getPictionary: () => this.world.pictionary,
+      getMemory: () => this.world.memory,
       onGomokuChange: (next) => {
         this.world.gomoku = next;
         this.network.send({ type: 'GOMOKU_UPDATE', gomoku: next });
         if (next.winner === 1 || next.winner === 2) {
           this.audio.playCelebration();
           this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 20);
-          this.pushSystemChat(`🎉 五子棋对局结束：${next.winner === 1 ? '黑棋（房主）' : '白棋（访客）'} 获胜！`, true);
+          const blackOwner = next.blackRole === 'host' ? '房主' : '访客';
+          const whiteOwner = next.blackRole === 'host' ? '访客' : '房主';
+          this.pushSystemChat(
+            `🎉 五子棋第 ${next.round} 局结束：${next.winner === 1 ? `黑棋（${blackOwner}）` : `白棋（${whiteOwner}）`} 获胜！`,
+            true
+          );
         }
         this.miniGames.refresh();
       },
@@ -472,10 +510,19 @@ class VillaApp {
         this.network.send({ type: 'PICTIONARY_PIXEL', index, color });
         this.miniGames.refresh();
       },
+      onMemoryChange: (next) => {
+        this.world.memory = next;
+        this.network.send({ type: 'MEMORY_UPDATE', memory: next });
+        if (next.phase === 'finished') {
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 22);
+        }
+        this.miniGames.refresh();
+      },
       onSendChatGuess: (text) => this.sendChat(text),
       onCollectPainting: (painting) => this.addPaintingToGallery(painting),
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
+      onPlayCelebration: () => this.audio.playCelebration(),
     });
 
     this.featureModals = new VillaFeatureModals({
@@ -818,7 +865,51 @@ class VillaApp {
     );
   }
 
+  private isTextInputFocused(): boolean {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLElement)) return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
+  }
+
+  /**
+   * Mobile soft-keyboard visualViewport guard:
+   * Updates --vvh height smoothly and keeps the focused input scrolled into view without ever blurring!
+   */
+  private setupMobileViewportGuard(): void {
+    const vv = window.visualViewport;
+    const syncViewportHeight = () => {
+      const h = vv ? Math.round(vv.height) : window.innerHeight;
+      document.documentElement.style.setProperty('--vvh', `${h}px`);
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
+      ) {
+        window.setTimeout(() => {
+          active.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }, 60);
+      }
+    };
+
+    if (vv) {
+      vv.addEventListener('resize', syncViewportHeight);
+    }
+    document.addEventListener('focusout', () => {
+      window.setTimeout(() => {
+        if (!this.isTextInputFocused() && this.pendingCanvasResize) {
+          this.pendingCanvasResize = false;
+          this.handleResize();
+        }
+      }, 150);
+    });
+  }
+
   private handleResize(): void {
+    // CRITICAL MOBILE FIX: Never reset canvas dimensions while user is typing on soft keyboard!
+    if (this.isTextInputFocused()) {
+      this.pendingCanvasResize = true;
+      return;
+    }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(window.innerWidth * dpr);
     this.canvas.height = Math.round(window.innerHeight * dpr);
@@ -1144,6 +1235,40 @@ class VillaApp {
     this.checkPictionaryChatGuess(text, this.localPlayer.name, true);
   }
 
+  private settlePictionaryWin(senderName: string, isLocalSender: boolean, matchedByAi: boolean): void {
+    const pic = this.world.pictionary;
+    if (pic.phase !== 'drawing' || !pic.word) return;
+    const role = this.network.getRole();
+    const winnerIsHost =
+      (isLocalSender && role === 'host') || (!isLocalSender && role === 'guest') || role === 'solo';
+    const nextScores = {
+      host: pic.scores.host + (winnerIsHost ? 1 : 0),
+      guest: pic.scores.guest + (!winnerIsHost ? 1 : 0),
+    };
+    // Auto-rotate drawer role to partner for the upcoming round!
+    const nextDrawer: 'host' | 'guest' = pic.drawerRole === 'host' ? 'guest' : 'host';
+    const updated = {
+      ...pic,
+      phase: 'round_end' as const,
+      drawerRole: nextDrawer,
+      winnerName: senderName,
+      matchedByAi,
+      scores: nextScores,
+    };
+    this.world.pictionary = updated;
+    this.network.send({ type: 'PICTIONARY_UPDATE', pictionary: updated });
+    this.miniGames.refresh();
+    this.audio.playCelebration();
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 28);
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 8);
+    const aiNote = matchedByAi ? '（🤖 AI 语义裁判判对）' : '';
+    const nextRoleLabel = nextDrawer === 'host' ? '房主' : '访客';
+    this.pushSystemChat(
+      `🎉 猜词成功！${senderName} 猜中了「${pic.word}」${aiNote}！下一轮已自动轮换由${nextRoleLabel}执画～`,
+      true
+    );
+  }
+
   private checkPictionaryChatGuess(text: string, senderName: string, isLocalSender: boolean): void {
     const pic = this.world.pictionary;
     if (pic.phase !== 'drawing' || !pic.word) return;
@@ -1153,30 +1278,25 @@ class VillaApp {
       ((isLocalSender && pic.drawerRole === role) || (!isLocalSender && pic.drawerRole !== role));
     if (senderIsDrawer) return;
 
-    const cleanGuess = text.trim().toLowerCase();
-    const cleanTarget = pic.word.trim().toLowerCase();
-    if (!cleanTarget) return;
+    // 1. Instant built-in fuzzy & synonym matching
+    if (matchGuessLocally(text, pic.word, pic.synonyms)) {
+      this.settlePictionaryWin(senderName, isLocalSender, false);
+      return;
+    }
 
-    if (cleanGuess === cleanTarget || cleanGuess.includes(cleanTarget)) {
-      const winnerIsHost =
-        (isLocalSender && role === 'host') || (!isLocalSender && role === 'guest') || role === 'solo';
-      const nextScores = {
-        host: pic.scores.host + (winnerIsHost ? 1 : 0),
-        guest: pic.scores.guest + (!winnerIsHost ? 1 : 0),
-      };
-      const updated = {
-        ...pic,
-        phase: 'round_end' as const,
-        winnerName: senderName,
-        scores: nextScores,
-      };
-      this.world.pictionary = updated;
-      this.network.send({ type: 'PICTIONARY_UPDATE', pictionary: updated });
-      this.miniGames.refresh();
-      this.audio.playCelebration();
-      this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 28);
-      this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 8);
-      this.pushSystemChat(`🎉 猜词成功！${senderName} 猜中了「${pic.word}」！快把这幅画收藏到二楼相框墙吧！`, true);
+    // 2. Optional DeepSeek-compatible AI semantic referee (drawer or solo evaluates if configured)
+    const canRunAiJudge = role === 'solo' || pic.drawerRole === role;
+    const aiCfg = loadAiJudgeConfig();
+    if (canRunAiJudge && aiCfg.apiKey) {
+      const roundStartedAt = pic.startedAt;
+      const targetWord = pic.word;
+      void judgeGuessWithAi(text, targetWord, aiCfg).then((ok) => {
+        if (!ok) return;
+        const latest = this.world.pictionary;
+        if (latest.phase === 'drawing' && latest.startedAt === roundStartedAt) {
+          this.settlePictionaryWin(senderName, isLocalSender, true);
+        }
+      });
     }
   }
 

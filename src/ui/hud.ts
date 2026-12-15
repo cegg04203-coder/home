@@ -25,6 +25,7 @@ export interface HudCallbacks {
   onSelectCharacter: (character: CharacterId) => void;
   onCreateRoom: (customCode?: string) => void;
   onJoinRoom: (code: string) => void;
+  onRetryRoom: () => void;
   onDisconnectRoom: () => void;
   onExportSave: () => void;
   onImportSaveFile: (file: File) => void;
@@ -68,7 +69,15 @@ export class VillaHud {
     window.addEventListener('resize', () => this.detectMobileMode());
   }
 
+  private isTextInputActive(): boolean {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLElement)) return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
+  }
+
   private detectMobileMode(): void {
+    // Do not toggle layout classes while mobile soft keyboard is active!
+    if (this.isTextInputActive()) return;
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     const isNarrow = window.innerWidth <= 900;
     document.body.classList.toggle('mobile-mode', isTouch || isNarrow);
@@ -161,14 +170,16 @@ export class VillaHud {
       this.root.querySelector('#chat-chevron')!.textContent = collapsed ? '▸' : '▾';
     });
 
-    // Chat send
+    // Chat send (do not force blur on touch devices so soft keyboard stays responsive!)
     this.root.querySelector('#chat-form')!.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = this.chatInputEl.value.trim();
       if (!text) return;
       this.chatInputEl.value = '';
       this.cb.onSendChat(text);
-      this.chatInputEl.blur();
+      if (!document.body.classList.contains('mobile-mode')) {
+        this.chatInputEl.blur();
+      }
     });
 
     // 5 Quick Emotes
@@ -281,11 +292,11 @@ export class VillaHud {
     if (status.phase === 'solo') {
       this.connTextEl.textContent = '单人漫游 · 点击开启双人联机';
     } else if (status.phase === 'creating') {
-      this.connTextEl.textContent = `正在创建房间 ${status.roomCode}...`;
+      this.connTextEl.textContent = status.stageText || `正在创建房间 ${status.roomCode}...`;
     } else if (status.phase === 'waiting') {
       this.connTextEl.textContent = `等待伙伴 · 房间码 ${status.roomCode}`;
     } else if (status.phase === 'connecting') {
-      this.connTextEl.textContent = `正在直连房间 ${status.roomCode}...`;
+      this.connTextEl.textContent = status.stageText || `正在直连房间 ${status.roomCode}...`;
     } else if (status.phase === 'connected') {
       const ping = status.pingMs ? ` · ${status.pingMs}ms` : '';
       this.connTextEl.textContent = `已直连 · ${status.remoteName || '伙伴'}${ping}`;
@@ -295,7 +306,23 @@ export class VillaHud {
 
     this.updateFloor(currentFloor, status);
     if (this.roomModalOpen) {
-      this.renderRoomModal();
+      // NEVER destroy room modal inputs if user is typing nickname or room code!
+      const active = document.activeElement;
+      const editingInRoom =
+        active instanceof HTMLElement &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
+        this.roomModalOverlay.contains(active);
+      if (editingInRoom) {
+        const liveEl = this.roomModalCard.querySelector('#rm-stage-live');
+        if (liveEl) {
+          liveEl.textContent =
+            status.phase === 'connected'
+              ? `🟢 已直连 · ${status.remoteName || '伙伴'} (${status.pingMs ?? '--'}ms)`
+              : status.stageText || status.errorMessage || '';
+        }
+      } else {
+        this.renderRoomModal();
+      }
     }
   }
 
@@ -361,7 +388,18 @@ export class VillaHud {
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
-      ${status.phase === 'error' ? `<div class="err-banner">⚠️ ${this.escape(status.errorMessage)}</div>` : ''}
+      ${
+        status.phase === 'error'
+          ? `<div class="err-banner">
+              <div>⚠️ ${this.escape(status.errorMessage)}</div>
+              ${
+                status.roomCode
+                  ? `<button type="button" class="btn-primary" id="rm-retry-btn" style="margin-top:8px; padding:5px 12px; font-size:12.5px;">🔄 一键重试房间 ${status.roomCode}</button>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
 
       <div class="room-section">
         <h4>👤 个人昵称与外观形象</h4>
@@ -386,11 +424,11 @@ export class VillaHud {
       <div class="room-section">
         <h4>🌐 PeerJS 点对点直连（专属命名空间：<code>${ROOM_PREFIX}XXXX</code>）</h4>
         ${
-          status.phase === 'waiting' || status.phase === 'connected' || status.phase === 'creating'
+          status.phase === 'waiting' || status.phase === 'connected' || status.phase === 'creating' || status.phase === 'connecting'
             ? `
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
             <div>
-              <div style="font-size:12px; color:#755844;">当前房间码（${status.role === 'host' ? '房主 · 五子棋执黑' : '访客 · 五子棋执白'}）</div>
+              <div style="font-size:12px; color:#755844;">当前房间码（${status.role === 'host' ? '房主' : '访客'}）</div>
               <div class="room-code-big">${status.roomCode}</div>
             </div>
             <div class="inline-row">
@@ -398,11 +436,11 @@ export class VillaHud {
               <button type="button" class="btn-warm" id="rm-copy-link">🔗 复制邀请链接</button>
             </div>
           </div>
-          <div style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
+          <div id="rm-stage-live" style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
               status.phase === 'connected'
-                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 点对点直连（延迟 ${status.pingMs ?? '--'}ms，位于 ${formatFloorCode(status.remoteFloor)}）`
-                : '🟡 等待伙伴输入房间码加入...（房主建房后将自动把便签与二楼画作同步给访客）'
+                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 点对点直连（5s 心跳保活 · 延迟 ${status.pingMs ?? '--'}ms，位于 ${formatFloorCode(status.remoteFloor)}）`
+                : `🟡 ${this.escape(status.stageText || '正在握手连接中...')}（支持 10s 超时自动重试与手机切回前台自动恢复）`
             }
           </div>
           <button type="button" class="btn-danger full-w" id="rm-disconnect">🔌 退出房间 / 回到单人漫游</button>
@@ -421,9 +459,9 @@ export class VillaHud {
 
       <div class="room-section" style="margin-bottom:0;">
         <h4>💾 小屋存档（便签、画作、昵称自动存入本地）</h4>
-        <div class="inline-row">
-          <button type="button" class="btn-secondary full-w" id="rm-export">⬇️ 导出 JSON 存档</button>
-          <label class="btn-secondary full-w file-label">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="btn-secondary" id="rm-export">⬇️ 导出 JSON 存档</button>
+          <label class="btn-secondary file-label">
             ⬆️ 导入 JSON 存档
             <input type="file" accept=".json,application/json" id="rm-import-file" hidden />
           </label>
@@ -464,6 +502,10 @@ export class VillaHud {
 
     this.roomModalCard.querySelector('#rm-disconnect')?.addEventListener('click', () => {
       this.cb.onDisconnectRoom();
+    });
+
+    this.roomModalCard.querySelector('#rm-retry-btn')?.addEventListener('click', () => {
+      this.cb.onRetryRoom();
     });
 
     this.roomModalCard.querySelector('#rm-copy-code')?.addEventListener('click', async () => {

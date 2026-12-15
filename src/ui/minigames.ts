@@ -1,5 +1,18 @@
-import type { GomokuState, Painting, PictionaryState } from '../types';
+import type {
+  GomokuState,
+  MemoryCardItem,
+  MemoryGameState,
+  Painting,
+  PictionaryState,
+} from '../types';
 import { CHRISTMAS_PICTIONARY_WORDS, PICTIONARY_WORDS } from '../data/pictionaryWords';
+import { MEMORY_DECKS, type MemoryThemeId } from '../data/memoryDecks';
+import {
+  generateAiHint,
+  getSynonymsForWord,
+  loadAiJudgeConfig,
+  saveAiJudgeConfig,
+} from '../systems/pictionaryJudge';
 
 export const PIXEL_PALETTE = [
   '#3a241b', // Warm dark outline
@@ -20,29 +33,83 @@ export const PIXEL_PALETTE = [
   '#222026', // Charcoal
 ];
 
-export function createInitialGomoku(): GomokuState {
+export function createInitialGomoku(blackRole: 'host' | 'guest' = 'host', round = 1): GomokuState {
   return {
     board: new Array<number>(225).fill(0),
     turn: 1,
+    blackRole,
+    round,
     winner: 0,
     winLine: [],
     lastMove: -1,
   };
 }
 
-export function createInitialPictionary(): PictionaryState {
+export function createInitialPictionary(drawerRole: 'host' | 'guest' = 'host', round = 1): PictionaryState {
   return {
     phase: 'idle',
-    drawerRole: 'host',
+    round,
+    drawerRole,
     drawerName: '',
     word: '',
+    synonyms: [],
     hint: '',
+    extraHint: '',
     startedAt: 0,
     durationSec: 60,
     pixels: new Array<string>(1024).fill(''),
     winnerName: null,
+    matchedByAi: false,
     lastSavedId: null,
     scores: { host: 0, guest: 0 },
+  };
+}
+
+export function createMemoryGame(
+  theme: MemoryThemeId = 'villa',
+  gridSize: '4x4' | '5x4' = '4x4',
+  turnMode: 'bonus_turn' | 'alternate' = 'bonus_turn',
+  round = 1
+): MemoryGameState {
+  const deck = MEMORY_DECKS[theme] ?? MEMORY_DECKS.villa;
+  const pairCount = gridSize === '5x4' ? 10 : 8;
+  const chosen = deck.cards.slice(0, pairCount);
+  const raw: MemoryCardItem[] = [];
+  let uid = 0;
+  for (const c of chosen) {
+    for (let k = 0; k < 2; k++) {
+      raw.push({
+        uid: uid++,
+        pairKey: c.key,
+        icon: c.icon,
+        name: c.name,
+        accent: c.accent,
+        flipped: false,
+        matched: false,
+      });
+    }
+  }
+  // Fisher-Yates shuffle
+  for (let i = raw.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [raw[i], raw[j]] = [raw[j], raw[i]];
+  }
+  return {
+    theme,
+    gridSize,
+    turnMode,
+    phase: 'playing',
+    cards: raw,
+    revealedIndices: [],
+    turnRole: round % 2 === 1 ? 'host' : 'guest',
+    scores: { host: 0, guest: 0 },
+    combo: 0,
+    maxCombo: 0,
+    moves: 0,
+    lastMatchedName: '',
+    lastMatchedAt: 0,
+    lockUntil: 0,
+    round,
   };
 }
 
@@ -110,24 +177,28 @@ export interface MiniGamesModalHooks {
   isChristmasActive: () => boolean;
   getGomoku: () => GomokuState;
   getPictionary: () => PictionaryState;
+  getMemory: () => MemoryGameState;
   onGomokuChange: (next: GomokuState) => void;
   onPictionaryChange: (next: PictionaryState) => void;
   onPictionaryPixel: (index: number, color: string) => void;
+  onMemoryChange: (next: MemoryGameState) => void;
   onSendChatGuess: (text: string) => void;
   onCollectPainting: (painting: Painting) => void;
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
+  onPlayCelebration: () => void;
 }
 
 export class MiniGamesModal {
   private overlay: HTMLDivElement;
   private hooks: MiniGamesModalHooks;
-  private activeTab: 'gomoku' | 'pictionary' = 'gomoku';
+  private activeTab: 'gomoku' | 'pictionary' | 'memory' = 'gomoku';
   private isOpen = false;
 
   // Gomoku elements
   private gomokuCanvas!: HTMLCanvasElement;
   private gomokuStatusEl!: HTMLDivElement;
+  private gomokuResetBtn!: HTMLButtonElement;
   private hoverCell = -1;
 
   // Pictionary elements
@@ -135,12 +206,18 @@ export class MiniGamesModal {
   private picStatusEl!: HTMLDivElement;
   private picTimerEl!: HTMLSpanElement;
   private picWordEl!: HTMLDivElement;
+  private picRoleLabelEl!: HTMLSpanElement;
+  private picSwapBtn!: HTMLButtonElement;
+  private picToolWrap!: HTMLDivElement;
+  private picPaletteEl!: HTMLDivElement;
   private picControlsEl!: HTMLDivElement;
   private picGuessRow!: HTMLFormElement;
   private picGuessInput!: HTMLInputElement;
   private picCollectBtn!: HTMLButtonElement;
+  private picAiHintBtn!: HTMLButtonElement;
   private customWordInput!: HTMLInputElement;
   private customHintInput!: HTMLInputElement;
+  private autoHintTriggeredForStart = 0;
 
   private tool: 'pen' | 'eraser' | 'bucket' = 'pen';
   private color = PIXEL_PALETTE[0];
@@ -148,6 +225,18 @@ export class MiniGamesModal {
   private isDrawingPointer = false;
   private lastCell: { x: number; y: number } | null = null;
   private timerInterval: number | null = null;
+
+  // Memory Cards elements & smooth 3D DOM reconciliation state
+  private memHudEl!: HTMLDivElement;
+  private memTableWrap!: HTMLDivElement;
+  private memBoardEl!: HTMLDivElement;
+  private memWinBannerEl!: HTMLDivElement;
+  private memThemeSelect!: HTMLSelectElement;
+  private memGridSelect!: HTMLSelectElement;
+  private memModeSelect!: HTMLSelectElement;
+  private memBoardSignature = '';
+  private memMismatchTimer: number | null = null;
+  private seenMatchAt = 0;
 
   constructor(hooks: MiniGamesModalHooks) {
     this.hooks = hooks;
@@ -159,16 +248,20 @@ export class MiniGamesModal {
   }
 
   private buildDom(): void {
+    const aiCfg = loadAiJudgeConfig();
+
     this.overlay.innerHTML = `
       <div class="modal-card modal-wide">
         <div class="modal-header">
-          <div class="modal-tabs">
+          <div class="modal-tabs" style="flex-wrap:wrap;">
             <button type="button" class="tab-btn active" data-tab="gomoku">⚫ 五子棋</button>
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
+            <button type="button" class="tab-btn" data-tab="memory">🃏 翻牌记忆卡片</button>
           </div>
           <button type="button" class="icon-close-btn" data-close>✕</button>
         </div>
 
+        <!-- === TAB 1: GOMOKU === -->
         <div class="tab-panel" data-panel="gomoku">
           <div class="gomoku-layout">
             <div class="gomoku-board-wrap">
@@ -176,18 +269,35 @@ export class MiniGamesModal {
             </div>
             <div class="gomoku-side">
               <div class="info-box" id="gomoku-status"></div>
+
               <div class="rule-tip">
-                <strong>联机规则：</strong><br/>
-                • 房主强制执 <strong>黑棋（先手）</strong><br/>
-                • 访客强制执 <strong>白棋（后手）</strong><br/>
-                • 非自己回合锁定禁止落子，实时同步！
+                <div style="font-weight:700; margin-bottom:6px; color:#382318;">开局先手选择（执黑先手）</div>
+                <div class="gomoku-first-picker">
+                  <button type="button" class="tool-chip" data-black="host">⚫ 房主执黑</button>
+                  <button type="button" class="tool-chip" data-black="guest">⚫ 访客执黑</button>
+                  <button type="button" class="tool-chip" data-black="random">🎲 随机</button>
+                </div>
+                <div style="margin-top:8px;">
+                  • 联机时严格按黑白回合锁定落子<br/>
+                  • 点击「再来一局」自动互换黑白先后手！
+                </div>
               </div>
-              <button type="button" class="btn-primary" id="gomoku-reset">🔄 重新开局</button>
+
+              <button type="button" class="btn-primary" id="gomoku-reset">🔄 再来一局（自动互换先后手）</button>
             </div>
           </div>
         </div>
 
+        <!-- === TAB 2: PIXEL PICTIONARY === -->
         <div class="tab-panel hidden" data-panel="pictionary">
+          <div class="pic-role-bar">
+            <span id="pic-role-label" class="role-lock-banner">🎨 第 1 轮 · 执画权：房主</span>
+            <div class="inline-row">
+              <button type="button" class="chip-btn" id="pic-ai-hint-btn" title="给猜词伙伴发一条不剧透提示">💡 发一条提示</button>
+              <button type="button" class="chip-btn" id="pic-swap-drawer">⇄ 主动交换执画权</button>
+            </div>
+          </div>
+
           <div class="pictionary-top-bar">
             <div id="pic-word-banner" class="word-banner">准备开始新一轮像素你画我猜！</div>
             <span id="pic-timer" class="timer-pill">⏱ 60s</span>
@@ -197,7 +307,7 @@ export class MiniGamesModal {
             <div class="pic-canvas-col">
               <canvas id="pic-canvas" width="320" height="320" class="pixel-draw-canvas"></canvas>
               <form id="pic-guess-form" class="guess-row">
-                <input type="text" id="pic-guess-input" placeholder="在这里输入猜词（同步到聊天框自动判分）..." maxlength="30" />
+                <input type="text" id="pic-guess-input" placeholder="输入猜词（支持同义词模糊匹配与 AI 裁判）..." maxlength="30" />
                 <button type="submit" class="btn-accent">猜词</button>
               </form>
             </div>
@@ -229,8 +339,49 @@ export class MiniGamesModal {
               </div>
 
               <button type="button" class="btn-warm full-w" id="pic-collect-btn">🖼️ 一键收藏挂上二楼相框墙</button>
+
+              <details class="pic-ai-drawer">
+                <summary>🤖 AI 智能裁判 / 提示设置（可选 · 兼容 DeepSeek API）</summary>
+                <div class="pic-ai-fields">
+                  <div class="sub-line">内置同义词容错已默认启用；填入 DeepSeek API Key 后将开启近义词 AI 语义判对与智能提示（仅存于本地浏览器）。</div>
+                  <input type="password" id="pic-ai-key" placeholder="sk-... (DeepSeek API Key)" value="${this.escapeAttr(aiCfg.apiKey)}" />
+                  <input type="text" id="pic-ai-url" placeholder="https://api.deepseek.com" value="${this.escapeAttr(aiCfg.baseUrl)}" />
+                  <button type="button" class="btn-secondary" id="pic-ai-save">💾 保存 AI 裁判配置</button>
+                </div>
+              </details>
             </div>
           </div>
+        </div>
+
+        <!-- === TAB 3: COZY 3D MEMORY CARDS === -->
+        <div class="tab-panel hidden" data-panel="memory">
+          <div class="memory-controls-bar">
+            <div class="memory-ctrl-group">
+              <select id="mem-theme-select" class="cal-select" title="主题卡组">
+                <option value="villa">🏠 别墅日常</option>
+                <option value="christmas">🎄 圣诞冬日限定</option>
+                <option value="desserts">🍰 治愈甜品果蔬</option>
+                <option value="nature">🌌 星空与自然</option>
+              </select>
+              <select id="mem-grid-select" class="cal-select" title="棋盘规格">
+                <option value="4x4">4×4（16张 · 8对）</option>
+                <option value="5x4">5×4（20张 · 10对）</option>
+              </select>
+              <select id="mem-mode-select" class="cal-select" title="回合规则">
+                <option value="bonus_turn">✨ 配对奖励连翻</option>
+                <option value="alternate">🔄 固定轮流翻牌</option>
+              </select>
+            </div>
+            <button type="button" class="btn-primary" id="mem-new-game" style="padding:6px 12px; font-size:12.5px;">🃏 洗牌开新局</button>
+          </div>
+
+          <div class="memory-hud-strip" id="mem-hud-strip"></div>
+
+          <div class="memory-table-wrap" id="mem-table-wrap">
+            <div class="memory-board-grid grid-4x4" id="mem-board-grid"></div>
+          </div>
+
+          <div class="memory-win-banner hidden" id="mem-win-banner"></div>
         </div>
       </div>
     `;
@@ -243,17 +394,39 @@ export class MiniGamesModal {
     // Tabs
     this.overlay.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const tab = btn.dataset.tab as 'gomoku' | 'pictionary';
+        const tab = btn.dataset.tab as 'gomoku' | 'pictionary' | 'memory';
         this.switchTab(tab);
       });
     });
 
-    // Gomoku setup
+    // === Gomoku wiring ===
     this.gomokuCanvas = this.overlay.querySelector('#gomoku-canvas') as HTMLCanvasElement;
     this.gomokuStatusEl = this.overlay.querySelector('#gomoku-status') as HTMLDivElement;
-    this.overlay.querySelector('#gomoku-reset')!.addEventListener('click', () => {
+    this.gomokuResetBtn = this.overlay.querySelector('#gomoku-reset') as HTMLButtonElement;
+
+    this.overlay.querySelectorAll<HTMLButtonElement>('[data-black]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.black as 'host' | 'guest' | 'random';
+        const nextBlack: 'host' | 'guest' =
+          choice === 'random' ? (Math.random() < 0.5 ? 'host' : 'guest') : choice;
+        const g = this.hooks.getGomoku();
+        this.hooks.onPlayPop(580);
+        this.hooks.onGomokuChange(createInitialGomoku(nextBlack, g.round));
+        this.hooks.onToast(
+          nextBlack === 'host' ? '⚫ 本局由「房主执黑先手」开局！' : '⚫ 本局由「访客执黑先手」开局！'
+        );
+      });
+    });
+
+    this.gomokuResetBtn.addEventListener('click', () => {
+      const g = this.hooks.getGomoku();
+      // Auto-swap Black/White first mover on rematch!
+      const nextBlack: 'host' | 'guest' = g.blackRole === 'host' ? 'guest' : 'host';
       this.hooks.onPlayPop(540);
-      this.hooks.onGomokuChange(createInitialGomoku());
+      this.hooks.onGomokuChange(createInitialGomoku(nextBlack, g.round + 1));
+      this.hooks.onToast(
+        `🔄 第 ${g.round + 1} 局已自动互换先后手：${nextBlack === 'host' ? '房主执黑先手' : '访客执黑先手'}！`
+      );
     });
 
     this.gomokuCanvas.addEventListener('pointermove', (e) => {
@@ -272,20 +445,74 @@ export class MiniGamesModal {
       if (cell >= 0) this.tryPlaceStone(cell);
     });
 
-    // Pictionary setup
+    // === Pictionary wiring ===
     this.picCanvas = this.overlay.querySelector('#pic-canvas') as HTMLCanvasElement;
     this.picStatusEl = this.overlay.querySelector('#pic-status-box') as HTMLDivElement;
     this.picTimerEl = this.overlay.querySelector('#pic-timer') as HTMLSpanElement;
     this.picWordEl = this.overlay.querySelector('#pic-word-banner') as HTMLDivElement;
+    this.picRoleLabelEl = this.overlay.querySelector('#pic-role-label') as HTMLSpanElement;
+    this.picSwapBtn = this.overlay.querySelector('#pic-swap-drawer') as HTMLButtonElement;
+    this.picToolWrap = this.overlay.querySelector('#pic-tool-buttons') as HTMLDivElement;
+    this.picPaletteEl = this.overlay.querySelector('#pic-palette') as HTMLDivElement;
     this.picControlsEl = this.overlay.querySelector('#pic-round-controls') as HTMLDivElement;
     this.picGuessRow = this.overlay.querySelector('#pic-guess-form') as HTMLFormElement;
     this.picGuessInput = this.overlay.querySelector('#pic-guess-input') as HTMLInputElement;
     this.picCollectBtn = this.overlay.querySelector('#pic-collect-btn') as HTMLButtonElement;
+    this.picAiHintBtn = this.overlay.querySelector('#pic-ai-hint-btn') as HTMLButtonElement;
     this.customWordInput = this.overlay.querySelector('#pic-custom-word') as HTMLInputElement;
     this.customHintInput = this.overlay.querySelector('#pic-custom-hint') as HTMLInputElement;
 
+    // Swap drawer role button
+    this.picSwapBtn.addEventListener('click', () => {
+      const pic = this.hooks.getPictionary();
+      if (pic.phase === 'drawing') {
+        this.hooks.onToast('本轮正在作画中，结束后将自动轮换执画权～');
+        return;
+      }
+      const nextDrawer: 'host' | 'guest' = pic.drawerRole === 'host' ? 'guest' : 'host';
+      this.hooks.onPlayPop(600);
+      this.hooks.onPictionaryChange({
+        ...pic,
+        drawerRole: nextDrawer,
+      });
+      this.hooks.onToast(
+        nextDrawer === 'host' ? '⇄ 执画权已交换给「房主」' : '⇄ 执画权已交换给「访客」'
+      );
+    });
+
+    // AI / Smart Hint trigger button (drawer can push a non-spoiler hint anytime)
+    this.picAiHintBtn.addEventListener('click', async () => {
+      const pic = this.hooks.getPictionary();
+      if (pic.phase !== 'drawing' || !pic.word) {
+        this.hooks.onToast('开画后就可以给猜词伙伴发送提示啦～');
+        return;
+      }
+      if (!this.isLocalDrawer()) {
+        this.hooks.onToast('只有本轮画师可以发送提示哦～');
+        return;
+      }
+      this.picAiHintBtn.disabled = true;
+      const cfg = loadAiJudgeConfig();
+      const extraHint = await generateAiHint(pic.word, cfg);
+      this.picAiHintBtn.disabled = false;
+      const latest = this.hooks.getPictionary();
+      if (latest.phase === 'drawing') {
+        this.hooks.onPictionaryChange({ ...latest, extraHint });
+        this.hooks.onToast('💡 已向猜词伙伴发送一条提示！');
+      }
+    });
+
+    // Save AI Referee config
+    this.overlay.querySelector('#pic-ai-save')!.addEventListener('click', () => {
+      const apiKey = (this.overlay.querySelector('#pic-ai-key') as HTMLInputElement).value.trim();
+      const baseUrl =
+        (this.overlay.querySelector('#pic-ai-url') as HTMLInputElement).value.trim() ||
+        'https://api.deepseek.com';
+      saveAiJudgeConfig({ apiKey, baseUrl, model: 'deepseek-chat' });
+      this.hooks.onToast(apiKey ? '🤖 DeepSeek AI 裁判配置已保存！' : '已清空 API Key（保留内置同义词判对）');
+    });
+
     // Palette
-    const palEl = this.overlay.querySelector('#pic-palette')!;
     PIXEL_PALETTE.forEach((hex, idx) => {
       const sw = document.createElement('button');
       sw.type = 'button';
@@ -295,13 +522,12 @@ export class MiniGamesModal {
       sw.addEventListener('click', () => {
         this.color = hex;
         if (this.tool === 'eraser') this.setTool('pen');
-        palEl.querySelectorAll('.swatch-btn').forEach((b) => b.classList.remove('active'));
+        this.picPaletteEl.querySelectorAll('.swatch-btn').forEach((b) => b.classList.remove('active'));
         sw.classList.add('active');
       });
-      palEl.appendChild(sw);
+      this.picPaletteEl.appendChild(sw);
     });
 
-    // Drawing tool buttons
     this.overlay.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((btn) => {
       btn.addEventListener('click', () => this.setTool(btn.dataset.tool as 'pen' | 'eraser' | 'bucket'));
     });
@@ -321,7 +547,6 @@ export class MiniGamesModal {
       this.hooks.onPictionaryChange({ ...pic, pixels: new Array<string>(1024).fill('') });
     });
 
-    // Canvas pointer painting
     const handlePointerPaint = (e: PointerEvent, isStart: boolean) => {
       if (!this.canDrawNow()) return;
       const pt = this.getPicCellFromEvent(e);
@@ -330,8 +555,7 @@ export class MiniGamesModal {
 
       if (this.tool === 'bucket') {
         if (!isStart) return;
-        const fillCol = this.color;
-        const filled = floodFill32(pic.pixels, pt.x, pt.y, fillCol);
+        const filled = floodFill32(pic.pixels, pt.x, pt.y, this.color);
         if (filled) {
           this.pushUndo(pic.pixels);
           this.hooks.onPictionaryChange({ ...pic, pixels: filled });
@@ -367,8 +591,11 @@ export class MiniGamesModal {
     this.picCanvas.addEventListener('pointerup', endPaint);
     this.picCanvas.addEventListener('pointercancel', endPaint);
 
-    // Round start controls
     this.overlay.querySelector('#pic-start-random')!.addEventListener('click', () => {
+      if (!this.isLocalDrawer()) {
+        this.hooks.onToast('本轮执画权在对方手里，请点击「主动交换执画权」或等待对方出题～');
+        return;
+      }
       const pool = this.hooks.isChristmasActive()
         ? [...PICTIONARY_WORDS, ...CHRISTMAS_PICTIONARY_WORDS]
         : PICTIONARY_WORDS;
@@ -377,11 +604,19 @@ export class MiniGamesModal {
     });
 
     this.overlay.querySelector('#pic-start-xmas')!.addEventListener('click', () => {
+      if (!this.isLocalDrawer()) {
+        this.hooks.onToast('本轮执画权在对方手里哦～');
+        return;
+      }
       const prompt = CHRISTMAS_PICTIONARY_WORDS[Math.floor(Math.random() * CHRISTMAS_PICTIONARY_WORDS.length)];
       this.startPictionaryRound(prompt.word, `🎄 圣诞主题 · ${prompt.hint}`);
     });
 
     this.overlay.querySelector('#pic-start-custom')!.addEventListener('click', () => {
+      if (!this.isLocalDrawer()) {
+        this.hooks.onToast('本轮执画权在对方手里哦～');
+        return;
+      }
       const word = this.customWordInput.value.trim();
       if (!word) {
         this.hooks.onToast('请先输入自定义谜底词～');
@@ -393,7 +628,6 @@ export class MiniGamesModal {
       this.startPictionaryRound(word, hint);
     });
 
-    // Quick guess form -> feeds straight into chat so auto-match works identically!
     this.picGuessRow.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = this.picGuessInput.value.trim();
@@ -402,7 +636,6 @@ export class MiniGamesModal {
       this.hooks.onSendChatGuess(text);
     });
 
-    // Collect painting to 2F gallery wall!
     this.picCollectBtn.addEventListener('click', () => {
       const pic = this.hooks.getPictionary();
       const hasContent = pic.pixels.some((p) => p !== '');
@@ -421,6 +654,51 @@ export class MiniGamesModal {
       this.hooks.onCollectPainting(painting);
       this.hooks.onPictionaryChange({ ...pic, lastSavedId: painting.id });
     });
+
+    // === Memory Cards wiring ===
+    this.memHudEl = this.overlay.querySelector('#mem-hud-strip') as HTMLDivElement;
+    this.memTableWrap = this.overlay.querySelector('#mem-table-wrap') as HTMLDivElement;
+    this.memBoardEl = this.overlay.querySelector('#mem-board-grid') as HTMLDivElement;
+    this.memWinBannerEl = this.overlay.querySelector('#mem-win-banner') as HTMLDivElement;
+    this.memThemeSelect = this.overlay.querySelector('#mem-theme-select') as HTMLSelectElement;
+    this.memGridSelect = this.overlay.querySelector('#mem-grid-select') as HTMLSelectElement;
+    this.memModeSelect = this.overlay.querySelector('#mem-mode-select') as HTMLSelectElement;
+
+    const startNewMemory = () => {
+      const role = this.hooks.getRole();
+      if (role === 'guest') {
+        this.hooks.onToast('联机模式下由房主洗牌发牌，同步保证双方牌面完全一致～');
+        return;
+      }
+      if (this.memMismatchTimer !== null) {
+        clearTimeout(this.memMismatchTimer);
+        this.memMismatchTimer = null;
+      }
+      const prev = this.hooks.getMemory();
+      const theme = this.memThemeSelect.value as MemoryThemeId;
+      const gridSize = this.memGridSelect.value as '4x4' | '5x4';
+      const turnMode = this.memModeSelect.value as 'bonus_turn' | 'alternate';
+      const next = createMemoryGame(theme, gridSize, turnMode, prev.round + 1);
+      this.hooks.onPlayPop(640);
+      this.hooks.onMemoryChange(next);
+    };
+
+    this.overlay.querySelector('#mem-new-game')!.addEventListener('click', startNewMemory);
+    this.memThemeSelect.addEventListener('change', startNewMemory);
+    this.memGridSelect.addEventListener('change', startNewMemory);
+    this.memModeSelect.addEventListener('change', () => {
+      const role = this.hooks.getRole();
+      if (role === 'guest') {
+        this.hooks.onToast('由房主切换回合模式～');
+        this.renderMemory();
+        return;
+      }
+      const cur = this.hooks.getMemory();
+      this.hooks.onMemoryChange({
+        ...cur,
+        turnMode: this.memModeSelect.value as 'bonus_turn' | 'alternate',
+      });
+    });
   }
 
   private setTool(t: 'pen' | 'eraser' | 'bucket'): void {
@@ -435,11 +713,17 @@ export class MiniGamesModal {
     if (this.undoStack.length > 40) this.undoStack.shift();
   }
 
+  private isLocalDrawer(): boolean {
+    const pic = this.hooks.getPictionary();
+    const role = this.hooks.getRole();
+    if (role === 'solo') return true;
+    return pic.drawerRole === role;
+  }
+
   private canDrawNow(): boolean {
     const pic = this.hooks.getPictionary();
     const role = this.hooks.getRole();
     if (role === 'solo') return true;
-    if (pic.phase !== 'drawing') return true;
     return pic.drawerRole === role;
   }
 
@@ -474,27 +758,33 @@ export class MiniGamesModal {
   }
 
   private startPictionaryRound(word: string, hint: string): void {
-    const role = this.hooks.getRole();
-    const drawerRole = role === 'guest' ? 'guest' : 'host';
     const prev = this.hooks.getPictionary();
+    const role = this.hooks.getRole();
+    const drawerRole: 'host' | 'guest' = role === 'solo' ? prev.drawerRole : role;
+    const nextRound = prev.phase === 'round_end' ? prev.round + 1 : prev.round;
     this.undoStack = [];
+    this.autoHintTriggeredForStart = 0;
     this.hooks.onPlayPop(680);
     this.hooks.onPictionaryChange({
       ...prev,
       phase: 'drawing',
+      round: nextRound,
       drawerRole,
       drawerName: this.hooks.getLocalName(),
       word,
+      synonyms: getSynonymsForWord(word),
       hint,
+      extraHint: '',
       startedAt: Date.now(),
       durationSec: 60,
       pixels: new Array<string>(1024).fill(''),
       winnerName: null,
+      matchedByAi: false,
       lastSavedId: null,
     });
   }
 
-  public switchTab(tab: 'gomoku' | 'pictionary'): void {
+  public switchTab(tab: 'gomoku' | 'pictionary' | 'memory'): void {
     this.activeTab = tab;
     this.overlay.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
@@ -505,7 +795,7 @@ export class MiniGamesModal {
     this.refresh();
   }
 
-  public open(tab?: 'gomoku' | 'pictionary'): void {
+  public open(tab?: 'gomoku' | 'pictionary' | 'memory'): void {
     if (tab) this.activeTab = tab;
     this.isOpen = true;
     this.overlay.classList.remove('hidden');
@@ -531,7 +821,10 @@ export class MiniGamesModal {
     if (!this.isOpen) return;
     this.renderGomoku();
     this.renderPictionary();
+    this.renderMemory();
   }
+
+  // ==================== GOMOKU ====================
 
   private getGomokuCellFromEvent(e: MouseEvent): number {
     const rect = this.gomokuCanvas.getBoundingClientRect();
@@ -551,9 +844,9 @@ export class MiniGamesModal {
     const g = this.hooks.getGomoku();
     if (g.winner !== 0) return false;
     const role = this.hooks.getRole();
-    if (role === 'host') return g.turn === 1;
-    if (role === 'guest') return g.turn === 2;
-    return true; // solo local practice
+    if (role === 'solo') return true;
+    const myStone: 1 | 2 = role === g.blackRole ? 1 : 2;
+    return g.turn === myStone;
   }
 
   private tryPlaceStone(idx: number): void {
@@ -568,6 +861,7 @@ export class MiniGamesModal {
     const { winner, line } = checkGomokuWinner(nextBoard, idx);
     this.hooks.onPlayPop(g.turn === 1 ? 420 : 540);
     this.hooks.onGomokuChange({
+      ...g,
       board: nextBoard,
       turn: g.turn === 1 ? 2 : 1,
       winner,
@@ -585,14 +879,12 @@ export class MiniGamesModal {
     const pad = 21;
     const step = 24.85;
 
-    // Warm oak board surface
     ctx.fillStyle = '#dcb279';
     ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = '#78502d';
     ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, W - 4, H - 4);
 
-    // Grid lines
     ctx.strokeStyle = '#6f4b2b';
     ctx.lineWidth = 1;
     for (let i = 0; i < 15; i++) {
@@ -608,7 +900,6 @@ export class MiniGamesModal {
       ctx.stroke();
     }
 
-    // Star points
     const stars = [3, 7, 11];
     ctx.fillStyle = '#5c3c22';
     for (const r of stars) {
@@ -619,7 +910,6 @@ export class MiniGamesModal {
       }
     }
 
-    // Stones
     for (let i = 0; i < 225; i++) {
       const v = g.board[i];
       if (!v) continue;
@@ -654,7 +944,6 @@ export class MiniGamesModal {
       }
     }
 
-    // Win line highlight
     if (g.winLine.length >= 5) {
       ctx.strokeStyle = '#ffdf6b';
       ctx.lineWidth = 3;
@@ -667,7 +956,6 @@ export class MiniGamesModal {
       }
     }
 
-    // Hover preview stone
     if (this.hoverCell >= 0 && g.board[this.hoverCell] === 0 && this.canPlaceGomokuStone()) {
       const cx = pad + (this.hoverCell % 15) * step;
       const cy = pad + Math.floor(this.hoverCell / 15) * step;
@@ -679,24 +967,38 @@ export class MiniGamesModal {
 
     this.gomokuCanvas.style.cursor = this.canPlaceGomokuStone() ? 'pointer' : 'not-allowed';
 
-    // Status text
-    const myColor = role === 'host' ? '黑棋（房主）' : role === 'guest' ? '白棋（访客）' : '双色练习（单人）';
+    // Highlight active first-mover button
+    this.overlay.querySelectorAll<HTMLButtonElement>('[data-black]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.black === g.blackRole);
+    });
+
+    const blackOwner = g.blackRole === 'host' ? '房主' : '访客';
+    const whiteOwner = g.blackRole === 'host' ? '访客' : '房主';
+    const myColor =
+      role === 'solo'
+        ? '双色自由练习（单人）'
+        : role === g.blackRole
+          ? `⚫ 黑棋先手（${blackOwner}）`
+          : `⚪ 白棋后手（${whiteOwner}）`;
+
     if (g.winner === 1) {
-      this.gomokuStatusEl.innerHTML = `<div class="status-win">🎉 黑棋（房主）获胜！</div><div>你的身份：${myColor}</div>`;
+      this.gomokuStatusEl.innerHTML = `<div class="status-win">🎉 黑棋（${blackOwner}）获胜！</div><div>第 ${g.round} 局 · 点击下方「再来一局」将自动互换黑白子</div>`;
     } else if (g.winner === 2) {
-      this.gomokuStatusEl.innerHTML = `<div class="status-win">🎉 白棋（访客）获胜！</div><div>你的身份：${myColor}</div>`;
+      this.gomokuStatusEl.innerHTML = `<div class="status-win">🎉 白棋（${whiteOwner}）获胜！</div><div>第 ${g.round} 局 · 点击下方「再来一局」将自动互换黑白子</div>`;
     } else if (g.winner === 3) {
-      this.gomokuStatusEl.innerHTML = `<div class="status-win">🤝 棋逢对手，和棋！</div>`;
+      this.gomokuStatusEl.innerHTML = `<div class="status-win">🤝 第 ${g.round} 局和棋！</div>`;
     } else {
-      const turnText = g.turn === 1 ? '⚫ 黑棋（房主）回合' : '⚪ 白棋（访客）回合';
+      const turnText = g.turn === 1 ? `⚫ 黑棋（${blackOwner}）回合` : `⚪ 白棋（${whiteOwner}）回合`;
       const yourTurn = this.canPlaceGomokuStone();
       this.gomokuStatusEl.innerHTML = `
-        <div><strong>${turnText}</strong></div>
+        <div><strong>第 ${g.round} 局 · ${turnText}</strong></div>
         <div class="${yourTurn ? 'turn-ok' : 'turn-wait'}">${yourTurn ? '✨ 轮到你落子' : '⏳ 等待对方落子...'}</div>
         <div class="sub-line">你的身份：${myColor}</div>
       `;
     }
   }
+
+  // ==================== PICTIONARY ====================
 
   private getPicCellFromEvent(e: PointerEvent): { x: number; y: number } | null {
     const rect = this.picCanvas.getBoundingClientRect();
@@ -710,6 +1012,7 @@ export class MiniGamesModal {
     const pic = this.hooks.getPictionary();
     if (pic.phase !== 'drawing') {
       this.picTimerEl.textContent = '⏱ 60s';
+      this.picTimerEl.classList.remove('urgent');
       return;
     }
     const elapsed = Math.floor((Date.now() - pic.startedAt) / 1000);
@@ -717,13 +1020,27 @@ export class MiniGamesModal {
     this.picTimerEl.textContent = `⏱ ${rem}s`;
     this.picTimerEl.classList.toggle('urgent', rem <= 10);
 
-    // Drawer ends round cleanly when countdown hits 0
-    const role = this.hooks.getRole();
-    const isDrawer = role === 'solo' || pic.drawerRole === role;
+    const isDrawer = this.isLocalDrawer();
+
+    // Auto mid-round hint at 28s remaining so guesser never gets totally stuck!
+    if (isDrawer && rem <= 28 && rem > 0 && !pic.extraHint && this.autoHintTriggeredForStart !== pic.startedAt) {
+      this.autoHintTriggeredForStart = pic.startedAt;
+      const cfg = loadAiJudgeConfig();
+      void generateAiHint(pic.word, cfg).then((extraHint) => {
+        const cur = this.hooks.getPictionary();
+        if (cur.phase === 'drawing' && cur.startedAt === pic.startedAt && !cur.extraHint) {
+          this.hooks.onPictionaryChange({ ...cur, extraHint });
+        }
+      });
+    }
+
+    // Drawer settles timeout & auto-rotates drawing turn to partner for next round!
     if (rem === 0 && isDrawer) {
+      const nextDrawer: 'host' | 'guest' = pic.drawerRole === 'host' ? 'guest' : 'host';
       this.hooks.onPictionaryChange({
         ...pic,
         phase: 'round_end',
+        drawerRole: nextDrawer,
         winnerName: null,
       });
     }
@@ -732,11 +1049,10 @@ export class MiniGamesModal {
   private renderPictionary(): void {
     const pic = this.hooks.getPictionary();
     const role = this.hooks.getRole();
-    const isDrawer = role === 'solo' || pic.drawerRole === role;
+    const isDrawer = this.isLocalDrawer();
 
-    // Render 32x32 pixel grid
     const ctx = this.picCanvas.getContext('2d')!;
-    const cell = 10; // 32 * 10 = 320
+    const cell = 10;
     ctx.fillStyle = '#fdf6e8';
     ctx.fillRect(0, 0, 320, 320);
 
@@ -747,7 +1063,6 @@ export class MiniGamesModal {
       ctx.fillRect((i % 32) * cell, Math.floor(i / 32) * cell, cell, cell);
     }
 
-    // Subtle crisp pixel grid lines
     ctx.strokeStyle = 'rgba(130, 102, 74, 0.14)';
     ctx.lineWidth = 1;
     for (let i = 1; i < 32; i++) {
@@ -764,35 +1079,307 @@ export class MiniGamesModal {
 
     this.tickTimer();
 
+    const drawerText = pic.drawerRole === 'host' ? '房主' : '访客';
+    this.picRoleLabelEl.textContent =
+      role === 'solo'
+        ? `🎨 第 ${pic.round} 轮 · 单人自由画猜体验`
+        : isDrawer
+          ? `🎨 第 ${pic.round} 轮 · 本轮你执画（${drawerText}画）`
+          : `🔍 第 ${pic.round} 轮 · 本轮你猜词（${drawerText}执画）`;
+
+    // Strict drawer vs guesser UI separation!
+    const lockTools = role !== 'solo' && !isDrawer;
+    this.picToolWrap.classList.toggle('tools-locked', lockTools);
+    this.picPaletteEl.classList.toggle('tools-locked', lockTools);
+    this.picControlsEl.classList.toggle('hidden', lockTools);
+    this.picAiHintBtn.classList.toggle('hidden', lockTools || pic.phase !== 'drawing');
+    this.picSwapBtn.disabled = pic.phase === 'drawing';
+
     if (pic.phase === 'drawing') {
+      const extraTag = pic.extraHint ? `<div class="sub-line" style="color:#9e4f32;">💡 ${this.escapeHtml(pic.extraHint)}</div>` : '';
       if (isDrawer) {
-        this.picWordEl.innerHTML = `🎨 你是画手！题目：<strong>${pic.word}</strong> <span class="hint-tag">${pic.hint}</span>`;
+        this.picWordEl.innerHTML = `🎨 你是画师！谜底：<strong>${this.escapeHtml(pic.word)}</strong> <span class="hint-tag">${this.escapeHtml(pic.hint)}</span>${extraTag}`;
+        // In online mode, drawer hides guess input; in solo mode, keep guess input open to test!
+        this.picGuessRow.classList.toggle('hidden', role !== 'solo');
       } else {
-        this.picWordEl.innerHTML = `🔍 ${pic.drawerName || '伙伴'} 正在作画！提示：<strong>${pic.hint}</strong>`;
+        this.picWordEl.innerHTML = `🔍 ${this.escapeHtml(pic.drawerName || drawerText)} 正在作画！提示：<strong>${this.escapeHtml(pic.hint)}</strong>${extraTag}`;
+        this.picGuessRow.classList.remove('hidden');
       }
       this.picControlsEl.classList.add('dimmed');
-      this.picGuessRow.classList.remove('hidden');
       this.picCanvas.style.cursor = this.canDrawNow() ? 'crosshair' : 'default';
     } else if (pic.phase === 'round_end') {
+      const nextDrawerLabel = pic.drawerRole === 'host' ? '房主' : '访客';
+      const aiTag = pic.matchedByAi ? '（🤖 AI 语义裁判判对）' : '';
       if (pic.winnerName) {
-        this.picWordEl.innerHTML = `🎉 <strong>${pic.winnerName}</strong> 猜中了「<strong>${pic.word}</strong>」！可一键收藏到二楼相框墙～`;
+        this.picWordEl.innerHTML = `🎉 <strong>${this.escapeHtml(pic.winnerName)}</strong> 猜中了「<strong>${this.escapeHtml(pic.word)}</strong>」${aiTag}！下一轮自动轮换为 <strong>${nextDrawerLabel}</strong> 执画～`;
       } else {
-        this.picWordEl.innerHTML = `⏰ 时间到！本轮谜底是「<strong>${pic.word}</strong>」，再来一局吧～`;
+        this.picWordEl.innerHTML = `⏰ 时间到！谜底是「<strong>${this.escapeHtml(pic.word)}</strong>」，下一轮自动轮换为 <strong>${nextDrawerLabel}</strong> 执画！`;
       }
       this.picControlsEl.classList.remove('dimmed');
       this.picGuessRow.classList.add('hidden');
     } else {
-      this.picWordEl.textContent = '🎨 32×32 像素你画我猜 · 选择随机出词或自定义出题开始！';
+      this.picWordEl.innerHTML = lockTools
+        ? `⏳ 等待本轮画师（<strong>${drawerText}</strong>）出题开画，也可点击上方「主动交换执画权」～`
+        : `🎨 第 ${pic.round} 轮 · 请选择随机出词、圣诞词库或自定义出题开始！`;
       this.picControlsEl.classList.remove('dimmed');
       this.picGuessRow.classList.add('hidden');
     }
 
+    const aiOn = Boolean(loadAiJudgeConfig().apiKey);
     this.picStatusEl.innerHTML = `
       <div>比分 · 房主 <strong>${pic.scores.host}</strong> : <strong>${pic.scores.guest}</strong> 访客</div>
-      <div class="sub-line">猜词发在聊天框或下方输入框都会自动判分 ✨</div>
+      <div class="sub-line">同义词模糊判对已开启${aiOn ? ' · 🤖 DeepSeek AI 裁判已连接' : ''}</div>
     `;
     this.picCollectBtn.textContent = pic.lastSavedId
       ? '✅ 已挂上二楼相框墙（可再次收藏）'
       : '🖼️ 一键收藏挂上二楼相框墙';
+  }
+
+  // ==================== COZY 3D MEMORY CARDS ====================
+
+  private canFlipMemoryCard(): boolean {
+    const m = this.hooks.getMemory();
+    if (m.phase !== 'playing') return false;
+    if (Date.now() < m.lockUntil) return false;
+    if (m.revealedIndices.length >= 2) return false;
+    const role = this.hooks.getRole();
+    if (role === 'solo') return true;
+    return m.turnRole === role;
+  }
+
+  private handleMemoryCardClick(index: number): void {
+    const m = this.hooks.getMemory();
+    if (!this.canFlipMemoryCard()) {
+      const role = this.hooks.getRole();
+      if (role !== 'solo' && m.turnRole !== role && m.phase === 'playing') {
+        this.hooks.onToast('现在是伙伴的翻牌回合，稍等一下哦～');
+      }
+      return;
+    }
+    const card = m.cards[index];
+    if (!card || card.flipped || card.matched) return;
+
+    const nextCards = m.cards.map((c, i) => (i === index ? { ...c, flipped: true } : c));
+    const nextRevealed = [...m.revealedIndices, index];
+    this.hooks.onPlayPop(540 + nextRevealed.length * 80);
+
+    if (nextRevealed.length < 2) {
+      this.hooks.onMemoryChange({
+        ...m,
+        cards: nextCards,
+        revealedIndices: nextRevealed,
+      });
+      return;
+    }
+
+    // Two cards flipped -> evaluate match!
+    const [idxA, idxB] = nextRevealed;
+    const cardA = nextCards[idxA];
+    const cardB = nextCards[idxB];
+    const role = this.hooks.getRole();
+    const scorerRole: 'host' | 'guest' = role === 'guest' ? 'guest' : 'host';
+    const nextMoves = m.moves + 1;
+
+    if (cardA.pairKey === cardB.pairKey) {
+      const matchedCards = nextCards.map((c, i) =>
+        i === idxA || i === idxB
+          ? { ...c, flipped: true, matched: true, matchedBy: role }
+          : c
+      );
+      const nextCombo = m.combo + 1;
+      const nextMaxCombo = Math.max(m.maxCombo, nextCombo);
+      const nextScores = {
+        host: m.scores.host + (scorerRole === 'host' ? 1 : 0),
+        guest: m.scores.guest + (scorerRole === 'guest' ? 1 : 0),
+      };
+      const allMatched = matchedCards.every((c) => c.matched);
+      const nextTurn: 'host' | 'guest' =
+        m.turnMode === 'bonus_turn'
+          ? m.turnRole
+          : m.turnRole === 'host'
+            ? 'guest'
+            : 'host';
+
+      this.hooks.onPlayPop(680 + Math.min(4, nextCombo) * 70);
+      if (allMatched) {
+        this.hooks.onPlayCelebration();
+      }
+
+      this.hooks.onMemoryChange({
+        ...m,
+        cards: matchedCards,
+        revealedIndices: [],
+        turnRole: nextTurn,
+        scores: nextScores,
+        combo: nextCombo,
+        maxCombo: nextMaxCombo,
+        moves: nextMoves,
+        lastMatchedName: cardA.name,
+        lastMatchedAt: Date.now(),
+        phase: allMatched ? 'finished' : 'playing',
+      });
+    } else {
+      // Mismatch -> show both for 850ms so both peers see what was flipped, then flip back!
+      const lockUntil = Date.now() + 850;
+      this.hooks.onMemoryChange({
+        ...m,
+        cards: nextCards,
+        revealedIndices: nextRevealed,
+        moves: nextMoves,
+        combo: 0,
+        lockUntil,
+      });
+
+      if (this.memMismatchTimer !== null) clearTimeout(this.memMismatchTimer);
+      this.memMismatchTimer = window.setTimeout(() => {
+        this.memMismatchTimer = null;
+        const latest = this.hooks.getMemory();
+        if (latest.revealedIndices.length !== 2) return;
+        const [a, b] = latest.revealedIndices;
+        const resetCards = latest.cards.map((c, i) =>
+          i === a || i === b ? { ...c, flipped: false } : c
+        );
+        const nextTurn: 'host' | 'guest' = latest.turnRole === 'host' ? 'guest' : 'host';
+        this.hooks.onMemoryChange({
+          ...latest,
+          cards: resetCards,
+          revealedIndices: [],
+          turnRole: nextTurn,
+          lockUntil: 0,
+        });
+      }, 860);
+    }
+  }
+
+  private spawnGoldDust(cardName: string, combo: number): void {
+    // Floating card name + combo banner
+    const toast = document.createElement('div');
+    toast.className = 'mem-gold-toast';
+    toast.textContent =
+      combo >= 2
+        ? `✨ 配对成功：${cardName} · 🔥 ${combo} 连击！`
+        : `✨ 配对成功：${cardName}`;
+    this.memTableWrap.appendChild(toast);
+    window.setTimeout(() => toast.remove(), 1200);
+
+    // 14 golden shimmer dust sparks radiating across velvet tabletop
+    const rect = this.memTableWrap.getBoundingClientRect();
+    const cx = rect.width * 0.5;
+    const cy = rect.height * 0.5;
+    for (let i = 0; i < 14; i++) {
+      const spark = document.createElement('span');
+      spark.className = 'mem-gold-spark';
+      const angle = (Math.PI * 2 * i) / 14 + Math.random() * 0.3;
+      const dist = 42 + Math.random() * 72;
+      spark.style.left = `${cx}px`;
+      spark.style.top = `${cy}px`;
+      spark.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+      spark.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
+      this.memTableWrap.appendChild(spark);
+      window.setTimeout(() => spark.remove(), 900);
+    }
+  }
+
+  private renderMemory(): void {
+    const m = this.hooks.getMemory();
+    const role = this.hooks.getRole();
+    const deck = MEMORY_DECKS[m.theme] ?? MEMORY_DECKS.villa;
+
+    // Sync select values without triggering events
+    if (this.memThemeSelect.value !== m.theme) this.memThemeSelect.value = m.theme;
+    if (this.memGridSelect.value !== m.gridSize) this.memGridSelect.value = m.gridSize;
+    if (this.memModeSelect.value !== m.turnMode) this.memModeSelect.value = m.turnMode;
+
+    // Only rebuild card DOM when a fresh deck / layout / round starts -> preserves smooth 3D rotateY!
+    const sig = `${m.round}:${m.theme}:${m.gridSize}:${m.cards.map((c) => c.uid).join(',')}`;
+    if (sig !== this.memBoardSignature) {
+      this.memBoardSignature = sig;
+      this.memBoardEl.className = `memory-board-grid grid-${m.gridSize}`;
+      this.memBoardEl.innerHTML = '';
+
+      m.cards.forEach((card, idx) => {
+        const slot = document.createElement('button');
+        slot.type = 'button';
+        slot.className = 'mem-card-slot';
+        slot.dataset.idx = String(idx);
+        slot.innerHTML = `
+          <div class="mem-card-inner">
+            <div class="mem-card-face mem-card-back" style="background:${deck.backBg};">
+              <span class="mem-back-emblem">✦</span>
+            </div>
+            <div class="mem-card-face mem-card-front" style="border-color:${card.accent};">
+              <span class="mem-card-icon">${card.icon}</span>
+              <span class="mem-card-name">${this.escapeHtml(card.name)}</span>
+            </div>
+          </div>
+        `;
+        slot.addEventListener('click', () => this.handleMemoryCardClick(idx));
+        this.memBoardEl.appendChild(slot);
+      });
+    }
+
+    // Reconcile flipped / matched / locked classes smoothly in-place
+    const canAct = this.canFlipMemoryCard();
+    const slots = this.memBoardEl.querySelectorAll<HTMLButtonElement>('.mem-card-slot');
+    m.cards.forEach((card, idx) => {
+      const slot = slots[idx];
+      if (!slot) return;
+      slot.classList.toggle('flipped', card.flipped);
+      slot.classList.toggle('matched', card.matched);
+      slot.classList.toggle('locked', !canAct && !card.flipped && !card.matched);
+    });
+
+    // Trigger gold-dust celebration once per new matched pair
+    if (m.lastMatchedAt > this.seenMatchAt && m.lastMatchedName) {
+      this.seenMatchAt = m.lastMatchedAt;
+      this.spawnGoldDust(m.lastMatchedName, m.combo);
+    }
+
+    // HUD strip
+    const matchedPairs = m.cards.filter((c) => c.matched).length / 2;
+    const totalPairs = m.cards.length / 2;
+    const turnLabel =
+      role === 'solo'
+        ? `🃏 单人练习 · 已配对 ${matchedPairs}/${totalPairs} · 步数 ${m.moves}`
+        : m.turnRole === role
+          ? `✨ 轮到你翻牌！`
+          : `⏳ 等待${m.turnRole === 'host' ? '房主' : '访客'}翻牌...`;
+    const scoreHtml =
+      role === 'solo'
+        ? `最高连击 ${m.maxCombo}`
+        : `房主 <strong>${m.scores.host}</strong> : <strong>${m.scores.guest}</strong> 访客`;
+    const comboHtml =
+      m.combo >= 2 ? `<span class="memory-combo-pill">🔥 ${m.combo} 连击!</span>` : '';
+
+    this.memHudEl.innerHTML = `
+      <span>${turnLabel}</span>
+      <span class="inline-row" style="gap:8px;">${comboHtml}<span>${scoreHtml}</span></span>
+    `;
+
+    // Completion banner
+    if (m.phase === 'finished') {
+      this.memWinBannerEl.classList.remove('hidden');
+      if (role === 'solo') {
+        this.memWinBannerEl.textContent = `🎉 全部 ${totalPairs} 对卡片配对完成！共翻牌 ${m.moves} 步，最高连击 ${m.maxCombo} 次 ✨`;
+      } else {
+        const winnerText =
+          m.scores.host > m.scores.guest
+            ? '🏆 房主获胜！'
+            : m.scores.guest > m.scores.host
+              ? '🏆 访客获胜！'
+              : '🤝 平分秋色！';
+        this.memWinBannerEl.textContent = `${winnerText} 最终比分 房主 ${m.scores.host} : ${m.scores.guest} 访客（点击「洗牌开新局」再玩一轮）`;
+      }
+    } else {
+      this.memWinBannerEl.classList.add('hidden');
+    }
+  }
+
+  private escapeHtml(s: string): string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  private escapeAttr(s: string): string {
+    return this.escapeHtml(s).replace(/"/g, '&quot;');
   }
 }

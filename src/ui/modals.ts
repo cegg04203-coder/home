@@ -231,7 +231,31 @@ export class VillaFeatureModals {
     }
   }
 
+  private isEditingInside(): boolean {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return false;
+    const tag = active.tagName;
+    return (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && this.overlay.contains(active);
+  }
+
   public refreshIfOpen(): void {
+    // CRITICAL MOBILE FIX: Never destroy & recreate modal innerHTML while user is typing!
+    if (this.isEditingInside()) {
+      if (this.currentModal === 'fridge') {
+        const grid = this.card.querySelector('.notes-grid');
+        if (grid) grid.innerHTML = this.renderNotesGridHtml(this.hooks.getNotes());
+        this.bindNoteDeleteButtons();
+      } else if (this.currentModal === 'calendar') {
+        const listEl = this.card.querySelector('.cal-event-list');
+        if (listEl) {
+          const evs = this.hooks.getCalendarEvents().filter((e) => e.dateKey === this.calSelectedDate);
+          listEl.innerHTML = this.renderCalEventListHtml(evs);
+          this.bindCalDeleteButtons();
+        }
+      }
+      return;
+    }
+
     if (this.currentModal === 'radio') this.openRadio();
     else if (this.currentModal === 'fridge') this.openFridge();
     else if (this.currentModal === 'window') this.openWindowControl();
@@ -240,6 +264,68 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'wardrobe') this.openWardrobe();
     else if (this.currentModal === 'cabinet') this.openCollectionCabinet();
     else if (this.currentModal === 'calendar') this.openCalendar();
+  }
+
+  public refreshElevatorOnly(): void {
+    if (this.currentModal === 'elevator') {
+      this.openElevator();
+    }
+  }
+
+  private renderCalEventListHtml(selectedEvents: CalendarEvent[]): string {
+    if (selectedEvents.length === 0) {
+      return '<div class="empty-tip" style="padding:10px 0; font-size:12.5px; color:#755844;">这一天还没有约定，写下你们的小计划吧～</div>';
+    }
+    return selectedEvents
+      .map(
+        (ev) => `
+          <div class="cal-event-item">
+            <div>
+              <div class="cal-ev-title">${this.escape(ev.title)}</div>
+              <div class="cal-ev-meta">— ${this.escape(ev.author)}</div>
+            </div>
+            <button type="button" class="note-del" data-cal-del="${ev.id}" title="删除">✕</button>
+          </div>
+        `
+      )
+      .join('');
+  }
+
+  private bindCalDeleteButtons(): void {
+    this.card.querySelectorAll<HTMLButtonElement>('[data-cal-del]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.hooks.onDeleteCalendarEvent(b.dataset.calDel!);
+        this.openCalendar();
+      });
+    });
+  }
+
+  private renderNotesGridHtml(notes: StickyNote[]): string {
+    if (notes.length === 0) {
+      return '<div class="empty-tip">冰箱门上还没有便签，快来贴第一张吧～</div>';
+    }
+    return notes
+      .map(
+        (n) => `
+      <div class="sticky-note ${n.color}">
+        <div class="note-pin"></div>
+        <p>${this.escape(n.text)}</p>
+        <div class="note-meta">
+          <span>— ${this.escape(n.author)}</span>
+          <button type="button" class="note-del" data-del="${n.id}" title="撕下便签">✕</button>
+        </div>
+      </div>`
+      )
+      .join('');
+  }
+
+  private bindNoteDeleteButtons(): void {
+    this.card.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.hooks.onDeleteNote(btn.dataset.del!);
+        this.openFridge();
+      });
+    });
   }
 
   // === A0. Interactive Villa Calendar & Christmas Mode Control ===

@@ -97,8 +97,10 @@ export interface RadioState {
 }
 
 export interface GomokuState {
-  board: number[]; // 225 cells (15x15): 0 empty, 1 black (host), 2 white (guest)
+  board: number[]; // 225 cells (15x15): 0 empty, 1 black (first), 2 white (second)
   turn: 1 | 2;
+  blackRole: 'host' | 'guest';
+  round: number;
   winner: 0 | 1 | 2 | 3;
   winLine: number[];
   lastMove: number;
@@ -106,16 +108,49 @@ export interface GomokuState {
 
 export interface PictionaryState {
   phase: 'idle' | 'drawing' | 'round_end';
+  round: number;
   drawerRole: 'host' | 'guest';
   drawerName: string;
   word: string;
+  synonyms: string[];
   hint: string;
+  extraHint: string;
   startedAt: number;
   durationSec: number;
   pixels: string[]; // 1024 entries (32x32)
   winnerName: string | null;
+  matchedByAi?: boolean;
   lastSavedId: string | null;
   scores: { host: number; guest: number };
+}
+
+export interface MemoryCardItem {
+  uid: number;
+  pairKey: string;
+  icon: string;
+  name: string;
+  accent: string;
+  flipped: boolean;
+  matched: boolean;
+  matchedBy?: 'host' | 'guest' | 'solo';
+}
+
+export interface MemoryGameState {
+  theme: 'villa' | 'christmas' | 'desserts' | 'nature';
+  gridSize: '4x4' | '5x4';
+  turnMode: 'bonus_turn' | 'alternate';
+  phase: 'playing' | 'finished';
+  cards: MemoryCardItem[];
+  revealedIndices: number[]; // 0..2 currently checking
+  turnRole: 'host' | 'guest';
+  scores: { host: number; guest: number };
+  combo: number;
+  maxCombo: number;
+  moves: number;
+  lastMatchedName: string;
+  lastMatchedAt: number;
+  lockUntil: number;
+  round: number;
 }
 
 export interface ChatMessage {
@@ -141,6 +176,7 @@ export interface WorldSyncState {
   radio: RadioState;
   gomoku: GomokuState;
   pictionary: PictionaryState;
+  memory: MemoryGameState;
   catLastPetAt: number;
   lastWishAt: number;
 }
@@ -169,6 +205,8 @@ export interface ConnectionStatus {
   roomCode: string;
   remoteName: string;
   remoteFloor: FloorId;
+  stageText: string;
+  retryCount: number;
   errorMessage: string;
   pingMs: number | null;
 }

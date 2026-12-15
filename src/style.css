@@ -391,13 +391,16 @@ body.hud-hidden #hud-root > *:not(.hud-restore-btn) {
 .modal-overlay {
   position: fixed;
   inset: 0;
+  height: var(--vvh, 100vh);
   background: rgba(28, 18, 12, 0.56);
   backdrop-filter: blur(4px);
   z-index: 60;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 12px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-overlay.hidden,
@@ -408,8 +411,9 @@ body.hud-hidden #hud-root > *:not(.hud-restore-btn) {
 .modal-card {
   width: 100%;
   max-width: 500px;
-  max-height: 90vh;
+  max-height: calc(var(--vvh, 100vh) - 24px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: var(--cream-bg);
   border: 2.5px solid var(--wood-mid);
   border-radius: 18px;
@@ -479,7 +483,16 @@ body.hud-hidden #hud-root > *:not(.hud-restore-btn) {
 }
 
 /* Form Controls & Buttons */
+input,
+textarea,
+select {
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
 input[type="text"],
+input[type="password"],
 textarea {
   width: 100%;
   padding: 8px 11px;
@@ -488,11 +501,12 @@ textarea {
   background: #fffdf8;
   color: var(--ink);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   outline: none;
 }
 
 input[type="text"]:focus,
+input[type="password"]:focus,
 textarea:focus {
   border-color: var(--amber);
 }
@@ -1787,6 +1801,304 @@ textarea:focus {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+/* === Gomoku Role Switcher & Pictionary AI Referee === */
+.gomoku-first-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.role-lock-banner {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(115, 150, 110, 0.14);
+  border: 1.5px solid rgba(79, 111, 76, 0.35);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #3b5938;
+}
+
+.pic-role-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.pic-ai-drawer {
+  background: #fffaf0;
+  border: 1.5px dashed rgba(111, 72, 40, 0.35);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.pic-ai-drawer summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--wood-mid);
+}
+
+.pic-ai-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tools-locked {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+/* === Cozy 3D Gold-Foil Velvet Memory Cards Game === */
+.memory-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fff9ec;
+  border: 1.5px solid rgba(111, 72, 40, 0.28);
+}
+
+.memory-ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.memory-hud-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #4b2f1e, #362014);
+  border: 1.5px solid #cfa052;
+  color: #fff6e4;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.memory-combo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f3be57, #d97736);
+  color: #2d180c;
+  font-size: 12px;
+  font-weight: 800;
+  animation: comboPop 0.35s ease;
+}
+
+@keyframes comboPop {
+  0% { transform: scale(0.75); }
+  60% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+
+.memory-table-wrap {
+  position: relative;
+  padding: 14px;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 50% 35%, #513524 0%, #342015 70%, #24150d 100%);
+  border: 3px solid #8c5c34;
+  box-shadow:
+    inset 0 0 0 2px rgba(224, 182, 102, 0.45),
+    inset 0 8px 24px rgba(0, 0, 0, 0.35),
+    0 8px 20px rgba(34, 18, 8, 0.26);
+  overflow: hidden;
+}
+
+.memory-board-grid {
+  display: grid;
+  gap: 9px;
+  perspective: 960px;
+}
+
+.memory-board-grid.grid-4x4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.memory-board-grid.grid-5x4 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.mem-card-slot {
+  position: relative;
+  aspect-ratio: 0.86;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  perspective: 800px;
+}
+
+.mem-card-slot.locked {
+  cursor: not-allowed;
+}
+
+.mem-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 12px;
+}
+
+.mem-card-slot.flipped .mem-card-inner,
+.mem-card-slot.matched .mem-card-inner {
+  transform: rotateY(180deg);
+}
+
+.mem-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Luxury warm-wood gold-foil card back */
+.mem-card-back {
+  border: 2px solid #d7aa58;
+  box-shadow:
+    inset 0 0 0 3px rgba(246, 214, 140, 0.22),
+    0 4px 10px rgba(14, 8, 4, 0.42);
+  color: #f4d48c;
+}
+
+.mem-card-back::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 8px;
+  border: 1px dashed rgba(244, 212, 140, 0.55);
+  pointer-events: none;
+}
+
+.mem-back-emblem {
+  font-size: 20px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  letter-spacing: 1px;
+}
+
+.mem-card-slot:not(.flipped):not(.matched):not(.locked):hover .mem-card-back {
+  border-color: #ffe298;
+  filter: brightness(1.08);
+}
+
+/* Warm parchment gold-trimmed card front */
+.mem-card-front {
+  transform: rotateY(180deg);
+  background: linear-gradient(180deg, #fffdf7 0%, #f7ecd6 100%);
+  border: 2px solid #c99748;
+  box-shadow:
+    inset 0 0 0 2px rgba(212, 165, 86, 0.3),
+    0 4px 12px rgba(18, 10, 4, 0.32);
+  padding: 4px;
+  gap: 3px;
+}
+
+.mem-card-slot.matched .mem-card-front {
+  border-color: #f2c85b;
+  background: linear-gradient(180deg, #fffdf2 0%, #faebc3 100%);
+  box-shadow:
+    0 0 14px rgba(246, 206, 98, 0.55),
+    inset 0 0 0 2px rgba(242, 200, 91, 0.55);
+}
+
+.mem-card-icon {
+  font-size: clamp(22px, 4.2vw, 32px);
+  line-height: 1.1;
+  filter: drop-shadow(0 2px 2px rgba(58, 36, 27, 0.18));
+}
+
+.mem-card-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--wood-dark);
+  text-align: center;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mem-gold-toast {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(46, 28, 16, 0.92);
+  border: 2px solid #f4cc6c;
+  color: #fff3c8;
+  font-size: 13.5px;
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  animation: matchFloat 1.15s ease forwards;
+}
+
+@keyframes matchFloat {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.85); }
+  20% { opacity: 1; transform: translate(-50%, -52%) scale(1.04); }
+  80% { opacity: 1; transform: translate(-50%, -62%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -78%) scale(0.95); }
+}
+
+.mem-gold-spark {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffe382;
+  box-shadow: 0 0 8px #ffcf54;
+  pointer-events: none;
+  z-index: 5;
+  animation: sparkFly 0.85s ease-out forwards;
+}
+
+@keyframes sparkFly {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); }
+}
+
+.memory-win-banner {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff5dc, #f9e6bc);
+  border: 2px solid #d49d45;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--wood-dark);
 }
 
 @media (max-width: 720px) {
