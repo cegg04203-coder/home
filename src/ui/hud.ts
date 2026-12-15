@@ -35,7 +35,7 @@ export interface HudCallbacks {
   onSelectCharacter: (character: CharacterId) => void;
   onCreateRoom: (customCode?: string) => void;
   onJoinRoom: (code: string) => void;
-  onRetryRoom: (forceRelay?: boolean) => void;
+  onRetryRoom: () => void;
   onDisconnectRoom: () => void;
   onExportSave: () => void;
   onImportSaveFile: (file: File) => void;
@@ -315,12 +315,7 @@ export class VillaHud {
   public updateConnection(status: ConnectionStatus, currentFloor: FloorId): void {
     this.connDotEl.className = `conn-dot ${status.phase === 'creating' ? 'connecting' : status.phase}`;
 
-    const channelLabel =
-      status.channelType === 'relay'
-        ? '中继模式'
-        : status.channelType === 'p2p'
-          ? 'P2P直连'
-          : '已连通';
+    const channelLabel = status.brokerLabel || 'MQTT 实时';
 
     if (status.phase === 'solo') {
       this.connTextEl.textContent = '单人漫游 · 点击开启双人联机';
@@ -417,7 +412,7 @@ export class VillaHud {
 
     this.roomModalCard.innerHTML = `
       <div class="modal-header">
-        <h3>🤝 双人 WebRTC 联机房间与存档</h3>
+        <h3>🤝 双人实时联机房间与存档</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
@@ -428,8 +423,7 @@ export class VillaHud {
               ${
                 status.roomCode
                   ? `<div class="inline-row" style="margin-top:8px; flex-wrap:wrap;">
-                      <button type="button" class="btn-primary" id="rm-retry-btn" style="padding:5px 12px; font-size:12.5px;">🔄 重试房间 ${status.roomCode}</button>
-                      <button type="button" class="btn-warm" id="rm-retry-relay-btn" style="padding:5px 12px; font-size:12.5px;">🛰️ 强制中继模式重连</button>
+                      <button type="button" class="btn-primary" id="rm-retry-btn" style="padding:5px 12px; font-size:12.5px;">🔄 切换备用节点重试 (${status.roomCode})</button>
                     </div>`
                   : ''
               }
@@ -458,7 +452,7 @@ export class VillaHud {
       </div>
 
       <div class="room-section">
-        <h4>🌐 PeerJS WebRTC 联机（直连优先 + TURN 中继兜底 · <code>${ROOM_PREFIX}xxxx</code>）</h4>
+        <h4>🌐 公共 MQTT WebSocket 联机（全网秒连 · <code>${ROOM_PREFIX}xxxx</code>）</h4>
         ${
           status.phase === 'waiting' || status.phase === 'connected' || status.phase === 'creating' || status.phase === 'connecting'
             ? `
@@ -473,21 +467,21 @@ export class VillaHud {
             </div>
           </div>
           <div class="net-telemetry-row">
-            <span class="net-chip ${status.channelType === 'relay' ? 'relay' : status.channelType === 'p2p' ? 'p2p' : ''}">
-              ${status.channelType === 'relay' ? '🛰️ 中继模式 (TURN)' : status.channelType === 'p2p' ? '⚡ P2P直连' : '🔎 通道探测中'}
+            <span class="net-chip p2p">
+              ⚡ ${this.escape(status.brokerLabel || 'EMQX WSS')}
             </span>
             <span class="net-chip">⏱ RTT: ${status.pingMs !== null ? `${status.pingMs} ms` : '--'}</span>
-            <span class="net-chip">🛡️ 关键指令 ACK 校验</span>
+            <span class="net-chip">🛡️ 自动心跳保活 & ACK</span>
           </div>
           <div id="rm-stage-live" style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
               status.phase === 'connected'
-                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 断线重连后自动全量同步进度）`
-                : `🟡 ${this.escape(status.stageText || '正在握手连接中...')}（8s 超时自动切换中继节点重试）`
+                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 切回自动重连恢复进度）`
+                : `🟡 ${this.escape(status.stageText || '正在连接 MQTT 房间频道...')}`
             }
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <button type="button" class="btn-secondary" id="rm-switch-relay">🛰️ 切换中继模式重连</button>
+            <button type="button" class="btn-secondary" id="rm-switch-broker">🔄 切换备用 WSS 节点</button>
             <button type="button" class="btn-danger" id="rm-disconnect">🔌 退出房间</button>
           </div>
         `
@@ -551,15 +545,11 @@ export class VillaHud {
     });
 
     this.roomModalCard.querySelector('#rm-retry-btn')?.addEventListener('click', () => {
-      this.cb.onRetryRoom(false);
+      this.cb.onRetryRoom();
     });
 
-    this.roomModalCard.querySelector('#rm-retry-relay-btn')?.addEventListener('click', () => {
-      this.cb.onRetryRoom(true);
-    });
-
-    this.roomModalCard.querySelector('#rm-switch-relay')?.addEventListener('click', () => {
-      this.cb.onRetryRoom(true);
+    this.roomModalCard.querySelector('#rm-switch-broker')?.addEventListener('click', () => {
+      this.cb.onRetryRoom();
     });
 
     this.roomModalCard.querySelector('#rm-copy-code')?.addEventListener('click', async () => {

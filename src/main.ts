@@ -197,12 +197,8 @@ class VillaApp {
         this.audio.playCelebration();
         this.network.send({ type: 'HELLO', player: this.localPlayer }, { reliable: true });
         if (role === 'host') {
-          // Immediately push full room snapshot (floors, weather, gomoku, memory, pictionary, calendar, notes, table items)
           this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world }, { reliable: true });
-          const outStream = this.audio.getOutgoingMusicStream();
-          if (outStream && this.world.radio.trackName) {
-            this.network.shareAudioStream(outStream);
-          }
+          this.network.publishHostPresence();
           this.pushSystemChat(
             isReconnect
               ? '🔄 伙伴已无缝重连！已自动下发全量房间快照（小游戏棋盘、日历与餐桌状态已恢复）。'
@@ -225,13 +221,13 @@ class VillaApp {
         this.remoteTarget = null;
         this.miniGames?.refresh();
       },
-      onRemoteStream: (stream) => {
-        this.audio.attachRemoteStream(stream);
-        this.toast('🎵 已接通伙伴分享的实时背景音乐流！');
-      },
       onAutoReconnectToast: (msg) => this.toast(msg),
       onPacket: (packet) => this.handlePacket(packet),
     });
+    this.network.setHostStateProvider(() => ({
+      player: this.localPlayer,
+      world: this.world,
+    }));
   }
 
   private handlePacket(packet: NetPacket): void {
@@ -464,9 +460,9 @@ class VillaApp {
       onJoinRoom: (code) => {
         this.network.joinRoom(code);
       },
-      onRetryRoom: (forceRelay = false) => {
-        this.network.retryLastSession(forceRelay);
-        this.toast(forceRelay ? '🛰️ 正在强制切换 TURN 中继模式重连...' : '🔄 正在重新连接房间...');
+      onRetryRoom: () => {
+        this.network.retryLastSession();
+        this.toast('🔄 正在切换备用 MQTT 节点重连...');
       },
       onDisconnectRoom: () => {
         this.network.disconnect();
@@ -717,7 +713,7 @@ class VillaApp {
       },
       onImportAudioFile: async (file) => {
         try {
-          const stream = await this.audio.loadLocalAudioFile(file);
+          await this.audio.loadLocalAudioFile(file);
           this.world.radio = {
             ...this.world.radio,
             trackName: file.name,
@@ -727,12 +723,7 @@ class VillaApp {
           };
           this.audio.applyRadioState(this.world.radio);
           this.network.send({ type: 'RADIO_UPDATE', radio: this.world.radio });
-          const sent = this.network.shareAudioStream(stream);
-          this.toast(
-            sent
-              ? `🎵 正在播放《${file.name}》并已通过 WebRTC 同步给伙伴！`
-              : `🎵 正在播放《${file.name}》（联机后将自动分享给伙伴）`
-          );
+          this.toast(`🎵 正在播放《${file.name}》（白噪音与曲目信息已同步给伙伴）`);
         } catch {
           this.toast('音频解码失败，请确认选择的是有效 MP3 / WAV / OGG 文件');
         }

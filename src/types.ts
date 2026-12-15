@@ -206,7 +206,7 @@ export interface PersistedSave {
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 
-export type ChannelType = 'unknown' | 'p2p' | 'relay';
+export type ChannelType = 'unknown' | 'emqx' | 'hivemq';
 
 export interface ConnectionStatus {
   phase: ConnectionPhase;
@@ -217,7 +217,7 @@ export interface ConnectionStatus {
   stageText: string;
   retryCount: number;
   channelType: ChannelType;
-  icePolicy: 'all' | 'relay';
+  brokerLabel: string;
   errorMessage: string;
   pingMs: number | null;
 }
