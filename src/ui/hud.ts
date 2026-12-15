@@ -1,13 +1,14 @@
-import type { ChatMessage, ConnectionStatus, EmoteId, FloorId, HeldItem, OutfitId } from '../types';
+import type { CharacterId, ChatMessage, ConnectionStatus, CostumeId, EmoteId, FloorId, HeldItem } from '../types';
 import { ROOM_PREFIX } from '../systems/network';
+import { getCostumeDef } from '../engine/costumeBaker';
 
 export interface HudCallbacks {
   onSendChat: (text: string) => void;
   onEmote: (emote: EmoteId) => void;
   onPrimaryAction: () => void;
-  onToggleOutfit: () => void;
+  onOpenWardrobe: () => void;
   onChangeNickname: (name: string) => void;
-  onSelectOutfit: (outfit: OutfitId) => void;
+  onSelectCharacter: (character: CharacterId) => void;
   onCreateRoom: (customCode?: string) => void;
   onJoinRoom: (code: string) => void;
   onDisconnectRoom: () => void;
@@ -15,7 +16,7 @@ export interface HudCallbacks {
   onImportSaveFile: (file: File) => void;
   onJoystickMove: (dx: number, dy: number) => void;
   onToast: (msg: string) => void;
-  getPlayerProfile: () => { name: string; outfit: OutfitId };
+  getPlayerProfile: () => { name: string; outfit: CharacterId; costume: CostumeId };
   getConnectionStatus: () => ConnectionStatus;
 }
 
@@ -73,7 +74,7 @@ export class VillaHud {
 
         <div class="hud-group">
           <button type="button" class="hud-btn accent" id="hud-room-btn">🤝 联机 / 存档</button>
-          <button type="button" class="hud-btn" id="hud-outfit-btn" title="切换现代治愈穿搭">👕 换装</button>
+          <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
         </div>
       </div>
@@ -127,7 +128,7 @@ export class VillaHud {
 
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
-    this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onToggleOutfit());
+    this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
     this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
     this.actionBtnEl.addEventListener('click', () => this.cb.onPrimaryAction());
@@ -220,7 +221,12 @@ export class VillaHud {
   }
 
   public updateFloor(floor: FloorId, status: ConnectionStatus): void {
-    const label = floor === 1 ? '🏠 1F · 客厅与开放厨房' : '🏡 2F · 主卧、画廊与阳台';
+    const label =
+      floor === 1
+        ? '🏠 1F · 客厅与开放厨房'
+        : floor === 2
+          ? '🏡 2F · 主卧、画廊与阳台'
+          : '✨ 3F · 阁楼书房与观星露台';
     const partnerTag =
       status.phase === 'connected'
         ? ` ｜ 伙伴在 ${status.remoteFloor}F`
@@ -311,18 +317,22 @@ export class VillaHud {
       ${status.phase === 'error' ? `<div class="err-banner">⚠️ ${this.escape(status.errorMessage)}</div>` : ''}
 
       <div class="room-section">
-        <h4>👤 个人昵称与现代休闲穿搭</h4>
+        <h4>👤 个人昵称与外观形象</h4>
         <div class="inline-row" style="margin-bottom: 10px;">
           <input type="text" id="rm-nickname" value="${this.escape(profile.name)}" maxlength="16" placeholder="输入你的昵称" />
           <button type="button" class="btn-secondary" id="rm-save-nick">保存昵称</button>
         </div>
-        <div class="outfit-grid">
+        <div class="outfit-grid" style="margin-bottom:8px;">
           <button type="button" class="outfit-card ${profile.outfit === 'milo' ? 'active' : ''}" data-outfit="milo">
-            <strong>🧥 燕麦暖阳 · Milo</strong><br/>燕麦针织毛衣 + 焦糖灯芯绒裤
+            <strong>👦 Milo</strong><br/>栗色蓬松短发形象
           </button>
           <button type="button" class="outfit-card ${profile.outfit === 'lin' ? 'active' : ''}" data-outfit="lin">
-            <strong>🌿 青瓷微风 · Lin</strong><br/>鼠尾草绿开衫 + 奶油长裙裤
+            <strong>👧 Lin</strong><br/>黑茶齐肩发 + 金发夹
           </button>
+        </div>
+        <div class="inline-row" style="justify-content:space-between;">
+          <span style="font-size:12.5px; color:#755844;">当前穿搭：<strong>${getCostumeDef(profile.costume).name}</strong></span>
+          <button type="button" class="btn-secondary" id="rm-open-wardrobe">👗 打开衣帽间换装</button>
         </div>
       </div>
 
@@ -386,9 +396,14 @@ export class VillaHud {
 
     this.roomModalCard.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.cb.onSelectOutfit(btn.dataset.outfit as OutfitId);
+        this.cb.onSelectCharacter(btn.dataset.outfit as CharacterId);
         this.renderRoomModal();
       });
+    });
+
+    this.roomModalCard.querySelector('#rm-open-wardrobe')?.addEventListener('click', () => {
+      this.closeRoomModal();
+      this.cb.onOpenWardrobe();
     });
 
     this.roomModalCard.querySelector('#rm-create')?.addEventListener('click', () => {

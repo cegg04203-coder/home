@@ -206,7 +206,7 @@ export class MiniGamesModal {
 
               <div class="tool-btn-row" id="pic-tool-buttons">
                 <button type="button" class="tool-chip active" data-tool="pen">✏️ 画笔</button>
-                <button type="button" class="tool-chip" data-tool="bucket">🪣 油漆桶</button>
+                <button type="button" class="tool-chip" data-tool="bucket">🎨 油漆桶</button>
                 <button type="button" class="tool-chip" data-tool="eraser">🧽 橡皮</button>
                 <button type="button" class="tool-chip" id="pic-undo">↩ 撤销</button>
                 <button type="button" class="tool-chip" id="pic-clear">🗑 清空</button>

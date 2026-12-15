@@ -253,6 +253,71 @@ export class CozyAudioEngine {
     });
   }
 
+  public playElevatorDing(arrived = true): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const freqs = arrived ? [880, 1174.66] : [659.25];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      const t0 = now + idx * 0.14;
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.16, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.56);
+    });
+  }
+
+  public playCraftStep(kind: 'grind' | 'steam' | 'mix' | 'bake'): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    if (kind === 'steam' || kind === 'grind') {
+      const dur = 0.45;
+      const len = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.sin((i / len) * Math.PI);
+        ch[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = kind === 'steam' ? 2800 : 620;
+      filter.Q.value = kind === 'steam' ? 1.8 : 3.2;
+      const g = ctx.createGain();
+      g.gain.value = 0.16;
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain!);
+      src.start(now);
+    } else {
+      const seq = kind === 'mix' ? [440, 523.25, 587.33] : [587.33, 739.99, 880];
+      seq.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.value = f;
+        const g = ctx.createGain();
+        const t0 = now + idx * 0.09;
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.11, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t0);
+        osc.stop(t0 + 0.22);
+      });
+    }
+  }
+
   public applyRadioState(next: RadioState): void {
     this.state = { ...next };
     const anyOn = next.rain > 0 || next.fireplace > 0 || next.pages > 0;

@@ -1,13 +1,81 @@
-import type { Painting, RadioState, StickyNote, TimeOfDay, WeatherType } from '../types';
+import type {
+  CharacterId,
+  CostumeId,
+  FloorId,
+  Painting,
+  RadioState,
+  StickyNote,
+  TimeOfDay,
+  WeatherType,
+} from '../types';
 import { HEALING_QUOTES } from '../data/quotes';
+import { ALL_FLOOR_MAPS } from '../data/villaMaps';
+import { COSTUME_CATALOG } from '../engine/costumeBaker';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
+
+interface ConstellationDef {
+  name: string;
+  latin: string;
+  desc: string;
+  stars: Array<[number, number]>; // normalized 0.15..0.85
+  edges: Array<[number, number]>;
+}
+
+const CONSTELLATIONS: ConstellationDef[] = [
+  {
+    name: '猎户座',
+    latin: 'Orion',
+    desc: '冬夜最温暖耀眼的星座，腰带上的三颗星像小屋里三盏并排亮起的暖黄壁灯。',
+    stars: [[0.32, 0.24], [0.66, 0.28], [0.43, 0.50], [0.50, 0.49], [0.57, 0.48], [0.35, 0.76], [0.68, 0.72]],
+    edges: [[0, 2], [1, 4], [2, 3], [3, 4], [2, 5], [4, 6], [0, 1], [5, 6]],
+  },
+  {
+    name: '仙后座',
+    latin: 'Cassiopeia',
+    desc: '在北天静静舒展的“W”形星链，无论季节更迭，总会温柔守望在屋顶之上。',
+    stars: [[0.20, 0.42], [0.36, 0.62], [0.50, 0.44], [0.66, 0.60], [0.80, 0.36]],
+    edges: [[0, 1], [1, 2], [2, 3], [3, 4]],
+  },
+  {
+    name: '天琴座',
+    latin: 'Lyra',
+    desc: '织女星散发着清澈银蓝微光，仿佛晚风里轻轻拨动的一首安静小夜曲。',
+    stars: [[0.34, 0.28], [0.48, 0.38], [0.60, 0.42], [0.56, 0.66], [0.44, 0.62]],
+    edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 1]],
+  },
+  {
+    name: '天鹅座',
+    latin: 'Cygnus',
+    desc: '展开双翼掠过银河的北十字星，愿今晚的梦境也像羽毛一样轻盈松软。',
+    stars: [[0.50, 0.22], [0.50, 0.48], [0.50, 0.76], [0.24, 0.44], [0.76, 0.52]],
+    edges: [[0, 1], [1, 2], [3, 1], [1, 4]],
+  },
+  {
+    name: '小熊座',
+    latin: 'Ursa Minor',
+    desc: '尾端的北极星永远指向归途，走得再远，推开门依然有人为你留着一盏灯。',
+    stars: [[0.76, 0.26], [0.64, 0.36], [0.54, 0.45], [0.46, 0.55], [0.30, 0.52], [0.26, 0.68], [0.42, 0.70]],
+    edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 3]],
+  },
+];
 
 export interface FeatureModalsHooks {
   getLocalName: () => string;
+  getLocalFloor: () => FloorId;
+  getPartnerFloorInfo: () => { connected: boolean; floor: FloorId; name: string };
+  getPlayerAppearance: () => { character: CharacterId; costume: CostumeId };
+  getPreviewSpriteCanvas: (character: CharacterId, costume: CostumeId) => HTMLCanvasElement;
   getRadio: () => RadioState;
   getNotes: () => StickyNote[];
   getPaintings: () => Painting[];
   getEnv: () => { timeOfDay: TimeOfDay; weather: WeatherType };
+  onSelectFloor: (floor: FloorId) => void;
+  onElevatorClose: () => void;
+  onSelectCharacter: (character: CharacterId) => void;
+  onSelectCostume: (costume: CostumeId) => void;
+  onCraftComplete: (item: 'coffee' | 'cake') => void;
+  onCraftStepSfx: (kind: 'grind' | 'steam' | 'mix' | 'bake') => void;
+  onStarWish: (wishText: string, constellationName: string) => void;
   onRadioChange: (next: RadioState) => void;
   onImportAudioFile: (file: File) => Promise<void>;
   onToggleTrackPlay: () => void;
@@ -24,15 +92,33 @@ export class VillaFeatureModals {
   private overlay: HTMLDivElement;
   private card: HTMLDivElement;
   private hooks: FeatureModalsHooks;
-  private currentModal: 'none' | 'radio' | 'fridge' | 'window' | 'bookshelf' | 'gallery' | 'easel' = 'none';
+  private currentModal:
+    | 'none'
+    | 'radio'
+    | 'fridge'
+    | 'window'
+    | 'bookshelf'
+    | 'gallery'
+    | 'easel'
+    | 'elevator'
+    | 'wardrobe'
+    | 'craft'
+    | 'telescope' = 'none';
   private activeGalleryIdx = 0;
   private currentQuoteIdx = 0;
+  private currentConstellationIdx = 0;
 
   // Free-draw easel state
   private easelPixels = new Array<string>(1024).fill('');
   private easelColor = PIXEL_PALETTE[0];
   private easelTool: 'pen' | 'eraser' | 'bucket' = 'pen';
   private easelUndo: string[][] = [];
+
+  // Step-by-step crafting state
+  private craftKind: 'coffee' | 'cake' = 'coffee';
+  private craftStep: 0 | 1 | 2 = 0; // 0 = ready for step1, 1 = step1 done / ready for step2, 2 = finished!
+  private craftBusy = false;
+  private craftTimer: number | null = null;
 
   constructor(hooks: FeatureModalsHooks) {
     this.hooks = hooks;
@@ -53,8 +139,17 @@ export class VillaFeatureModals {
   }
 
   public close(): void {
+    const wasElevator = this.currentModal === 'elevator';
+    if (this.craftTimer !== null) {
+      clearInterval(this.craftTimer);
+      this.craftTimer = null;
+    }
+    this.craftBusy = false;
     this.currentModal = 'none';
     this.overlay.classList.add('hidden');
+    if (wasElevator) {
+      this.hooks.onElevatorClose();
+    }
   }
 
   public refreshIfOpen(): void {
@@ -62,6 +157,411 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'fridge') this.openFridge();
     else if (this.currentModal === 'window') this.openWindowControl();
     else if (this.currentModal === 'gallery') this.openGallerySlot(this.activeGalleryIdx);
+    else if (this.currentModal === 'elevator') this.openElevator();
+    else if (this.currentModal === 'wardrobe') this.openWardrobe();
+  }
+
+  // === A. 3-Floor Villa Elevator Panel ===
+  public openElevator(): void {
+    this.currentModal = 'elevator';
+    this.overlay.classList.remove('hidden');
+    const curFloor = this.hooks.getLocalFloor();
+    const partner = this.hooks.getPartnerFloorInfo();
+
+    const floorsTopDown = [...ALL_FLOOR_MAPS].sort((a, b) => b.floor - a.floor);
+
+    this.card.className = 'modal-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>⬆️ 三层暖木别墅电梯</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <p class="modal-desc">请选择目标楼层，电梯门将缓缓合上并平稳送达（联机伙伴将实时看到你所在楼层）。</p>
+      <div class="elevator-panel">
+        ${floorsTopDown
+          .map((m) => {
+            const isHere = m.floor === curFloor;
+            const partnerHere = partner.connected && partner.floor === m.floor;
+            return `
+              <button type="button" class="elevator-floor-btn ${isHere ? 'current' : ''}" data-floor="${m.floor}">
+                <span class="elev-num">${m.floor}F</span>
+                <span class="elev-info">
+                  <strong>${m.title}</strong>
+                  <small>${m.subtitle}</small>
+                </span>
+                <span class="elev-badges">
+                  ${isHere ? '<span class="elev-tag here">当前楼层</span>' : '<span class="elev-tag go">前往 ▶</span>'}
+                  ${partnerHere ? `<span class="elev-tag partner">伙伴在此层</span>` : ''}
+                </span>
+              </button>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-floor]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetFloor = Number(btn.dataset.floor) as FloorId;
+        if (targetFloor === curFloor) {
+          this.hooks.onToast(`您目前就在 ${curFloor}F 哦～`);
+          this.close();
+          return;
+        }
+        this.currentModal = 'none';
+        this.overlay.classList.add('hidden');
+        this.hooks.onSelectFloor(targetFloor);
+      });
+    });
+  }
+
+  // === B. Decoupled Wardrobe Modal (Character Identity vs 5 Costumes + Live Pixel Preview) ===
+  public openWardrobe(): void {
+    this.currentModal = 'wardrobe';
+    this.overlay.classList.remove('hidden');
+    const app = this.hooks.getPlayerAppearance();
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>👗 暖木衣帽间 · 角色形象与自由换装</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <div class="wardrobe-layout">
+        <div class="wardrobe-preview-col">
+          <div class="wardrobe-stage">
+            <canvas id="wardrobe-preview-canvas" width="144" height="168"></canvas>
+          </div>
+          <div class="wardrobe-preview-note">
+            当前形象：<strong>${app.character === 'milo' ? 'Milo（栗色短发）' : 'Lin（黑茶齐肩发）'}</strong><br/>
+            当前穿搭：<strong>${COSTUME_CATALOG.find((c) => c.id === app.costume)?.name ?? ''}</strong>
+          </div>
+          <div class="char-switch-box">
+            <div class="sub-section-title">角色形象（发型独立保留）</div>
+            <div class="char-toggle-row">
+              <button type="button" class="char-pill ${app.character === 'milo' ? 'active' : ''}" data-char="milo">👦 Milo 栗色短发</button>
+              <button type="button" class="char-pill ${app.character === 'lin' ? 'active' : ''}" data-char="lin">👧 Lin 黑茶齐肩发</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="wardrobe-list-col">
+          <div class="sub-section-title">服装造型（保留原发型 · 联机实时同步）</div>
+          <div class="costume-grid">
+            ${COSTUME_CATALOG.map(
+              (c) => `
+                <button type="button" class="costume-card ${app.costume === c.id ? 'active' : ''}" data-costume="${c.id}">
+                  <div class="costume-top">
+                    <span class="costume-name">${c.name}</span>
+                    <span class="costume-tag">${c.tag}</span>
+                  </div>
+                  <div class="costume-swatches">
+                    ${c.swatch.map((hex) => `<span class="c-dot" style="background:${hex}"></span>`).join('')}
+                  </div>
+                  <div class="costume-desc">${c.desc}</div>
+                </button>
+              `
+            ).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Render crisp live pixel preview (Front S + 3/4 SE side-by-side)
+    const previewCanvas = this.card.querySelector<HTMLCanvasElement>('#wardrobe-preview-canvas')!;
+    const pctx = previewCanvas.getContext('2d')!;
+    pctx.imageSmoothingEnabled = false;
+    pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+    const sheet = this.hooks.getPreviewSpriteCanvas(app.character, app.costume);
+    // Draw SE idle frame scaled 2x cleanly in center
+    pctx.drawImage(sheet, 0, 7 * 80, 64, 80, 8, 4, 128, 160);
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-char]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.hooks.onSelectCharacter(btn.dataset.char as CharacterId);
+        this.openWardrobe();
+      });
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-costume]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.hooks.onSelectCostume(btn.dataset.costume as CostumeId);
+        this.openWardrobe();
+      });
+    });
+  }
+
+  // === C. Step-by-Step Coffee & Strawberry Cake Crafting Modal ===
+  public openCraft(kind: 'coffee' | 'cake'): void {
+    this.currentModal = 'craft';
+    this.craftKind = kind;
+    this.craftStep = 0;
+    this.craftBusy = false;
+    if (this.craftTimer !== null) {
+      clearInterval(this.craftTimer);
+      this.craftTimer = null;
+    }
+    this.overlay.classList.remove('hidden');
+    this.renderCraftModal();
+  }
+
+  private renderCraftModal(progressPct = 0, progressNote = ''): void {
+    const isCoffee = this.craftKind === 'coffee';
+    const title = isCoffee ? '☕ 意式咖啡吧 · 手冲热拿铁' : '🍰 甜品烘焙台 · 制作草莓蛋糕';
+    const step1 = isCoffee
+      ? {
+          title: '步骤 1 · 研磨咖啡豆与意式萃取',
+          desc: '现磨深烘咖啡豆，9Bar 压力萃取香气四溢的浓缩 Espresso。',
+          btn: '☕ 开始研磨与萃取',
+          doing: '正在细磨咖啡豆并萃取金色浓缩油脂...',
+          sfx: 'grind' as const,
+        }
+      : {
+          title: '步骤 1 · 准备海绵面糊与鲜切草莓',
+          desc: '打发鸡蛋牛奶面糊，挑选饱满香甜的新鲜草莓切片备用。',
+          btn: '🥣 搅拌面糊并切草莓',
+          doing: '正在轻柔搅拌海绵面糊并切好草莓片...',
+          sfx: 'mix' as const,
+        };
+    const step2 = isCoffee
+      ? {
+          title: '步骤 2 · 加热牛奶与丝滑拉花',
+          desc: '蒸汽棒打发出绵密微泡热奶，缓缓注入浓缩咖啡勾勒爱心拉花。',
+          btn: '🥛 加热鲜奶并拉花',
+          doing: '蒸汽滋滋作响，绵密热奶正在融合拉花...',
+          sfx: 'steam' as const,
+        }
+      : {
+          title: '步骤 2 · 暖炉烘烤与抹奶油装饰',
+          desc: '送入烤箱烘烤出松软戚风胚，厚涂动物淡奶油并点缀整颗大草莓。',
+          btn: '🎂 烘烤并抹奶油装饰',
+          doing: '烤箱散发出暖甜香气，正在抹平奶油装饰草莓...',
+          sfx: 'bake' as const,
+        };
+
+    this.card.className = 'modal-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>${title}</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="craft-steps">
+        <div class="craft-step-card ${this.craftStep >= 1 ? 'done' : 'active'}">
+          <div class="craft-step-head">
+            <span class="craft-badge">${this.craftStep >= 1 ? '✓' : '1'}</span>
+            <strong>${step1.title}</strong>
+          </div>
+          <p>${step1.desc}</p>
+          ${
+            this.craftStep === 0
+              ? `<button type="button" class="btn-primary full-w" id="craft-do-1" ${this.craftBusy ? 'disabled' : ''}>${step1.btn}</button>`
+              : '<div class="craft-done-tag">✅ 已完成第一步</div>'
+          }
+        </div>
+
+        <div class="craft-step-card ${this.craftStep >= 2 ? 'done' : this.craftStep === 1 ? 'active' : 'locked'}">
+          <div class="craft-step-head">
+            <span class="craft-badge">${this.craftStep >= 2 ? '✓' : '2'}</span>
+            <strong>${step2.title}</strong>
+          </div>
+          <p>${step2.desc}</p>
+          ${
+            this.craftStep === 1
+              ? `<button type="button" class="btn-warm full-w" id="craft-do-2" ${this.craftBusy ? 'disabled' : ''}>${step2.btn}</button>`
+              : this.craftStep >= 2
+                ? '<div class="craft-done-tag">✅ 装饰完成，香气扑鼻！</div>'
+                : '<div class="craft-lock-tag">请先完成步骤 1</div>'
+          }
+        </div>
+
+        ${
+          this.craftBusy
+            ? `
+          <div class="craft-progress-box">
+            <div class="craft-progress-label">${progressNote} (${Math.round(progressPct)}%)</div>
+            <div class="craft-progress-track">
+              <div class="craft-progress-fill" style="width:${progressPct}%"></div>
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        ${
+          this.craftStep === 2
+            ? `
+          <div class="craft-finish-box">
+            <div class="craft-finish-icon">${isCoffee ? '☕✨' : '🍰🍓'}</div>
+            <div class="craft-finish-text">${isCoffee ? '一杯带着爱心拉花的热拿铁做好啦！' : '一块松软香甜的草莓奶油蛋糕做好啦！'}</div>
+            <button type="button" class="btn-primary full-w" id="craft-pickup">
+              ${isCoffee ? '☕ 端起热拿铁（走到餐桌按 E 放下）' : '🍰 端起草莓蛋糕（走到餐桌按 E 放下）'}
+            </button>
+          </div>
+        `
+            : ''
+        }
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+
+    const runStep = (targetStep: 1 | 2, note: string, sfx: 'grind' | 'steam' | 'mix' | 'bake') => {
+      if (this.craftBusy) return;
+      this.craftBusy = true;
+      this.hooks.onCraftStepSfx(sfx);
+      const start = performance.now();
+      const durationMs = 1200;
+      this.renderCraftModal(5, note);
+
+      this.craftTimer = window.setInterval(() => {
+        const pct = Math.min(100, ((performance.now() - start) / durationMs) * 100);
+        const fill = this.card.querySelector<HTMLDivElement>('.craft-progress-fill');
+        const label = this.card.querySelector<HTMLDivElement>('.craft-progress-label');
+        if (fill) fill.style.width = `${pct}%`;
+        if (label) label.textContent = `${note} (${Math.round(pct)}%)`;
+
+        if (pct >= 100) {
+          if (this.craftTimer !== null) {
+            clearInterval(this.craftTimer);
+            this.craftTimer = null;
+          }
+          this.craftBusy = false;
+          this.craftStep = targetStep;
+          this.renderCraftModal();
+        }
+      }, 45);
+    };
+
+    this.card.querySelector('#craft-do-1')?.addEventListener('click', () => runStep(1, step1.doing, step1.sfx));
+    this.card.querySelector('#craft-do-2')?.addEventListener('click', () => runStep(2, step2.doing, step2.sfx));
+    this.card.querySelector('#craft-pickup')?.addEventListener('click', () => {
+      const item = this.craftKind;
+      this.close();
+      this.hooks.onCraftComplete(item);
+    });
+  }
+
+  // === D. 3F Stargazing Telescope Modal ===
+  public openTelescope(): void {
+    this.currentModal = 'telescope';
+    this.overlay.classList.remove('hidden');
+    this.renderTelescopeModal();
+  }
+
+  private renderTelescopeModal(): void {
+    const c = CONSTELLATIONS[this.currentConstellationIdx];
+    this.card.className = 'modal-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🔭 3F 观星露台 · 黄铜天文望远镜</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <div class="telescope-body">
+        <canvas id="telescope-canvas" width="240" height="240" class="telescope-lens"></canvas>
+        <div class="constellation-title">✨ ${c.name} <small>${c.latin}</small></div>
+        <p class="modal-desc" style="text-align:center;">${c.desc}</p>
+        <div class="inline-row" style="width:100%; margin-bottom:10px;">
+          <input type="text" id="star-wish-input" placeholder="写下今晚的小小心愿（可选）..." maxlength="40" />
+          <button type="button" class="btn-primary" id="star-wish-btn">🌠 放飞流星许愿</button>
+        </div>
+        <button type="button" class="btn-secondary full-w" id="star-next-btn">🔭 转动镜筒观测下一个星座</button>
+      </div>
+    `;
+
+    const canvas = this.card.querySelector<HTMLCanvasElement>('#telescope-canvas')!;
+    const ctx = canvas.getContext('2d')!;
+    const drawLens = (meteorT = -1) => {
+      ctx.clearRect(0, 0, 240, 240);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(120, 120, 114, 0, Math.PI * 2);
+      ctx.clip();
+
+      const grad = ctx.createRadialGradient(120, 120, 16, 120, 120, 118);
+      grad.addColorStop(0, '#1e2f5e');
+      grad.addColorStop(1, '#0b1024');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 240, 240);
+
+      // Background faint pixel stars
+      for (let i = 0; i < 48; i++) {
+        const sx = (i * 53 + 19) % 220 + 10;
+        const sy = (i * 37 + 29) % 220 + 10;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255,244,210,0.65)' : 'rgba(185,215,255,0.45)';
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+
+      // Constellation golden connecting lines
+      ctx.strokeStyle = 'rgba(246, 212, 132, 0.65)';
+      ctx.lineWidth = 1.6;
+      for (const [a, b] of c.edges) {
+        const p1 = c.stars[a];
+        const p2 = c.stars[b];
+        ctx.beginPath();
+        ctx.moveTo(p1[0] * 240, p1[1] * 240);
+        ctx.lineTo(p2[0] * 240, p2[1] * 240);
+        ctx.stroke();
+      }
+
+      // Bright constellation stars
+      for (const [nx, ny] of c.stars) {
+        const x = nx * 240;
+        const y = ny * 240;
+        ctx.fillStyle = 'rgba(255, 232, 158, 0.35)';
+        ctx.beginPath();
+        ctx.arc(x, y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff9de';
+        ctx.fillRect(Math.round(x - 2), Math.round(y - 2), 4, 4);
+      }
+
+      // Animated shooting star across eyepiece if triggered
+      if (meteorT >= 0 && meteorT <= 1) {
+        const mx = 220 - meteorT * 200;
+        const my = 35 + meteorT * 130;
+        ctx.strokeStyle = 'rgba(255, 250, 210, 0.95)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx + 34, my - 22);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Brass eyepiece rim
+      ctx.strokeStyle = '#c89b4b';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(120, 120, 114, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    drawLens();
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#star-next-btn')!.addEventListener('click', () => {
+      this.currentConstellationIdx = (this.currentConstellationIdx + 1) % CONSTELLATIONS.length;
+      this.renderTelescopeModal();
+    });
+    this.card.querySelector('#star-wish-btn')!.addEventListener('click', () => {
+      const inp = this.card.querySelector<HTMLInputElement>('#star-wish-input')!;
+      const wishText = inp.value.trim() || '愿我们永远拥有温暖的好天气';
+      inp.value = '';
+      this.hooks.onStarWish(wishText, c.name);
+      // Animate shooting star in eyepiece
+      const t0 = performance.now();
+      const anim = (now: number) => {
+        const p = (now - t0) / 650;
+        if (p <= 1 && this.currentModal === 'telescope') {
+          drawLens(p);
+          requestAnimationFrame(anim);
+        } else if (this.currentModal === 'telescope') {
+          drawLens(-1);
+        }
+      };
+      requestAnimationFrame(anim);
+    });
   }
 
   // === 1. Retro Radio Panel ===
@@ -247,7 +747,7 @@ export class VillaFeatureModals {
       </div>
       <div class="env-body">
         <div class="env-section">
-          <div class="env-label">昼夜光影（同步影响全屋光束与氛围）</div>
+          <div class="env-label">昼夜光影（同步影响三层全屋光束与氛围）</div>
           <div class="env-btn-group">
             <button type="button" class="env-choice ${env.timeOfDay === 'day' ? 'active' : ''}" data-tod="day">☀️ 暖阳白天</button>
             <button type="button" class="env-choice ${env.timeOfDay === 'dusk' ? 'active' : ''}" data-tod="dusk">🌇 橘色黄昏</button>
@@ -255,7 +755,7 @@ export class VillaFeatureModals {
           </div>
         </div>
         <div class="env-section">
-          <div class="env-label">窗外与二楼阳台天气</div>
+          <div class="env-label">窗外、二楼阳台与三楼露台天气</div>
           <div class="env-btn-group">
             <button type="button" class="env-choice ${env.weather === 'clear' ? 'active' : ''}" data-w="clear">🌤️ 晴朗微风</button>
             <button type="button" class="env-choice ${env.weather === 'rain' ? 'active' : ''}" data-w="rain">🌧️ 细雨绵绵</button>
@@ -282,7 +782,7 @@ export class VillaFeatureModals {
     });
   }
 
-  // === 4. 2F Healing Bookshelf Reader ===
+  // === 4. Healing Bookshelf Reader ===
   public openBookshelf(): void {
     this.currentModal = 'bookshelf';
     this.overlay.classList.remove('hidden');
@@ -310,7 +810,8 @@ export class VillaFeatureModals {
     `;
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
     this.card.querySelector('#book-next')!.addEventListener('click', () => {
-      this.currentQuoteIdx = (this.currentQuoteIdx + 1 + Math.floor(Math.random() * (HEALING_QUOTES.length - 1))) % HEALING_QUOTES.length;
+      this.currentQuoteIdx =
+        (this.currentQuoteIdx + 1 + Math.floor(Math.random() * (HEALING_QUOTES.length - 1))) % HEALING_QUOTES.length;
       this.hooks.onPageTurnSfx();
       this.renderBookQuote();
     });
@@ -333,7 +834,7 @@ export class VillaFeatureModals {
         </div>
         <div class="gallery-empty">
           <p>这个相框还空着呢～</p>
-          <p class="modal-desc">可以在楼下客厅玩「像素你画我猜」一键收藏画作，或直接点击旁边的「自由画室画架」创作新画挂上来！</p>
+          <p class="modal-desc">可以在一楼客厅玩「像素你画我猜」一键收藏画作，或点击画架创作新画挂上来！</p>
           <button type="button" class="btn-primary" id="open-easel-now">🎨 立即前往自由画室作画</button>
         </div>
       `;
@@ -376,7 +877,7 @@ export class VillaFeatureModals {
     });
   }
 
-  // === 6. 2F Free-Draw Pixel Studio Easel ===
+  // === 6. Free-Draw Pixel Studio Easel ===
   public openFreeEasel(): void {
     this.currentModal = 'easel';
     this.overlay.classList.remove('hidden');
@@ -387,7 +888,7 @@ export class VillaFeatureModals {
     this.card.className = 'modal-card modal-wide';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🎨 二楼自由像素画室（32×32）</h3>
+        <h3>🎨 自由像素画室（32×32）</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
       <div class="pictionary-layout">
@@ -397,13 +898,13 @@ export class VillaFeatureModals {
         <div class="pic-tools-col">
           <div class="tool-btn-row">
             <button type="button" class="tool-chip active" data-etool="pen">✏️ 画笔</button>
-            <button type="button" class="tool-chip" data-etool="bucket">🪣 油漆桶</button>
+            <button type="button" class="tool-chip" data-etool="bucket">🎨 油漆桶</button>
             <button type="button" class="tool-chip" data-etool="eraser">🧽 橡皮</button>
             <button type="button" class="tool-chip" id="easel-undo">↩ 撤销</button>
             <button type="button" class="tool-chip" id="easel-clear">🗑 清空</button>
           </div>
           <div class="palette-grid" id="easel-palette"></div>
-          <input type="text" id="easel-title" placeholder="给你的作品取个名字（如：窗边的橘猫）" maxlength="20" />
+          <input type="text" id="easel-title" placeholder="给你的作品取个名字（如：三楼的星空）" maxlength="20" />
           <button type="button" class="btn-primary full-w" id="easel-save">🖼️ 装裱并挂上二楼回忆画廊</button>
         </div>
       </div>
@@ -423,8 +924,14 @@ export class VillaFeatureModals {
       ctx.strokeStyle = 'rgba(130, 102, 74, 0.14)';
       ctx.lineWidth = 1;
       for (let i = 1; i < 32; i++) {
-        ctx.beginPath(); ctx.moveTo(i * 10 + 0.5, 0); ctx.lineTo(i * 10 + 0.5, 320); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(0, i * 10 + 0.5); ctx.lineTo(320, i * 10 + 0.5); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(i * 10 + 0.5, 0);
+        ctx.lineTo(i * 10 + 0.5, 320);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i * 10 + 0.5);
+        ctx.lineTo(320, i * 10 + 0.5);
+        ctx.stroke();
       }
     };
     redraw();

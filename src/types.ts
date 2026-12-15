@@ -1,5 +1,14 @@
-export type FloorId = 1 | 2;
-export type OutfitId = 'milo' | 'lin';
+export type FloorId = 1 | 2 | 3;
+export type CharacterId = 'milo' | 'lin';
+/** Backward-compatible alias */
+export type OutfitId = CharacterId;
+export type CostumeId =
+  | 'casual_hoodie'
+  | 'knit_cardigan'
+  | 'preppy_academy'
+  | 'cozy_pajamas'
+  | 'holiday_coat';
+
 export type Dir8 = 'S' | 'SW' | 'W' | 'NW' | 'N' | 'NE' | 'E' | 'SE';
 export type PoseState = 'idle' | 'walk' | 'sit' | 'sleep';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
@@ -15,14 +24,17 @@ export interface Vec2 {
 export interface PlayerState {
   id: string;
   name: string;
-  outfit: OutfitId;
+  /** Person identity / hairstyle (decoupled from clothing!) */
+  outfit: CharacterId;
+  /** Selected clothing outfit layered onto the character */
+  costume: CostumeId;
   floor: FloorId;
   x: number;
   y: number;
   dir: Dir8;
   pose: PoseState;
   walkPhase: number;
-  seatId: string | null; // furniture seat slot id if sitting/sleeping
+  seatId: string | null;
   heldItem: HeldItem;
   bubbleText: string;
   bubbleUntil: number;
@@ -67,7 +79,7 @@ export interface RadioState {
 export interface GomokuState {
   board: number[]; // 225 cells (15x15): 0 empty, 1 black (host), 2 white (guest)
   turn: 1 | 2;
-  winner: 0 | 1 | 2 | 3; // 3 = draw
+  winner: 0 | 1 | 2 | 3;
   winLine: number[];
   lastMove: number;
 }
@@ -76,7 +88,7 @@ export interface PictionaryState {
   phase: 'idle' | 'drawing' | 'round_end';
   drawerRole: 'host' | 'guest';
   drawerName: string;
-  word: string; // masked to guesser when needed, or kept internally and masked in UI
+  word: string;
   hint: string;
   startedAt: number;
   durationSec: number;
@@ -107,12 +119,14 @@ export interface WorldSyncState {
   gomoku: GomokuState;
   pictionary: PictionaryState;
   catLastPetAt: number;
+  lastWishAt: number;
 }
 
 export interface PersistedSave {
   version: number;
   nickname: string;
-  outfit: OutfitId;
+  outfit: CharacterId;
+  costume: CostumeId;
   timeOfDay: TimeOfDay;
   weather: WeatherType;
   bedsideLamps: { left: boolean; right: boolean };
@@ -133,8 +147,7 @@ export interface ConnectionStatus {
 }
 
 export type InteractionKind =
-  | 'stairs_up'
-  | 'stairs_down'
+  | 'elevator'
   | 'radio'
   | 'minigames'
   | 'coffee_maker'
@@ -149,16 +162,16 @@ export type InteractionKind =
   | 'lamp_right'
   | 'gallery_slot'
   | 'easel'
-  | 'bookshelf';
+  | 'bookshelf'
+  | 'telescope';
 
 export interface SeatSlot {
   id: string;
   kind: 'sit' | 'sleep';
   seatPos: Vec2;
-  exitPos: Vec2; // Guaranteed walkable floor coordinate outside collision boxes!
+  exitPos: Vec2;
   dir: Dir8;
   label: string;
-  /** Optional vertical pixel offset when drawing sitting/sleeping sprite */
   drawOffsetY?: number;
   drawOffsetX?: number;
 }
@@ -175,28 +188,18 @@ export interface FurnitureInstance {
   floor: FloorId;
   spriteKey: string;
   label: string;
-  /** Isometric tile anchor (bottom-center of footprint) */
   x: number;
   y: number;
-  /** Scale multiplier on top of sprite natural size */
   scale?: number;
   flipX?: boolean;
-  /** Extra sort offset in screen Y pixels for fine-tuned footY ordering */
   footYOffset?: number;
-  /** Whether this tall piece triggers 0.35 alpha X-ray silhouette when character is behind it */
   occluder?: boolean;
-  /** Collision boxes in tile coordinates */
   colliders?: FurnitureCollision[];
-  /** Interactive behavior */
   interaction?: InteractionKind;
   interactionRadius?: number;
-  /** For gallery_slot furniture */
   galleryIndex?: number;
-  /** Seat / sleep slots */
   seats?: SeatSlot[];
-  /** Optional foreground overlay sprite rendered with higher footY (e.g. double bed blanket!) */
   foregroundSpriteKey?: string;
   foregroundFootYBoost?: number;
-  /** Optional light glow properties */
   lightKey?: 'left' | 'right' | 'always' | 'fireplace';
 }

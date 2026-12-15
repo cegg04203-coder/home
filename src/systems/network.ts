@@ -41,6 +41,7 @@ export type NetPacket =
   | { type: 'PICTIONARY_UPDATE'; pictionary: PictionaryState }
   | { type: 'PICTIONARY_PIXEL'; index: number; color: string }
   | { type: 'CAT_PET'; byName: string; at: number }
+  | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number };
 

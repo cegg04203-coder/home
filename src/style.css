@@ -1064,6 +1064,392 @@ textarea:focus {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* === Elevator Panel === */
+.elevator-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.elevator-floor-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 2px solid rgba(111, 72, 40, 0.34);
+  background: #fffaf0;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s, background 0.15s;
+}
+
+.elevator-floor-btn:hover {
+  border-color: var(--amber);
+  background: #fff4df;
+  transform: translateY(-1px);
+}
+
+.elevator-floor-btn.current {
+  border-color: var(--wood-mid);
+  background: #f3e4ca;
+}
+
+.elev-num {
+  flex: 0 0 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #5a3822, #3a2315);
+  border: 2px solid #cfa052;
+  color: #ffe7a8;
+  font-family: ui-monospace, monospace;
+  font-size: 17px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.elev-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.elev-info strong {
+  font-size: 14px;
+  color: var(--wood-dark);
+}
+
+.elev-info small {
+  font-size: 12px;
+  color: var(--ink-soft);
+  line-height: 1.35;
+}
+
+.elev-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.elev-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.elev-tag.here {
+  background: #d8c29e;
+  color: #4a301e;
+}
+
+.elev-tag.go {
+  background: #c97d42;
+  color: #fffaf0;
+}
+
+.elev-tag.partner {
+  background: #679164;
+  color: #fffaf0;
+}
+
+/* === Wardrobe Modal === */
+.wardrobe-layout {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.wardrobe-preview-col {
+  flex: 0 0 215px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wardrobe-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 62%, #f4e6cc 0%, #dfc6a0 100%);
+  border: 2px solid rgba(111, 72, 40, 0.4);
+  border-radius: 14px;
+  padding: 8px;
+}
+
+#wardrobe-preview-canvas {
+  image-rendering: pixelated;
+}
+
+.wardrobe-preview-note {
+  font-size: 12.5px;
+  line-height: 1.55;
+  background: #fffaf0;
+  border: 1.5px solid rgba(111, 72, 40, 0.25);
+  border-radius: 10px;
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.sub-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  margin-bottom: 6px;
+}
+
+.char-toggle-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.char-pill {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(111, 72, 40, 0.35);
+  background: #fff9ee;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.char-pill.active {
+  background: var(--wood-mid);
+  color: #fff9ec;
+  border-color: var(--wood-dark);
+}
+
+.wardrobe-list-col {
+  flex: 1;
+  min-width: 260px;
+}
+
+.costume-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 9px;
+}
+
+.costume-card {
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 2px solid rgba(111, 72, 40, 0.28);
+  background: #fffdf8;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: transform 0.1s, border-color 0.15s;
+}
+
+.costume-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--amber);
+}
+
+.costume-card.active {
+  border-color: var(--amber);
+  background: #fff3dc;
+  box-shadow: 0 4px 12px rgba(176, 108, 46, 0.18);
+}
+
+.costume-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.costume-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--wood-dark);
+}
+
+.costume-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ead9bc;
+  color: var(--wood-mid);
+}
+
+.costume-swatches {
+  display: flex;
+  gap: 5px;
+}
+
+.c-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(58, 36, 27, 0.3);
+}
+
+.costume-desc {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+/* === Step-by-Step Kitchen Crafting Modal === */
+.craft-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.craft-step-card {
+  border-radius: 12px;
+  border: 1.5px solid rgba(111, 72, 40, 0.28);
+  background: #fffcf5;
+  padding: 12px 14px;
+}
+
+.craft-step-card.active {
+  border-color: var(--amber);
+  box-shadow: 0 4px 14px rgba(196, 120, 52, 0.14);
+}
+
+.craft-step-card.done {
+  background: #f2f8ef;
+  border-color: #7ea378;
+}
+
+.craft-step-card.locked {
+  opacity: 0.62;
+}
+
+.craft-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 14px;
+}
+
+.craft-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--wood-mid);
+  color: #fffaf0;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.craft-step-card.done .craft-badge {
+  background: #5b8955;
+}
+
+.craft-step-card p {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.craft-done-tag {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #467841;
+}
+
+.craft-lock-tag {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.craft-progress-box {
+  background: #fff6e4;
+  border: 1.5px solid #ddb57a;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.craft-progress-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--wood-dark);
+}
+
+.craft-progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #e9d9bd;
+  overflow: hidden;
+}
+
+.craft-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e09145, #cc664b);
+  transition: width 0.05s linear;
+}
+
+.craft-finish-box {
+  background: linear-gradient(135deg, #fff5df, #fcecd0);
+  border: 2px solid #d4964c;
+  border-radius: 14px;
+  padding: 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.craft-finish-icon {
+  font-size: 30px;
+}
+
+.craft-finish-text {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--wood-dark);
+}
+
+/* === 3F Stargazing Telescope Modal === */
+.telescope-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.telescope-lens {
+  border-radius: 50%;
+  box-shadow: 0 10px 26px rgba(18, 24, 52, 0.35);
+}
+
+.constellation-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--wood-dark);
+}
+
+.constellation-title small {
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-left: 4px;
+}
+
 @media (max-width: 720px) {
   .hud-top {
     top: 8px;

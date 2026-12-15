@@ -1,7 +1,15 @@
 import type { FloorId, FurnitureCollision, FurnitureInstance, SeatSlot, Vec2 } from '../types';
 
 export interface FloorZoneRect {
-  kind: 'wood' | 'kitchen_tile' | 'rug_living' | 'rug_entry' | 'rug_bedroom' | 'balcony_deck' | 'gallery_runner';
+  kind:
+    | 'wood'
+    | 'kitchen_tile'
+    | 'rug_living'
+    | 'rug_entry'
+    | 'rug_bedroom'
+    | 'rug_study'
+    | 'balcony_deck'
+    | 'gallery_runner';
   x: number;
   y: number;
   w: number;
@@ -11,22 +19,26 @@ export interface FloorZoneRect {
 export interface FloorMapConfig {
   floor: FloorId;
   title: string;
+  shortTitle: string;
   subtitle: string;
   spawnPos: Vec2;
-  stairsArrivalPos: Vec2;
+  elevatorArrivalPos: Vec2;
   bounds: { minX: number; maxX: number; minY: number; maxY: number };
   zones: FloorZoneRect[];
   windows: Array<{ wall: 'right' | 'left'; start: number; end: number }>;
   furniture: FurnitureInstance[];
   diningTableSlots?: Vec2[];
+  hasBalconyRailing?: boolean;
+  hasStringLights?: boolean;
 }
 
 export const FLOOR_1_MAP: FloorMapConfig = {
   floor: 1,
-  title: '1F · 暖木大客厅与厨房',
-  subtitle: '150㎡ 一楼生活空间',
+  title: '1F · 暖木大客厅与开放厨房',
+  shortTitle: '1F · 客厅与厨房',
+  subtitle: '客厅、茶几五子棋/你画我猜、厨房餐厅、复古收音机、落地窗与橘猫',
   spawnPos: { x: 7.4, y: 10.6 },
-  stairsArrivalPos: { x: 11.2, y: 5.2 },
+  elevatorArrivalPos: { x: 11.2, y: 4.8 },
   bounds: { minX: 1.0, maxX: 23.0, minY: 1.0, maxY: 23.0 },
   zones: [
     { kind: 'rug_entry', x: 1.6, y: 3.2, w: 3.4, h: 4.2 },
@@ -80,19 +92,19 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       colliders: [{ x: 6.5, y: 2.6, w: 1.8, h: 1.3 }],
     },
 
-    // === 2. 上二楼木质楼梯 ===
+    // === 2. 三层别墅观光电梯 ===
     {
-      id: 'f1_stairs_up',
+      id: 'f1_elevator',
       floor: 1,
-      spriteKey: 'stairs',
-      label: '木质楼梯（前往二楼 2F）',
+      spriteKey: 'elevator',
+      label: '别墅电梯（选择 1F / 2F / 3F）',
       x: 11.2,
-      y: 2.6,
-      scale: 1.15,
+      y: 2.2,
+      scale: 1.0,
       occluder: true,
-      interaction: 'stairs_up',
-      interactionRadius: 2.7,
-      colliders: [{ x: 10.0, y: 1.2, w: 2.4, h: 2.4 }],
+      interaction: 'elevator',
+      interactionRadius: 3.0,
+      colliders: [{ x: 10.0, y: 1.0, w: 2.4, h: 2.1 }],
     },
 
     // === 3. 落地窗与宠物角（橘猫） ===
@@ -270,7 +282,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       id: 'f1_coffee_counter',
       floor: 1,
       spriteKey: 'kitchen_counter',
-      label: '意式咖啡岛台（冲一杯热拿铁）',
+      label: '意式咖啡岛台（分步制作热拿铁）',
       x: 5.0,
       y: 13.0,
       scale: 1.06,
@@ -283,7 +295,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       id: 'f1_cake_counter',
       floor: 1,
       spriteKey: 'kitchen_counter',
-      label: '甜品烘焙台（做一块草莓蛋糕）',
+      label: '甜品烘焙台（分步制作草莓蛋糕）',
       x: 2.4,
       y: 17.0,
       scale: 1.0,
@@ -361,33 +373,33 @@ export const FLOOR_1_MAP: FloorMapConfig = {
 
 export const FLOOR_2_MAP: FloorMapConfig = {
   floor: 2,
-  title: '2F · 主卧、回忆画廊与观景大阳台',
-  subtitle: '150㎡ 二楼私密治愈空间',
-  spawnPos: { x: 11.2, y: 5.4 },
-  stairsArrivalPos: { x: 11.2, y: 5.4 },
+  title: '2F · 主卧、回忆画廊与观景阳台',
+  shortTitle: '2F · 主卧与画廊',
+  subtitle: '双人床盖被子、双床头灯、回忆相框墙、自由画室与观景阳台',
+  spawnPos: { x: 11.2, y: 4.8 },
+  elevatorArrivalPos: { x: 11.2, y: 4.8 },
   bounds: { minX: 1.0, maxX: 23.0, minY: 1.0, maxY: 23.0 },
+  hasBalconyRailing: true,
   zones: [
     { kind: 'rug_bedroom', x: 1.8, y: 7.4, w: 7.4, h: 8.6 },
     { kind: 'gallery_runner', x: 13.0, y: 2.6, w: 9.0, h: 3.4 },
     { kind: 'balcony_deck', x: 12.8, y: 15.2, w: 10.6, h: 8.2 },
   ],
-  windows: [
-    { wall: 'left', start: 5.2, end: 11.5 },
-  ],
+  windows: [{ wall: 'left', start: 5.2, end: 11.5 }],
   furniture: [
-    // === 1. 下回一楼木质楼梯 ===
+    // === 1. 三层别墅电梯 ===
     {
-      id: 'f2_stairs_down',
+      id: 'f2_elevator',
       floor: 2,
-      spriteKey: 'stairs',
-      label: '木质楼梯（下回一楼 1F）',
+      spriteKey: 'elevator',
+      label: '别墅电梯（选择 1F / 2F / 3F）',
       x: 11.2,
-      y: 2.6,
-      scale: 1.15,
+      y: 2.2,
+      scale: 1.0,
       occluder: true,
-      interaction: 'stairs_down',
-      interactionRadius: 2.7,
-      colliders: [{ x: 10.0, y: 1.2, w: 2.4, h: 2.4 }],
+      interaction: 'elevator',
+      interactionRadius: 3.0,
+      colliders: [{ x: 10.0, y: 1.0, w: 2.4, h: 2.1 }],
     },
 
     // === 2. 主卧：双人床 + 独立前景被子层 + 双床头灯 ===
@@ -516,12 +528,12 @@ export const FLOOR_2_MAP: FloorMapConfig = {
       colliders: [{ x: 21.3, y: 4.0, w: 1.0, h: 1.0 }],
     },
 
-    // === 4. 书房与观景大阳台 ===
+    // === 4. 书房与观景阳台 ===
     {
       id: 'f2_bookshelf',
       floor: 2,
       spriteKey: 'bookshelf',
-      label: '治愈系书房书架（随机翻阅书摘）',
+      label: '治愈系书架（随机翻阅书摘）',
       x: 13.4,
       y: 11.4,
       scale: 1.1,
@@ -553,7 +565,7 @@ export const FLOOR_2_MAP: FloorMapConfig = {
       footYOffset: -12,
       occluder: false,
       interaction: 'seat',
-      interactionRadius: 2.5,
+      interactionRadius: 2.9,
       colliders: [{ x: 15.5, y: 18.0, w: 1.4, h: 1.2 }],
       seats: [
         {
@@ -579,7 +591,7 @@ export const FLOOR_2_MAP: FloorMapConfig = {
       footYOffset: -12,
       occluder: false,
       interaction: 'seat',
-      interactionRadius: 2.5,
+      interactionRadius: 2.9,
       colliders: [{ x: 18.5, y: 18.0, w: 1.4, h: 1.2 }],
       seats: [
         {
@@ -630,8 +642,308 @@ export const FLOOR_2_MAP: FloorMapConfig = {
   ],
 };
 
+export const FLOOR_3_MAP: FloorMapConfig = {
+  floor: 3,
+  title: '3F · 阁楼书房与观星大露台',
+  shortTitle: '3F · 阁楼与观星台',
+  subtitle: '静谧阁楼图书馆、暖炉阅读角、复古望远镜观星许愿与星空露台',
+  spawnPos: { x: 11.2, y: 4.8 },
+  elevatorArrivalPos: { x: 11.2, y: 4.8 },
+  bounds: { minX: 1.0, maxX: 23.0, minY: 1.0, maxY: 23.0 },
+  hasBalconyRailing: true,
+  hasStringLights: true,
+  zones: [
+    { kind: 'rug_study', x: 2.0, y: 6.4, w: 9.6, h: 12.0 },
+    { kind: 'gallery_runner', x: 12.6, y: 2.6, w: 8.6, h: 3.2 },
+    { kind: 'balcony_deck', x: 12.8, y: 9.0, w: 10.6, h: 14.4 },
+  ],
+  windows: [
+    { wall: 'right', start: 14.0, end: 22.4 },
+    { wall: 'left', start: 3.8, end: 10.6 },
+  ],
+  furniture: [
+    // === 1. 三层别墅电梯 ===
+    {
+      id: 'f3_elevator',
+      floor: 3,
+      spriteKey: 'elevator',
+      label: '别墅电梯（选择 1F / 2F / 3F）',
+      x: 11.2,
+      y: 2.2,
+      scale: 1.0,
+      occluder: true,
+      interaction: 'elevator',
+      interactionRadius: 3.0,
+      colliders: [{ x: 10.0, y: 1.0, w: 2.4, h: 2.1 }],
+    },
+
+    // === 2. 阁楼书房阅读区 ===
+    {
+      id: 'f3_shelf_1',
+      floor: 3,
+      spriteKey: 'bookshelf',
+      label: '阁楼藏书架（翻阅治愈书摘）',
+      x: 2.4,
+      y: 7.4,
+      scale: 1.12,
+      occluder: true,
+      interaction: 'bookshelf',
+      interactionRadius: 2.7,
+      colliders: [{ x: 1.5, y: 6.6, w: 1.8, h: 1.4 }],
+    },
+    {
+      id: 'f3_shelf_2',
+      floor: 3,
+      spriteKey: 'bookshelf',
+      label: '天文与诗集书架（翻阅治愈书摘）',
+      x: 6.2,
+      y: 7.4,
+      scale: 1.12,
+      occluder: true,
+      interaction: 'bookshelf',
+      interactionRadius: 2.7,
+      colliders: [{ x: 5.3, y: 6.6, w: 1.8, h: 1.4 }],
+    },
+    {
+      id: 'f3_fireplace',
+      floor: 3,
+      spriteKey: 'fireplace',
+      label: '阁楼壁炉',
+      x: 2.2,
+      y: 12.6,
+      scale: 1.04,
+      occluder: true,
+      lightKey: 'fireplace',
+      colliders: [{ x: 1.3, y: 11.8, w: 1.8, h: 1.4 }],
+    },
+    {
+      id: 'f3_sofa',
+      floor: 3,
+      spriteKey: 'sofa',
+      label: '阁楼阅读沙发（坐下共读）',
+      x: 6.4,
+      y: 11.8,
+      scale: 1.12,
+      footYOffset: -14,
+      occluder: false,
+      interaction: 'seat',
+      interactionRadius: 2.8,
+      colliders: [{ x: 4.8, y: 11.0, w: 3.3, h: 1.5 }],
+      seats: [
+        {
+          id: 'f3_sofa_left',
+          kind: 'sit',
+          seatPos: { x: 5.8, y: 12.2 },
+          exitPos: { x: 5.8, y: 13.8 },
+          dir: 'SE',
+          label: '阁楼沙发左侧',
+          drawOffsetX: -4,
+          drawOffsetY: -12,
+        },
+        {
+          id: 'f3_sofa_right',
+          kind: 'sit',
+          seatPos: { x: 7.0, y: 11.3 },
+          exitPos: { x: 7.4, y: 13.8 },
+          dir: 'SE',
+          label: '阁楼沙发右侧',
+          drawOffsetX: 2,
+          drawOffsetY: -10,
+        },
+      ],
+    },
+    {
+      id: 'f3_study_table',
+      floor: 3,
+      spriteKey: 'coffee_table',
+      label: '阅读茶几（五子棋 / 像素你画我猜）',
+      x: 6.6,
+      y: 15.6,
+      scale: 1.04,
+      interaction: 'minigames',
+      interactionRadius: 2.6,
+      colliders: [{ x: 5.3, y: 14.8, w: 2.6, h: 1.5 }],
+    },
+    {
+      id: 'f3_radio',
+      floor: 3,
+      spriteKey: 'radio',
+      label: '阁楼黑胶收音机（白噪音 / 音乐共享）',
+      x: 2.1,
+      y: 17.4,
+      scale: 0.94,
+      occluder: true,
+      interaction: 'radio',
+      interactionRadius: 2.6,
+      colliders: [{ x: 1.4, y: 16.6, w: 1.4, h: 1.5 }],
+    },
+    {
+      id: 'f3_lamp_study',
+      floor: 3,
+      spriteKey: 'floor_lamp',
+      label: '书房阅读落地灯',
+      x: 10.2,
+      y: 11.2,
+      scale: 1.04,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 9.7, y: 10.7, w: 0.9, h: 0.9 }],
+    },
+    {
+      id: 'f3_plant_study',
+      floor: 3,
+      spriteKey: 'plant_monstera',
+      label: '阁楼龟背竹',
+      x: 10.4,
+      y: 17.6,
+      scale: 0.98,
+      occluder: true,
+      colliders: [{ x: 9.9, y: 17.1, w: 1.0, h: 1.0 }],
+    },
+
+    // === 3. 观星大露台 ===
+    {
+      id: 'f3_window_sky',
+      floor: 3,
+      spriteKey: 'invisible_hotspot',
+      label: '天窗观景台（切换昼夜光影与晴/雨/雪）',
+      x: 18.2,
+      y: 1.8,
+      interaction: 'window',
+      interactionRadius: 3.2,
+    },
+    {
+      id: 'f3_telescope',
+      floor: 3,
+      spriteKey: 'telescope',
+      label: '黄铜天文望远镜（观星与双人流星许愿）',
+      x: 19.6,
+      y: 11.6,
+      scale: 1.0,
+      occluder: true,
+      interaction: 'telescope',
+      interactionRadius: 2.8,
+      colliders: [{ x: 18.9, y: 10.9, w: 1.4, h: 1.4 }],
+    },
+    {
+      id: 'f3_easel',
+      floor: 3,
+      spriteKey: 'easel',
+      label: '露台写生画架（创作星空像素画）',
+      x: 14.8,
+      y: 11.4,
+      scale: 1.02,
+      occluder: true,
+      interaction: 'easel',
+      interactionRadius: 2.6,
+      colliders: [{ x: 14.1, y: 10.7, w: 1.4, h: 1.4 }],
+    },
+    {
+      id: 'f3_rattan_1',
+      floor: 3,
+      spriteKey: 'rattan_chair',
+      label: '观星藤编躺椅（左 · 坐下看星空）',
+      x: 15.8,
+      y: 17.6,
+      scale: 1.06,
+      footYOffset: -12,
+      occluder: false,
+      interaction: 'seat',
+      interactionRadius: 2.9,
+      colliders: [{ x: 15.1, y: 17.0, w: 1.4, h: 1.2 }],
+      seats: [
+        {
+          id: 'f3_rattan_left',
+          kind: 'sit',
+          seatPos: { x: 15.8, y: 17.6 },
+          exitPos: { x: 15.8, y: 15.8 },
+          dir: 'SE',
+          label: '观星露台左侧藤椅',
+          drawOffsetX: 3,
+          drawOffsetY: -4,
+        },
+      ],
+    },
+    {
+      id: 'f3_rattan_2',
+      floor: 3,
+      spriteKey: 'rattan_chair',
+      label: '观星藤编躺椅（右 · 并肩仰望星空）',
+      x: 19.0,
+      y: 17.6,
+      scale: 1.06,
+      footYOffset: -12,
+      occluder: false,
+      interaction: 'seat',
+      interactionRadius: 2.9,
+      colliders: [{ x: 18.3, y: 17.0, w: 1.4, h: 1.2 }],
+      seats: [
+        {
+          id: 'f3_rattan_right',
+          kind: 'sit',
+          seatPos: { x: 19.0, y: 17.6 },
+          exitPos: { x: 19.0, y: 15.8 },
+          dir: 'SE',
+          label: '观星露台右侧藤椅',
+          drawOffsetX: 3,
+          drawOffsetY: -4,
+        },
+      ],
+    },
+    {
+      id: 'f3_lamp_terrace',
+      floor: 3,
+      spriteKey: 'floor_lamp',
+      label: '露台暖光落地灯',
+      x: 21.8,
+      y: 14.4,
+      scale: 1.0,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 21.3, y: 13.9, w: 0.9, h: 0.9 }],
+    },
+    {
+      id: 'f3_plant_terrace_l',
+      floor: 3,
+      spriteKey: 'plant_monstera',
+      label: '露台龟背竹',
+      x: 13.8,
+      y: 20.8,
+      scale: 0.94,
+      occluder: true,
+      colliders: [{ x: 13.3, y: 20.3, w: 1.0, h: 1.0 }],
+    },
+    {
+      id: 'f3_plant_terrace_r',
+      floor: 3,
+      spriteKey: 'plant_monstera',
+      label: '露台绿植',
+      x: 21.8,
+      y: 20.6,
+      scale: 0.94,
+      flipX: true,
+      occluder: true,
+      colliders: [{ x: 21.3, y: 20.1, w: 1.0, h: 1.0 }],
+    },
+    {
+      id: 'f3_terrace_weather',
+      floor: 3,
+      spriteKey: 'invisible_hotspot',
+      label: '露台栏杆（切换星夜 / 晴雨雪）',
+      x: 17.6,
+      y: 21.8,
+      interaction: 'window',
+      interactionRadius: 3.2,
+    },
+  ],
+};
+
+export const ALL_FLOOR_MAPS: FloorMapConfig[] = [FLOOR_1_MAP, FLOOR_2_MAP, FLOOR_3_MAP];
+
 export function getFloorMap(floor: FloorId): FloorMapConfig {
-  return floor === 1 ? FLOOR_1_MAP : FLOOR_2_MAP;
+  if (floor === 2) return FLOOR_2_MAP;
+  if (floor === 3) return FLOOR_3_MAP;
+  return FLOOR_1_MAP;
 }
 
 export function getFloorColliders(floor: FloorId): FurnitureCollision[] {
@@ -646,7 +958,7 @@ export function getFloorColliders(floor: FloorId): FurnitureCollision[] {
 }
 
 export function findSeatById(seatId: string): { floor: FloorId; furniture: FurnitureInstance; seat: SeatSlot } | null {
-  for (const map of [FLOOR_1_MAP, FLOOR_2_MAP]) {
+  for (const map of ALL_FLOOR_MAPS) {
     for (const furniture of map.furniture) {
       if (!furniture.seats) continue;
       const seat = furniture.seats.find((s) => s.id === seatId);

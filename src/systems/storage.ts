@@ -1,6 +1,13 @@
-import type { PersistedSave, StickyNote, Painting } from '../types';
+import type { CostumeId, PersistedSave, StickyNote, Painting } from '../types';
 
 const STORAGE_KEY = 'villa_150_cozy_save_v1';
+const VALID_COSTUMES: CostumeId[] = [
+  'casual_hoodie',
+  'knit_cardigan',
+  'preppy_academy',
+  'cozy_pajamas',
+  'holiday_coat',
+];
 
 export const DEFAULT_NOTES: StickyNote[] = [
   {
@@ -71,9 +78,10 @@ function createSamplePainting(): Painting {
 
 export function getDefaultSave(): PersistedSave {
   return {
-    version: 1,
+    version: 2,
     nickname: '暖木旅人',
     outfit: 'milo',
+    costume: 'casual_hoodie',
     timeOfDay: 'day',
     weather: 'clear',
     bedsideLamps: { left: true, right: true },
@@ -127,12 +135,16 @@ export function sanitizeSave(
     : fallback.paintings;
 
   return {
-    version: 1,
+    version: 2,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
         ? parsed.nickname.trim().slice(0, 16)
         : fallback.nickname,
     outfit: parsed.outfit === 'lin' ? 'lin' : 'milo',
+    costume:
+      parsed.costume && VALID_COSTUMES.includes(parsed.costume)
+        ? parsed.costume
+        : fallback.costume,
     timeOfDay: parsed.timeOfDay === 'dusk' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'day',
     weather: parsed.weather === 'rain' || parsed.weather === 'snow' ? parsed.weather : 'clear',
     bedsideLamps: {

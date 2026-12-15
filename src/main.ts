@@ -1,6 +1,8 @@
 import './style.css';
 import type {
+  CharacterId,
   ChatMessage,
+  CostumeId,
   EmoteId,
   FloorId,
   FurnitureInstance,
@@ -11,6 +13,7 @@ import type {
 } from './types';
 import { loadAllAssets } from './engine/assetLoader';
 import { VillaRenderer } from './engine/renderer';
+import { getCostumeDef } from './engine/costumeBaker';
 import { isoToTile, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8 } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap } from './data/villaMaps';
 import {
@@ -25,9 +28,11 @@ import { VillaHud } from './ui/hud';
 import { MiniGamesModal, createInitialGomoku, createInitialPictionary } from './ui/minigames';
 import { VillaFeatureModals } from './ui/modals';
 
-const PLAYER_SPEED = 4.6; // tiles per second
+const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
 const EMOTE_KEYS: EmoteId[] = ['heart', 'happy', 'coffee', 'sleepy', 'music'];
+
+type ElevatorAnimPhase = 'idle' | 'closing' | 'fade_out' | 'travel_hold' | 'fade_in' | 'arrived_open';
 
 class VillaApp {
   private canvas: HTMLCanvasElement;
@@ -44,18 +49,25 @@ class VillaApp {
   private remoteTarget: { x: number; y: number } | null = null;
   private world: WorldSyncState;
 
-  // Input state
   private keys = new Set<string>();
   private joyVec = { x: 0, y: 0 };
   private clickTarget: { x: number; y: number; autoInteractId?: string } | null = null;
   private nearestFurniture: FurnitureInstance | null = null;
 
-  // Floor transition fade state machine
-  private floorTransition: {
-    active: boolean;
-    phase: 'out' | 'in';
+  // Elevator animated door & multi-floor transition state machine
+  private elevatorAnim: {
+    phase: ElevatorAnimPhase;
+    fromFloor: FloorId;
     targetFloor: FloorId;
-  } = { active: false, phase: 'out', targetFloor: 1 };
+    timer: number;
+    doorTarget: number;
+  } = {
+    phase: 'idle',
+    fromFloor: 1,
+    targetFloor: 1,
+    timer: 0,
+    doorTarget: 0,
+  };
 
   private lastNetSyncAt = 0;
   private lastTimeMs = performance.now();
@@ -71,6 +83,7 @@ class VillaApp {
       id: `p-${Math.random().toString(36).slice(2, 8)}`,
       name: save.nickname,
       outfit: save.outfit,
+      costume: save.costume,
       floor: 1,
       x: f1.spawnPos.x,
       y: f1.spawnPos.y,
@@ -104,14 +117,19 @@ class VillaApp {
       gomoku: createInitialGomoku(),
       pictionary: createInitialPictionary(),
       catLastPetAt: 0,
+      lastWishAt: 0,
     };
   }
 
   public async init(): Promise<void> {
     const assets = await loadAllAssets();
     this.renderer = new VillaRenderer(assets);
-    this.renderer.zoom = Math.max(1.35, Math.min(2.05, window.innerWidth / 740));
-    this.renderer.snapCameraTo(this.localPlayer);
+    this.renderer.zoom = this.renderer.clampZoom(
+      Math.max(1.85, window.innerWidth / 670),
+      window.innerWidth,
+      window.innerHeight
+    );
+    this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
 
     this.setupNetwork();
     this.setupModalsAndHud();
@@ -119,9 +137,10 @@ class VillaApp {
     this.handleResize();
     window.addEventListener('resize', () => this.handleResize());
 
-    this.pushSystemChat('欢迎来到 150㎡ 治愈系暖木双层大别墅！点击上方木楼梯可前往二楼，靠近家具按 E 或点击即可互动。');
+    this.pushSystemChat(
+      '欢迎来到 150㎡ 治愈系三层暖木大别墅！前往上方电梯可直达 1F/2F/3F，右上角「👗 衣帽间」支持多套服装自由搭配。'
+    );
 
-    // Auto-join if invited via ?room=XXXX URL
     const urlRoom = new URLSearchParams(window.location.search).get('room');
     if (urlRoom) {
       this.toast(`检测到邀请链接，正在加入房间 ${urlRoom.toUpperCase()}...`);
@@ -141,7 +160,6 @@ class VillaApp {
         this.audio.playCelebration();
         this.network.send({ type: 'HELLO', player: this.localPlayer });
         if (role === 'host') {
-          // Host automatically pushes persisted notes, paintings, env, lamps, radio, minigames to Guest!
           this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world });
           const outStream = this.audio.getOutgoingMusicStream();
           if (outStream && this.world.radio.trackName) {
@@ -149,7 +167,7 @@ class VillaApp {
           }
           this.pushSystemChat('🟢 伙伴已加入别墅！已自动同步共享便签、画廊画作与房间光影。');
         } else {
-          this.pushSystemChat('🟢 已成功连接到房主的大别墅！正在同步房间状态...');
+          this.pushSystemChat('🟢 已成功连接到房主的三层大别墅！正在同步房间状态...');
         }
         this.miniGames?.refresh();
       },
@@ -173,19 +191,24 @@ class VillaApp {
     switch (packet.type) {
       case 'HELLO':
       case 'PLAYER_STATE': {
+        const incoming: PlayerState = {
+          ...packet.player,
+          costume: packet.player.costume || 'casual_hoodie',
+        };
         if (!this.remotePlayer) {
-          this.remotePlayer = { ...packet.player };
-          this.remoteTarget = { x: packet.player.x, y: packet.player.y };
+          this.remotePlayer = incoming;
+          this.remoteTarget = { x: incoming.x, y: incoming.y };
         } else {
-          const floorChanged = this.remotePlayer.floor !== packet.player.floor;
-          this.remoteTarget = { x: packet.player.x, y: packet.player.y };
+          const floorChanged = this.remotePlayer.floor !== incoming.floor;
+          this.remoteTarget = { x: incoming.x, y: incoming.y };
           this.remotePlayer = {
-            ...packet.player,
-            x: floorChanged ? packet.player.x : this.remotePlayer.x,
-            y: floorChanged ? packet.player.y : this.remotePlayer.y,
+            ...incoming,
+            x: floorChanged ? incoming.x : this.remotePlayer.x,
+            y: floorChanged ? incoming.y : this.remotePlayer.y,
           };
         }
         this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+        this.featureModals.refreshIfOpen();
         break;
       }
       case 'WORLD_SNAPSHOT': {
@@ -283,6 +306,16 @@ class VillaApp {
         this.toast(`🧡 ${packet.byName} 摸了摸窗边的小橘猫，橘猫开心地打呼噜～`);
         break;
       }
+      case 'STAR_WISH': {
+        this.world.lastWishAt = packet.at;
+        this.audio.playCelebration();
+        if (this.localPlayer.floor === 3) {
+          this.renderer.spawnShootingStar();
+          this.renderer.spawnBurst(19.6, 11.6, 'star', 10);
+        }
+        this.pushSystemChat(`🌠 ${packet.byName} 在三楼观星露台对着流星许愿：「${packet.wishText}」`, true);
+        break;
+      }
     }
   }
 
@@ -291,21 +324,17 @@ class VillaApp {
       onSendChat: (text) => this.sendChat(text),
       onEmote: (emote) => this.triggerEmote(emote),
       onPrimaryAction: () => this.triggerPrimaryAction(),
-      onToggleOutfit: () => {
-        this.localPlayer.outfit = this.localPlayer.outfit === 'milo' ? 'lin' : 'milo';
-        this.persistLocalSave();
-        this.syncPlayerNow();
-        this.toast(this.localPlayer.outfit === 'milo' ? '👕 已换上「燕麦暖阳 · Milo」穿搭' : '👗 已换上「青瓷微风 · Lin」穿搭');
-      },
+      onOpenWardrobe: () => this.featureModals.openWardrobe(),
       onChangeNickname: (name) => {
         this.localPlayer.name = name;
         this.persistLocalSave();
         this.syncPlayerNow();
       },
-      onSelectOutfit: (outfit) => {
-        this.localPlayer.outfit = outfit;
+      onSelectCharacter: (character: CharacterId) => {
+        this.localPlayer.outfit = character;
         this.persistLocalSave();
         this.syncPlayerNow();
+        this.toast(character === 'milo' ? '👦 角色形象已切换为 Milo（栗色短发）' : '👧 角色形象已切换为 Lin（黑茶齐肩发）');
       },
       onCreateRoom: (custom) => {
         const code = this.network.createRoom(custom);
@@ -335,6 +364,7 @@ class VillaApp {
           const imported = importSaveJson(text);
           this.localPlayer.name = imported.nickname;
           this.localPlayer.outfit = imported.outfit;
+          this.localPlayer.costume = imported.costume;
           this.world.timeOfDay = imported.timeOfDay;
           this.world.weather = imported.weather;
           this.world.bedsideLamps = imported.bedsideLamps;
@@ -354,7 +384,11 @@ class VillaApp {
         this.joyVec.y = dy;
       },
       onToast: (msg) => this.toast(msg),
-      getPlayerProfile: () => ({ name: this.localPlayer.name, outfit: this.localPlayer.outfit }),
+      getPlayerProfile: () => ({
+        name: this.localPlayer.name,
+        outfit: this.localPlayer.outfit,
+        costume: this.localPlayer.costume,
+      }),
       getConnectionStatus: () => this.network.status,
     });
 
@@ -368,7 +402,7 @@ class VillaApp {
         this.network.send({ type: 'GOMOKU_UPDATE', gomoku: next });
         if (next.winner === 1 || next.winner === 2) {
           this.audio.playCelebration();
-          this.renderer.spawnBurst(14.1, 13.8, 'confetti', 20);
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 20);
           this.pushSystemChat(`🎉 五子棋对局结束：${next.winner === 1 ? '黑棋（房主）' : '白棋（访客）'} 获胜！`, true);
         }
         this.miniGames.refresh();
@@ -391,10 +425,66 @@ class VillaApp {
 
     this.featureModals = new VillaFeatureModals({
       getLocalName: () => this.localPlayer.name,
+      getLocalFloor: () => this.localPlayer.floor,
+      getPartnerFloorInfo: () => ({
+        connected: this.network.isConnected(),
+        floor: this.network.status.remoteFloor,
+        name: this.network.status.remoteName || '伙伴',
+      }),
+      getPlayerAppearance: () => ({
+        character: this.localPlayer.outfit,
+        costume: this.localPlayer.costume,
+      }),
+      getPreviewSpriteCanvas: (character, costume) => this.renderer.getPreviewSpriteCanvas(character, costume),
       getRadio: () => this.world.radio,
       getNotes: () => this.world.notes,
       getPaintings: () => this.world.paintings,
       getEnv: () => ({ timeOfDay: this.world.timeOfDay, weather: this.world.weather }),
+      onSelectFloor: (floor) => this.startElevatorTravel(floor),
+      onElevatorClose: () => {
+        if (this.elevatorAnim.phase === 'idle') {
+          this.elevatorAnim.doorTarget = 0;
+        }
+      },
+      onSelectCharacter: (character: CharacterId) => {
+        this.localPlayer.outfit = character;
+        this.persistLocalSave();
+        this.syncPlayerNow();
+        this.toast(character === 'milo' ? '👦 已切换为 Milo 形象（保留当前服装）' : '👧 已切换为 Lin 形象（保留当前服装）');
+      },
+      onSelectCostume: (costume: CostumeId) => {
+        this.localPlayer.costume = costume;
+        this.audio.playPop(660);
+        this.persistLocalSave();
+        this.syncPlayerNow();
+        this.toast(`👗 已换上「${getCostumeDef(costume).name}」！`);
+      },
+      onCraftStepSfx: (kind) => this.audio.playCraftStep(kind),
+      onCraftComplete: (item) => {
+        this.localPlayer.heldItem = item;
+        this.audio.playCelebration();
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 8);
+        this.syncPlayerNow();
+        this.toast(
+          item === 'coffee'
+            ? '☕ 热拿铁制作完成并已端起！走到餐桌按 E 放下供伙伴享用～'
+            : '🍰 草莓蛋糕制作完成并已端起！走到餐桌按 E 放下供伙伴享用～'
+        );
+      },
+      onStarWish: (wishText, constellationName) => {
+        this.world.lastWishAt = Date.now();
+        this.audio.playCelebration();
+        this.renderer.spawnShootingStar();
+        this.renderer.spawnBurst(19.6, 11.6, 'star', 10);
+        this.pushSystemChat(`🌠 ${this.localPlayer.name} 观测${constellationName}并许愿：「${wishText}」`, true);
+        this.network.send({
+          type: 'STAR_WISH',
+          byName: this.localPlayer.name,
+          wishText: `${constellationName} · ${wishText}`,
+          at: this.world.lastWishAt,
+        });
+        this.toast('🌠 流星已划过三楼星空，心愿已同步给伙伴！');
+      },
       onRadioChange: (next) => {
         this.world.radio = next;
         this.audio.applyRadioState(next);
@@ -517,28 +607,30 @@ class VillaApp {
       this.keys.clear();
     });
 
-    // Mouse wheel smooth camera zoom
     this.canvas.addEventListener(
       'wheel',
       (e) => {
         if (this.anyModalOpen()) return;
         e.preventDefault();
         const factor = e.deltaY > 0 ? 0.92 : 1.08;
-        this.renderer.zoom = Math.max(1.2, Math.min(2.6, this.renderer.zoom * factor));
+        this.renderer.zoom = this.renderer.clampZoom(
+          this.renderer.zoom * factor,
+          window.innerWidth,
+          window.innerHeight
+        );
+        this.renderer.clampCameraToInterior(window.innerWidth, window.innerHeight);
       },
       { passive: false }
     );
 
-    // Click on 2.5D canvas to interact with furniture OR walk to floor tile!
     this.canvas.addEventListener('click', (e) => {
-      if (this.anyModalOpen() || this.floorTransition.active) return;
+      if (this.anyModalOpen() || this.isElevatorBusy()) return;
       const iso = this.renderer.screenToWorldIso(e.clientX, e.clientY, this.canvas);
       const tile = isoToTile(iso.x, iso.y);
       const map = getFloorMap(this.localPlayer.floor);
 
-      // Check if user clicked on an interactive furniture item
       let clickedFurn: FurnitureInstance | null = null;
-      let bestDist = 2.0;
+      let bestDist = 2.1;
       for (const f of map.furniture) {
         if (!f.interaction) continue;
         const d = Math.hypot(tile.x - f.x, tile.y - f.y);
@@ -554,13 +646,11 @@ class VillaApp {
           this.interactWith(clickedFurn);
           return;
         }
-        // Auto-walk toward the clicked furniture and interact upon arrival!
         this.standUpIfSeated();
         this.clickTarget = { x: clickedFurn.x, y: clickedFurn.y, autoInteractId: clickedFurn.id };
         return;
       }
 
-      // Otherwise walk to clicked floor tile
       if (
         tile.x >= map.bounds.minX &&
         tile.x <= map.bounds.maxX &&
@@ -577,18 +667,25 @@ class VillaApp {
     return this.miniGames.openState || this.featureModals.openState || this.hud.roomModalOpen;
   }
 
+  private isElevatorBusy(): boolean {
+    return (
+      this.elevatorAnim.phase === 'closing' ||
+      this.elevatorAnim.phase === 'fade_out' ||
+      this.elevatorAnim.phase === 'travel_hold' ||
+      this.elevatorAnim.phase === 'fade_in'
+    );
+  }
+
   private handleResize(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(window.innerWidth * dpr);
     this.canvas.height = Math.round(window.innerHeight * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.renderer) {
+      this.renderer.clampCameraToInterior(window.innerWidth, window.innerHeight);
+    }
   }
 
-  /**
-   * CRITICAL SAFETY RULE:
-   * On the very first frame of standing up from any sofa/chair/bed, immediately snap
-   * character to guaranteed collision-free `exitPos` before resuming movement!
-   */
   private standUpIfSeated(): boolean {
     if (!this.localPlayer.seatId) return false;
     const found = findSeatById(this.localPlayer.seatId);
@@ -603,7 +700,7 @@ class VillaApp {
   }
 
   private triggerPrimaryAction(): void {
-    if (this.floorTransition.active) return;
+    if (this.isElevatorBusy()) return;
     if (this.localPlayer.seatId) {
       this.standUpIfSeated();
       this.audio.playPop(460);
@@ -612,17 +709,16 @@ class VillaApp {
     if (this.nearestFurniture) {
       this.interactWith(this.nearestFurniture);
     } else {
-      this.toast('靠近家具、橘猫、茶几或楼梯再按 E 互动吧～');
+      this.toast('靠近家具、橘猫、茶几、望远镜或电梯再按 E 互动吧～');
     }
   }
 
   private interactWith(furn: FurnitureInstance): void {
     switch (furn.interaction) {
-      case 'stairs_up':
-        this.startFloorTransition(2);
-        break;
-      case 'stairs_down':
-        this.startFloorTransition(1);
+      case 'elevator':
+        this.elevatorAnim.doorTarget = 1;
+        this.audio.playElevatorDing(false);
+        this.featureModals.openElevator();
         break;
       case 'radio':
         this.featureModals.openRadio();
@@ -645,6 +741,15 @@ class VillaApp {
       case 'gallery_slot':
         this.featureModals.openGallerySlot(furn.galleryIndex ?? 0);
         break;
+      case 'telescope':
+        this.featureModals.openTelescope();
+        break;
+      case 'coffee_maker':
+        this.featureModals.openCraft('coffee');
+        break;
+      case 'cake_counter':
+        this.featureModals.openCraft('cake');
+        break;
       case 'cat': {
         this.world.catLastPetAt = Date.now();
         this.audio.playCatPurr();
@@ -654,20 +759,6 @@ class VillaApp {
         this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: this.world.catLastPetAt });
         this.syncPlayerNow();
         this.toast('🐱 橘猫眯起眼睛蹭了蹭你的手心，冒出一串爱心！');
-        break;
-      }
-      case 'coffee_maker': {
-        this.localPlayer.heldItem = 'coffee';
-        this.audio.playPop(680);
-        this.syncPlayerNow();
-        this.toast('☕ 冲好了一杯热拿铁！走到餐桌按 E 可放下供伙伴享用～');
-        break;
-      }
-      case 'cake_counter': {
-        this.localPlayer.heldItem = 'cake';
-        this.audio.playPop(740);
-        this.syncPlayerNow();
-        this.toast('🍰 做好了一块草莓蛋糕！走到餐桌按 E 可放下供伙伴享用～');
         break;
       }
       case 'dining_table': {
@@ -698,14 +789,21 @@ class VillaApp {
           this.renderer.spawnBurst(furn.x, furn.y, 'heart', 6);
           this.network.send({ type: 'TABLE_ITEMS', tableItems: this.world.tableItems });
           const itemText = enjoyed.item === 'coffee' ? '热拿铁 ☕' : '草莓蛋糕 🍰';
-          const msg = `${this.localPlayer.name} 享用了 ${enjoyed.placedBy} 准备的${itemText}，好幸福！`;
+          const msg = `${this.localPlayer.name} 享用了 ${enjoyed.placedBy} 亲手制作的${itemText}，好幸福！`;
           this.pushSystemChat(msg);
           this.network.send({
             type: 'CHAT',
-            message: { id: `sys-${Date.now()}`, senderId: 'sys', senderName: '系统', text: msg, timestamp: Date.now(), system: true },
+            message: {
+              id: `sys-${Date.now()}`,
+              senderId: 'sys',
+              senderName: '系统',
+              text: msg,
+              timestamp: Date.now(),
+              system: true,
+            },
           });
         } else {
-          this.toast('餐桌空空的，去旁边厨房冲杯咖啡或做块蛋糕端过来吧 ☕🍰');
+          this.toast('餐桌空空的，去旁边咖啡岛台或烘焙台亲手制作一份拿铁或草莓蛋糕吧 ☕🍰');
         }
         break;
       }
@@ -728,7 +826,6 @@ class VillaApp {
       case 'seat':
       case 'bed': {
         if (!furn.seats || furn.seats.length === 0) return;
-        // Pick first seat not occupied by partner
         const occupiedSeatId =
           this.remotePlayer && this.remotePlayer.floor === this.localPlayer.floor
             ? this.remotePlayer.seatId
@@ -738,7 +835,6 @@ class VillaApp {
           this.toast('这个位置已经被伙伴占啦～');
           return;
         }
-        // Choose closest available seat
         available.sort(
           (a, b) =>
             Math.hypot(a.seatPos.x - this.localPlayer.x, a.seatPos.y - this.localPlayer.y) -
@@ -763,12 +859,107 @@ class VillaApp {
     }
   }
 
-  private startFloorTransition(targetFloor: FloorId): void {
-    if (this.floorTransition.active || this.localPlayer.floor === targetFloor) return;
+  private startElevatorTravel(targetFloor: FloorId): void {
+    if (this.isElevatorBusy() || this.localPlayer.floor === targetFloor) return;
     this.standUpIfSeated();
     this.clickTarget = null;
-    this.audio.playPop(targetFloor === 2 ? 660 : 480);
-    this.floorTransition = { active: true, phase: 'out', targetFloor };
+    this.audio.playPop(520);
+    this.elevatorAnim = {
+      phase: 'closing',
+      fromFloor: this.localPlayer.floor,
+      targetFloor,
+      timer: 0,
+      doorTarget: 0,
+    };
+    this.renderer.elevatorVis = {
+      doorOpen: this.renderer.elevatorVis.doorOpen,
+      moving: true,
+      fromFloor: this.localPlayer.floor,
+      toFloor: targetFloor,
+      displayFloor: this.localPlayer.floor,
+    };
+  }
+
+  private updateElevatorAnim(dt: number): void {
+    const ev = this.elevatorAnim;
+    const vis = this.renderer.elevatorVis;
+
+    if (ev.phase === 'idle') {
+      const speed = 3.2;
+      if (vis.doorOpen < ev.doorTarget) {
+        vis.doorOpen = Math.min(ev.doorTarget, vis.doorOpen + dt * speed);
+      } else if (vis.doorOpen > ev.doorTarget) {
+        vis.doorOpen = Math.max(ev.doorTarget, vis.doorOpen - dt * speed);
+      }
+      return;
+    }
+
+    if (ev.phase === 'closing') {
+      vis.doorOpen = Math.max(0, vis.doorOpen - dt * 3.4);
+      if (vis.doorOpen <= 0.01) {
+        vis.doorOpen = 0;
+        ev.phase = 'fade_out';
+        ev.timer = 0;
+      }
+      return;
+    }
+
+    if (ev.phase === 'fade_out') {
+      this.renderer.fadeAlpha = Math.min(1, this.renderer.fadeAlpha + dt * 3.6);
+      if (this.renderer.fadeAlpha >= 1) {
+        ev.phase = 'travel_hold';
+        ev.timer = 0;
+      }
+      return;
+    }
+
+    if (ev.phase === 'travel_hold') {
+      ev.timer += dt;
+      // Show intermediate 2F briefly when travelling between 1F and 3F
+      if (Math.abs(ev.targetFloor - ev.fromFloor) === 2 && ev.timer > 0.16 && ev.timer < 0.36) {
+        vis.displayFloor = 2;
+      } else if (ev.timer >= 0.36) {
+        vis.displayFloor = ev.targetFloor;
+      }
+
+      if (ev.timer >= 0.48) {
+        const destMap = getFloorMap(ev.targetFloor);
+        this.localPlayer.floor = ev.targetFloor;
+        this.localPlayer.x = destMap.elevatorArrivalPos.x;
+        this.localPlayer.y = destMap.elevatorArrivalPos.y;
+        this.localPlayer.dir = 'SE';
+        this.localPlayer.pose = 'idle';
+        this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
+        this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+        this.syncPlayerNow();
+        this.audio.playElevatorDing(true);
+        this.toast(`✨ 叮～ 已抵达 ${destMap.title}`);
+        ev.phase = 'fade_in';
+        ev.timer = 0;
+      }
+      return;
+    }
+
+    if (ev.phase === 'fade_in') {
+      this.renderer.fadeAlpha = Math.max(0, this.renderer.fadeAlpha - dt * 3.4);
+      vis.doorOpen = Math.min(1, vis.doorOpen + dt * 2.8);
+      if (this.renderer.fadeAlpha <= 0.01 && vis.doorOpen >= 0.99) {
+        this.renderer.fadeAlpha = 0;
+        vis.doorOpen = 1;
+        vis.moving = false;
+        ev.phase = 'arrived_open';
+        ev.timer = 0;
+      }
+      return;
+    }
+
+    if (ev.phase === 'arrived_open') {
+      ev.timer += dt;
+      if (ev.timer > 1.2) {
+        ev.phase = 'idle';
+        ev.doorTarget = 0;
+      }
+    }
   }
 
   private sendChat(text: string): void {
@@ -791,7 +982,6 @@ class VillaApp {
     const pic = this.world.pictionary;
     if (pic.phase !== 'drawing' || !pic.word) return;
     const role = this.network.getRole();
-    // In online mode, prevent drawer from guessing their own word
     const senderIsDrawer =
       role !== 'solo' &&
       ((isLocalSender && pic.drawerRole === role) || (!isLocalSender && pic.drawerRole !== role));
@@ -825,7 +1015,6 @@ class VillaApp {
   }
 
   private addPaintingToGallery(painting: Painting): void {
-    // Keep newest 6 featured on wall (up to 12 in storage)
     this.world.paintings = [painting, ...this.world.paintings].slice(0, 12);
     this.persistLocalSave();
     this.network.send({ type: 'PAINTINGS_UPDATE', paintings: this.world.paintings });
@@ -868,9 +1057,10 @@ class VillaApp {
 
   private buildSaveObject() {
     return {
-      version: 1,
+      version: 2,
       nickname: this.localPlayer.name,
       outfit: this.localPlayer.outfit,
+      costume: this.localPlayer.costume,
       timeOfDay: this.world.timeOfDay,
       weather: this.world.weather,
       bedsideLamps: { ...this.world.bedsideLamps },
@@ -888,35 +1078,11 @@ class VillaApp {
   }
 
   private update(dt: number, timeSec: number): void {
-    // 1. Handle smooth fade transition between 1F and 2F
-    if (this.floorTransition.active) {
-      if (this.floorTransition.phase === 'out') {
-        this.renderer.fadeAlpha += dt * 4.5;
-        if (this.renderer.fadeAlpha >= 1) {
-          this.renderer.fadeAlpha = 1;
-          const destMap = getFloorMap(this.floorTransition.targetFloor);
-          this.localPlayer.floor = this.floorTransition.targetFloor;
-          this.localPlayer.x = destMap.stairsArrivalPos.x;
-          this.localPlayer.y = destMap.stairsArrivalPos.y;
-          this.localPlayer.dir = 'SE';
-          this.localPlayer.pose = 'idle';
-          this.renderer.snapCameraTo(this.localPlayer);
-          this.hud.updateFloor(this.localPlayer.floor, this.network.status);
-          this.syncPlayerNow();
-          this.toast(this.localPlayer.floor === 2 ? '🏡 已到达二楼：主卧、画廊与观景大阳台' : '🏠 已回到一楼：客厅、厨房与落地窗');
-          this.floorTransition.phase = 'in';
-        }
-      } else {
-        this.renderer.fadeAlpha -= dt * 3.8;
-        if (this.renderer.fadeAlpha <= 0) {
-          this.renderer.fadeAlpha = 0;
-          this.floorTransition.active = false;
-        }
-      }
+    this.updateElevatorAnim(dt);
+    if (this.isElevatorBusy()) {
       return;
     }
 
-    // 2. Read directional input (keyboard + mobile virtual joystick)
     let sx = this.joyVec.x;
     let sy = this.joyVec.y;
     if (!this.anyModalOpen() && !this.hud.isChatFocused()) {
@@ -931,10 +1097,9 @@ class VillaApp {
     const colliders = getFloorColliders(this.localPlayer.floor);
 
     if (hasManualInput) {
-      // First frame of movement while seated/sleeping -> immediately teleport safely to exitPos!
       if (this.localPlayer.seatId) {
         this.standUpIfSeated();
-        return; // Wait next frame to resume smooth walking from safe exitPos!
+        return;
       }
       const delta = screenDirToTileDelta(sx, sy);
       const nextX = this.localPlayer.x + delta.x * PLAYER_SPEED * dt;
@@ -997,7 +1162,6 @@ class VillaApp {
       this.localPlayer.pose = 'idle';
     }
 
-    // 3. Smoothly interpolate remote partner position
     if (this.remotePlayer && this.remoteTarget) {
       const k = 1 - Math.exp(-12 * dt);
       this.remotePlayer.x += (this.remoteTarget.x - this.remotePlayer.x) * k;
@@ -1007,16 +1171,20 @@ class VillaApp {
       }
     }
 
-    // 4. Find nearest interactive furniture for highlight & primary action button
     let nearest: FurnitureInstance | null = null;
-    let bestD = Infinity;
+    let bestScore = Infinity;
     for (const f of map.furniture) {
       if (!f.interaction) continue;
       const d = Math.hypot(this.localPlayer.x - f.x, this.localPlayer.y - f.y);
       const maxR = f.interactionRadius ?? 2.6;
-      if (d <= maxR && d < bestD) {
-        bestD = d;
-        nearest = f;
+      if (d <= maxR) {
+        // Prioritize dining_table over chairs whenever carrying coffee or cake!
+        const score =
+          this.localPlayer.heldItem !== 'none' && f.interaction === 'dining_table' ? d - 1.5 : d;
+        if (score < bestScore) {
+          bestScore = score;
+          nearest = f;
+        }
       }
     }
     this.nearestFurniture = nearest;
@@ -1031,12 +1199,10 @@ class VillaApp {
       this.hud.updateActionButton('✨ 交互 (E)', this.localPlayer.heldItem);
     }
 
-    // 5. Camera smooth follow & particles
-    this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth);
+    this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
     const activePlayers = this.remotePlayer ? [this.localPlayer, this.remotePlayer] : [this.localPlayer];
     this.renderer.updateParticles(dt, timeSec, activePlayers, this.localPlayer.floor);
 
-    // 6. Throttled state sync to PeerJS partner (~18 Hz while moving, ~2 Hz idle)
     const now = performance.now();
     const interval = this.localPlayer.pose === 'walk' ? 55 : 420;
     if (this.network.isConnected() && now - this.lastNetSyncAt > interval) {

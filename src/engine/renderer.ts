@@ -1,4 +1,6 @@
 import type {
+  CharacterId,
+  CostumeId,
   Dir8,
   EmoteId,
   FloorId,
@@ -12,6 +14,7 @@ import type {
   WorldSyncState,
 } from '../types';
 import type { LoadedAssets } from './assetLoader';
+import { CostumeSpriteBaker } from './costumeBaker';
 import { getFloorMap, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
 
@@ -35,14 +38,23 @@ const EMOTE_EMOJI: Record<EmoteId, string> = {
 };
 
 export interface Particle {
-  x: number; // world iso screen x
-  y: number; // world iso screen y
+  x: number;
+  y: number;
   vx: number;
   vy: number;
   life: number;
   maxLife: number;
-  kind: 'heart' | 'sparkle' | 'confetti' | 'zzz';
+  kind: 'heart' | 'sparkle' | 'confetti' | 'zzz' | 'star';
   color?: string;
+}
+
+interface ShootingStar {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
 }
 
 interface ScreenBox {
@@ -59,29 +71,38 @@ interface DrawnCharMeta {
   drawSprite: (targetCtx: CanvasRenderingContext2D) => void;
 }
 
+export interface ElevatorVisualState {
+  doorOpen: number; // 0 = closed, 1 = open
+  moving: boolean;
+  fromFloor: FloorId;
+  toFloor: FloorId;
+  displayFloor: FloorId;
+}
+
 export class VillaRenderer {
   private assets: LoadedAssets;
+  public costumeBaker = new CostumeSpriteBaker();
   public camX = 0;
   public camY = 0;
-  public zoom = 1.85;
+  public zoom = 1.92;
   public fadeAlpha = 0;
+
+  public elevatorVis: ElevatorVisualState = {
+    doorOpen: 0,
+    moving: false,
+    fromFloor: 1,
+    toFloor: 1,
+    displayFloor: 1,
+  };
 
   private weatherDrops: Array<{ x: number; y: number; speed: number; len: number; drift: number }> = [];
   public particles: Particle[] = [];
+  private shootingStars: ShootingStar[] = [];
 
-  // Cache offscreen canvases for 32x32 gallery paintings
   private paintingCanvasCache = new Map<string, HTMLCanvasElement>();
-  // Reusable offscreen silhouette canvas for crisp 0.35 alpha X-ray rendering
-  private silhouetteCanvas: HTMLCanvasElement;
-  private silhouetteCtx: CanvasRenderingContext2D;
 
   constructor(assets: LoadedAssets) {
     this.assets = assets;
-    this.silhouetteCanvas = document.createElement('canvas');
-    this.silhouetteCanvas.width = 96;
-    this.silhouetteCanvas.height = 96;
-    this.silhouetteCtx = this.silhouetteCanvas.getContext('2d')!;
-    this.silhouetteCtx.imageSmoothingEnabled = false;
 
     for (let i = 0; i < 140; i++) {
       this.weatherDrops.push({
@@ -94,24 +115,61 @@ export class VillaRenderer {
     }
   }
 
-  public snapCameraTo(player: PlayerState): void {
+  /**
+   * Minimum zoom dynamically guaranteed so all 4 viewport corners stay strictly INSIDE
+   * the villa's walls & warm wooden interior diamond (zero outside green/blue void edges!).
+   */
+  public getMinZoom(viewW: number, viewH: number): number {
+    // Diamond span along u = x/2 + y and v = -x/2 + y is [ -WALL_HEIGHT .. 768 ] = 944 units.
+    // To keep hw + 2*hh <= 880, zoom must be >= (viewW * 0.5 + viewH) / 880.
+    return Math.max(1.5, (viewW * 0.5 + viewH) / 870);
+  }
+
+  public clampZoom(nextZoom: number, viewW: number, viewH: number): number {
+    const minZ = this.getMinZoom(viewW, viewH);
+    const maxZ = Math.max(minZ + 0.9, 2.7);
+    return Math.max(minZ, Math.min(maxZ, nextZoom));
+  }
+
+  /**
+   * Strictly clamp (camX, camY) inside the isometric interior diamond + back-wall envelope
+   * so the camera NEVER reveals outside margins or raw background edges.
+   */
+  public clampCameraToInterior(viewW: number, viewH: number): void {
+    this.zoom = this.clampZoom(this.zoom, viewW, viewH);
+    const hh = viewH / (2 * this.zoom);
+    // Keep camera smoothly bounded inside the warm interior footprint while allowing
+    // full visual reachability of far-left kitchen counters, far-right windows & terraces!
+    const uMin = -WALL_HEIGHT + hh * 0.42 + 12;
+    const uMax = MAP_COLS * TILE_H - hh * 0.42;
+    const vMin = -WALL_HEIGHT + hh * 0.42 + 12;
+    const vMax = MAP_ROWS * TILE_H - hh * 0.42;
+
+    let u = this.camX * 0.5 + this.camY;
+    let v = -this.camX * 0.5 + this.camY;
+
+    u = Math.max(uMin, Math.min(uMax, u));
+    v = Math.max(vMin, Math.min(vMax, v));
+
+    this.camX = u - v;
+    this.camY = (u + v) * 0.5;
+  }
+
+  public snapCameraTo(player: PlayerState, viewW = window.innerWidth, viewH = window.innerHeight): void {
     const iso = tileToIso(player.x, player.y);
     this.camX = iso.x;
     this.camY = iso.y - 42;
+    this.clampCameraToInterior(viewW, viewH);
   }
 
-  public updateCamera(player: PlayerState, dt: number, viewW: number): void {
+  public updateCamera(player: PlayerState, dt: number, viewW: number, viewH: number): void {
     const iso = tileToIso(player.x, player.y);
     const targetX = iso.x;
     const targetY = iso.y - 42;
     const smooth = 1 - Math.exp(-7.5 * dt);
     this.camX += (targetX - this.camX) * smooth;
     this.camY += (targetY - this.camY) * smooth;
-
-    // Gentle responsive baseline if user hasn't manually zoomed far away
-    if (viewW < 640 && this.zoom > 1.55) {
-      this.zoom = 1.45;
-    }
+    this.clampCameraToInterior(viewW, viewH);
   }
 
   public screenToWorldIso(clientX: number, clientY: number, canvas: HTMLCanvasElement): Vec2 {
@@ -124,6 +182,11 @@ export class VillaRenderer {
     };
   }
 
+  public getPreviewSpriteCanvas(character: CharacterId, costume: CostumeId): HTMLCanvasElement {
+    const raw = this.assets.charWalk[character];
+    return this.costumeBaker.getSheet(character, costume, 'walk', raw);
+  }
+
   public spawnBurst(tx: number, ty: number, kind: Particle['kind'], count = 7): void {
     const iso = tileToIso(tx, ty);
     const confettiPalette = ['#f28c6b', '#f6c85f', '#7cb686', '#83b8d6', '#e68fb4'];
@@ -131,24 +194,35 @@ export class VillaRenderer {
       this.particles.push({
         x: iso.x + (Math.random() - 0.5) * 34,
         y: iso.y - 38 + (Math.random() - 0.5) * 20,
-        vx: (Math.random() - 0.5) * (kind === 'confetti' ? 75 : 22),
-        vy: kind === 'confetti' ? -55 - Math.random() * 50 : -24 - Math.random() * 20,
+        vx: (Math.random() - 0.5) * (kind === 'confetti' ? 75 : 26),
+        vy: kind === 'confetti' ? -55 - Math.random() * 50 : -24 - Math.random() * 22,
         life: 0,
-        maxLife: 1.1 + Math.random() * 0.8,
+        maxLife: 1.1 + Math.random() * 0.85,
         kind,
         color: confettiPalette[i % confettiPalette.length],
       });
     }
   }
 
+  public spawnShootingStar(): void {
+    const origin = tileToIso(19.5, 9.0);
+    this.shootingStars.push({
+      x: origin.x + 120 + Math.random() * 90,
+      y: origin.y - 160 - Math.random() * 50,
+      vx: -230 - Math.random() * 80,
+      vy: 95 + Math.random() * 40,
+      life: 0,
+      maxLife: 1.15,
+    });
+  }
+
   public updateParticles(dt: number, timeSec: number, players: PlayerState[], currentFloor: FloorId): void {
-    // Periodic gentle Zzz for sleeping players
     for (const p of players) {
       if (p.floor === currentFloor && p.pose === 'sleep' && Math.random() < dt * 1.1) {
         const iso = tileToIso(p.x, p.y);
         this.particles.push({
           x: iso.x + 8,
-          y: iso.y - 36,
+          y: iso.y - 68,
           vx: 10 + Math.random() * 6,
           vy: -16,
           life: 0,
@@ -156,6 +230,22 @@ export class VillaRenderer {
           kind: 'zzz',
         });
       }
+    }
+
+    // Occasional ambient shooting star on 3F stargazing terrace
+    if (currentFloor === 3 && Math.random() < dt * 0.22) {
+      this.spawnShootingStar();
+    }
+
+    for (let i = this.shootingStars.length - 1; i >= 0; i--) {
+      const s = this.shootingStars[i];
+      s.life += dt;
+      if (s.life >= s.maxLife) {
+        this.shootingStars.splice(i, 1);
+        continue;
+      }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -209,8 +299,8 @@ export class VillaRenderer {
   ): void {
     const map = getFloorMap(floor);
 
-    // 1. Rich atmospheric exterior backdrop (NO sterile empty black void!)
-    this.drawAmbientBackdrop(ctx, viewW, viewH, world.timeOfDay, floor);
+    // 1. Warm architectural dark-walnut backdrop (zero jarring green/blue void outside!)
+    this.drawInteriorBackdrop(ctx, viewW, viewH);
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -218,10 +308,10 @@ export class VillaRenderer {
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-Math.round(this.camX), -Math.round(this.camY));
 
-    // 2. Extended exterior garden tiles around the villa so floors seamlessly bleed past viewport edges
-    this.drawExteriorSurround(ctx, world.timeOfDay, world.weather);
+    // 2. Architectural dark-walnut cutaway framing under perimeter (no green grass ring!)
+    this.drawArchitecturalFraming(ctx, world.timeOfDay);
 
-    // 3. Tall architectural 2.5D back walls + panoramic windows + live outdoor sky/weather + 2F Gallery Frames
+    // 3. Tall architectural 2.5D back walls + softly framed panoramic windows + 2F Gallery Frames
     this.drawBackWalls(ctx, map, world, timeSec);
 
     // 4. Main 24x24 spacious villa interior floors (oak planks, kitchen tiles, rugs, balcony deck)
@@ -230,13 +320,11 @@ export class VillaRenderer {
     // 5. Warm diagonal window light shafts cast across wooden floors
     this.drawWindowLightShafts(ctx, map, world);
 
-    // 6. Y-Sorted 2.5D entities (furniture, double bed base + blanket overlay, table items, players)
+    // 6. Y-Sorted 2.5D entities (furniture, elevator, telescope, double bed + blanket, table items, players)
     const occluderBoxes: ScreenBox[] = [];
     const drawnChars: DrawnCharMeta[] = [];
-
     const drawQueue: Array<{ footY: number; draw: () => void }> = [];
 
-    // Collect furniture
     for (const furn of map.furniture) {
       if (furn.spriteKey === 'invisible_hotspot') continue;
       const iso = tileToIso(furn.x, furn.y);
@@ -244,19 +332,28 @@ export class VillaRenderer {
       const baseFootY =
         furn.spriteKey === 'bed_base'
           ? iso.y - 44
-          : iso.y + (furn.footYOffset ?? 0);
+          : furn.spriteKey === 'elevator'
+            ? iso.y - 16
+            : iso.y + (furn.footYOffset ?? 0);
 
       drawQueue.push({
         footY: baseFootY,
         draw: () => {
-          const box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
+          let box: ScreenBox | null = null;
+          if (furn.spriteKey === 'elevator') {
+            box = this.drawVillaElevator(ctx, iso, floor, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'telescope') {
+            box = this.drawBrassTelescope(ctx, iso, isHighlighted, timeSec);
+          } else {
+            box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
+          }
           if (box && furn.occluder) {
             occluderBoxes.push({ ...box, footY: baseFootY });
           }
         },
       });
 
-      // Separate foreground quilt layer for 2F Double Bed so sleeping players tuck UNDER the blanket!
+      // Separate foreground quilt layer for 2F Double Bed
       if (furn.foregroundSpriteKey) {
         const fgKey = furn.foregroundSpriteKey;
         const fgFootY = iso.y + (furn.foregroundFootYBoost ?? 48);
@@ -269,7 +366,6 @@ export class VillaRenderer {
             const scale = (furn.scale ?? 1) * 0.86;
             const w = Math.round(meta.width * scale);
             const h = Math.round(meta.height * scale);
-            // Drape folded quilt over lower two-thirds of bed_base so pillows & sleepers' heads stay clearly visible!
             const dx = Math.round(iso.x - w * 0.25);
             const dy = Math.round(iso.y - h * 0.62);
             ctx.drawImage(img, dx, dy, w, h);
@@ -278,7 +374,7 @@ export class VillaRenderer {
       }
     }
 
-    // Collect food items placed on 1F dining table
+    // Food items placed on 1F dining table
     if (floor === 1 && map.diningTableSlots) {
       for (const ti of world.tableItems) {
         const slot = map.diningTableSlots[ti.slotIndex % map.diningTableSlots.length];
@@ -291,7 +387,7 @@ export class VillaRenderer {
       }
     }
 
-    // Collect players on current floor
+    // Players on current floor
     const visiblePlayers: PlayerState[] = [localPlayer];
     if (remotePlayer && remotePlayer.floor === floor) {
       visiblePlayers.push(remotePlayer);
@@ -309,15 +405,14 @@ export class VillaRenderer {
       });
     }
 
-    // Low balcony balustrade railing on 2F (foreground edge)
-    if (floor === 2) {
+    // Balcony / Stargazing Terrace balustrade railing on 2F & 3F
+    if (map.hasBalconyRailing) {
       drawQueue.push({
         footY: tileToIso(23.2, 23.2).y + 20,
-        draw: () => this.drawBalconyRailing(ctx),
+        draw: () => this.drawBalconyRailing(ctx, floor === 3 ? 9.0 : 15.2),
       });
     }
 
-    // Sort strictly by footY ascending!
     drawQueue.sort((a, b) => a.footY - b.footY);
     for (const entry of drawQueue) {
       entry.draw();
@@ -336,32 +431,73 @@ export class VillaRenderer {
       }
     }
 
-    // 8. Balcony live outdoor rain/snow particles + interactive particles (cat hearts, Zzz, confetti)
-    if (floor === 2 && world.weather !== 'clear') {
-      this.drawBalconyWeatherOverlay(ctx, world.weather, timeSec);
+    // 8. 3F Warm Fairy String Lights & Shooting Stars + 2F/3F Balcony Weather
+    if (map.hasStringLights) {
+      this.drawTerraceStringLights(ctx, timeSec, world.timeOfDay);
+    }
+    if (floor === 3 && this.shootingStars.length > 0) {
+      this.drawShootingStars(ctx);
+    }
+    if ((floor === 2 || floor === 3) && world.weather !== 'clear') {
+      this.drawBalconyWeatherOverlay(ctx, world.weather, timeSec, floor === 3 ? 9.0 : 15.2);
     }
     this.drawParticles(ctx);
 
-    // 9. Warm lamp radial glow + Day / Dusk / Night color grading
+    // 9. Warm lamp radial glow + Day / Dusk / Night lighting atmosphere
     this.drawLightingAtmosphere(ctx, map, world, timeSec);
 
-    // 10. Crisp character nameplates, quick emotes, speech bubbles & interactive prompt pill
+    // 10. Crisp character nameplates, emotes, speech bubbles & interactive prompt pill
     for (const p of visiblePlayers) {
       this.drawPlayerOverlayUI(ctx, p, timeSec, p.id === localPlayer.id);
     }
     if (highlightedFurniture) {
-      this.drawInteractionHint(ctx, highlightedFurniture, timeSec);
+      this.drawInteractionHint(ctx, highlightedFurniture, timeSec, viewW);
     }
 
     ctx.restore();
 
-    // 11. Subtle warm vignette around viewport edges + smooth floor transition fade
+    // 11. Soft warm interior vignette & smooth elevator floor transition screen
     this.drawViewportVignette(ctx, viewW, viewH, world.timeOfDay);
 
     if (this.fadeAlpha > 0.005) {
-      ctx.fillStyle = `rgba(30, 20, 14, ${Math.min(1, this.fadeAlpha)})`;
+      ctx.fillStyle = `rgba(26, 17, 12, ${Math.min(0.95, this.fadeAlpha)})`;
       ctx.fillRect(0, 0, viewW, viewH);
+
+      if (this.elevatorVis.moving && this.fadeAlpha > 0.25) {
+        this.drawElevatorTransitionDial(ctx, viewW, viewH, this.fadeAlpha);
+      }
     }
+  }
+
+  private drawElevatorTransitionDial(
+    ctx: CanvasRenderingContext2D,
+    viewW: number,
+    viewH: number,
+    alpha: number
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, alpha * 1.15);
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.5;
+    const arrow = this.elevatorVis.toFloor > this.elevatorVis.fromFloor ? '▲' : '▼';
+
+    // Vintage brass elevator dial badge
+    ctx.fillStyle = '#3a2418';
+    ctx.strokeStyle = '#d9ae62';
+    ctx.lineWidth = 3;
+    this.roundRect(ctx, cx - 124, cy - 52, 248, 104, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8dfa4';
+    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⬆️ 暖木别墅电梯运行中', cx, cy - 18);
+
+    ctx.fillStyle = '#fff8e8';
+    ctx.font = 'bold 28px ui-monospace, monospace';
+    ctx.fillText(`${this.elevatorVis.displayFloor}F  ${arrow}  ${this.elevatorVis.toFloor}F`, cx, cy + 20);
+    ctx.restore();
   }
 
   private boxesOverlap(a: ScreenBox, b: ScreenBox): boolean {
@@ -374,57 +510,21 @@ export class VillaRenderer {
     );
   }
 
-  private drawAmbientBackdrop(
-    ctx: CanvasRenderingContext2D,
-    w: number,
-    h: number,
-    tod: TimeOfDay,
-    floor: FloorId
-  ): void {
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    if (tod === 'day') {
-      grad.addColorStop(0, floor === 2 ? '#8bb6cf' : '#6c8d64');
-      grad.addColorStop(1, floor === 2 ? '#5d7c60' : '#4a6345');
-    } else if (tod === 'dusk') {
-      grad.addColorStop(0, '#6a4854');
-      grad.addColorStop(1, '#3c2b30');
-    } else {
-      grad.addColorStop(0, '#182138');
-      grad.addColorStop(1, '#121828');
-    }
+  private drawInteriorBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
+    grad.addColorStop(0, '#2a1c13');
+    grad.addColorStop(1, '#160e09');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
   }
 
-  private drawExteriorSurround(ctx: CanvasRenderingContext2D, tod: TimeOfDay, weather: WeatherType): void {
-    // Draw a lush garden ring outside the 24x24 interior footprint so corners never reveal blank void
-    const pad = 7;
-    const grassTile = this.assets.tiles.grass;
-    for (let tx = -pad; tx < MAP_COLS + pad; tx++) {
-      for (let ty = -pad; ty < MAP_ROWS + pad; ty++) {
-        if (tx >= 0 && tx < MAP_COLS && ty >= 0 && ty < MAP_ROWS) continue;
-        const iso = tileToIso(tx, ty);
-        ctx.drawImage(grassTile, Math.round(iso.x - TILE_W * 0.5), Math.round(iso.y));
-        if (weather === 'snow') {
-          ctx.fillStyle = 'rgba(235, 245, 255, 0.45)';
-          ctx.beginPath();
-          ctx.moveTo(iso.x, iso.y);
-          ctx.lineTo(iso.x + 32, iso.y + 16);
-          ctx.lineTo(iso.x, iso.y + 32);
-          ctx.lineTo(iso.x - 32, iso.y + 16);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-    }
-
-    // Thick architectural exterior foundation bevel below front-left & front-right cutaway edges
+  private drawArchitecturalFraming(ctx: CanvasRenderingContext2D, tod: TimeOfDay): void {
     const leftCorner = tileToIso(0, MAP_ROWS);
     const bottomCorner = tileToIso(MAP_COLS, MAP_ROWS);
     const rightCorner = tileToIso(MAP_COLS, 0);
-    const slabH = 26;
+    const slabH = 38;
 
-    ctx.fillStyle = tod === 'night' ? '#3d2a1e' : '#6e4c32';
+    ctx.fillStyle = tod === 'night' ? '#2c1d14' : '#4a3120';
     ctx.beginPath();
     ctx.moveTo(leftCorner.x, leftCorner.y);
     ctx.lineTo(bottomCorner.x, bottomCorner.y);
@@ -433,7 +533,7 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = tod === 'night' ? '#2e1f15' : '#583b26';
+    ctx.fillStyle = tod === 'night' ? '#22150e' : '#3a2517';
     ctx.beginPath();
     ctx.moveTo(bottomCorner.x, bottomCorner.y);
     ctx.lineTo(rightCorner.x, rightCorner.y);
@@ -453,37 +553,39 @@ export class VillaRenderer {
     const left = tileToIso(0, MAP_ROWS);
     const right = tileToIso(MAP_COLS, 0);
 
-    // === LEFT BACK WALL (x = 0, y: 0..24) ===
-    this.drawWallPlane(ctx, top, left, '#efe2cc', '#c3905e', '#8e613a', '#4a301f');
+    // Subtle warm palette differentiation for 3F cozy attic study
+    const plasterL = map.floor === 3 ? '#e8dac2' : '#efe2cc';
+    const plasterR = map.floor === 3 ? '#efe2cb' : '#f5ebd8';
+    const wainscotL = map.floor === 3 ? '#a97748' : '#c3905e';
+    const wainscotR = map.floor === 3 ? '#b78452' : '#ce9b67';
 
-    // === RIGHT BACK WALL (y = 0, x: 0..24) ===
-    this.drawWallPlane(ctx, top, right, '#f5ebd8', '#ce9b67', '#9b6b40', '#4a301f');
+    this.drawWallPlane(ctx, top, left, plasterL, wainscotL, '#8e613a', '#4a301f');
+    this.drawWallPlane(ctx, top, right, plasterR, wainscotR, '#9b6b40', '#4a301f');
 
-    // Roof thickness bevel on top of back walls
-    ctx.fillStyle = '#7b5231';
+    // Deep warm timber ceiling crown bevel on top of back walls (tall enough to hide top void!)
+    const crownH = 34;
+    ctx.fillStyle = '#5c3c24';
     ctx.beginPath();
-    ctx.moveTo(top.x, top.y - WALL_HEIGHT - 14);
-    ctx.lineTo(right.x, right.y - WALL_HEIGHT - 14);
+    ctx.moveTo(top.x, top.y - WALL_HEIGHT - crownH);
+    ctx.lineTo(right.x, right.y - WALL_HEIGHT - crownH);
     ctx.lineTo(right.x, right.y - WALL_HEIGHT);
     ctx.lineTo(top.x, top.y - WALL_HEIGHT);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#674327';
+    ctx.fillStyle = '#4a2f1c';
     ctx.beginPath();
-    ctx.moveTo(top.x, top.y - WALL_HEIGHT - 14);
-    ctx.lineTo(left.x, left.y - WALL_HEIGHT - 14);
+    ctx.moveTo(top.x, top.y - WALL_HEIGHT - crownH);
+    ctx.lineTo(left.x, left.y - WALL_HEIGHT - crownH);
     ctx.lineTo(left.x, left.y - WALL_HEIGHT);
     ctx.lineTo(top.x, top.y - WALL_HEIGHT);
     ctx.closePath();
     ctx.fill();
 
-    // Panoramic Floor-to-Ceiling Windows with LIVE Sky + Weather
     for (const win of map.windows) {
       this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
     }
 
-    // 2F Gallery Corridor: 6 Carved Isometric Picture Frames displaying real collected 32x32 paintings!
     if (map.floor === 2) {
       this.drawGalleryWallFrames(ctx, world.paintings);
     }
@@ -499,7 +601,6 @@ export class VillaRenderer {
     outlineColor: string
   ): void {
     const wainscotH = 66;
-    // Upper warm plaster
     ctx.fillStyle = plasterColor;
     ctx.beginPath();
     ctx.moveTo(pA.x, pA.y - WALL_HEIGHT);
@@ -509,7 +610,6 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle vertical wallpaper/plaster wood beams every 4 tiles
     ctx.strokeStyle = 'rgba(138, 96, 56, 0.16)';
     ctx.lineWidth = 2;
     for (let i = 1; i < 6; i++) {
@@ -522,7 +622,6 @@ export class VillaRenderer {
       ctx.stroke();
     }
 
-    // Lower honey-oak wainscoting
     ctx.fillStyle = wainscotColor;
     ctx.beginPath();
     ctx.moveTo(pA.x, pA.y - wainscotH);
@@ -532,7 +631,6 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Wainscot chair rail & baseboard trim
     ctx.strokeStyle = trimColor;
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -562,7 +660,6 @@ export class VillaRenderer {
     const topOff = WALL_HEIGHT - 16;
 
     ctx.save();
-    // Clip to panoramic glass polygon
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y - topOff);
     ctx.lineTo(p2.x, p2.y - topOff);
@@ -571,14 +668,13 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.clip();
 
-    // Sky gradient based on TimeOfDay
     const minY = Math.min(p1.y, p2.y) - topOff;
     const maxY = Math.max(p1.y, p2.y) - bottomOff;
     const skyGrad = ctx.createLinearGradient(0, minY, 0, maxY);
     if (world.timeOfDay === 'day') {
-      skyGrad.addColorStop(0, world.weather === 'clear' ? '#7ec3e6' : '#8fa9b8');
-      skyGrad.addColorStop(0.65, world.weather === 'clear' ? '#cdebf8' : '#bccad2');
-      skyGrad.addColorStop(1, '#9fc493');
+      skyGrad.addColorStop(0, world.weather === 'clear' ? '#95c5dc' : '#9aaeb8');
+      skyGrad.addColorStop(0.65, world.weather === 'clear' ? '#d9edf5' : '#c6d0d5');
+      skyGrad.addColorStop(1, '#b6cca8');
     } else if (world.timeOfDay === 'dusk') {
       skyGrad.addColorStop(0, '#5a4576');
       skyGrad.addColorStop(0.45, '#d47c6a');
@@ -592,7 +688,7 @@ export class VillaRenderer {
     ctx.fillStyle = skyGrad;
     ctx.fillRect(Math.min(p1.x, p2.x) - 10, minY - 10, Math.abs(p2.x - p1.x) + 20, maxY - minY + 30);
 
-    // Distant scenic hills / garden trees through window
+    // Distant soft hillside silhouette inside window glass
     ctx.fillStyle =
       world.timeOfDay === 'night'
         ? '#182b2c'
@@ -600,7 +696,7 @@ export class VillaRenderer {
           ? '#52424a'
           : world.weather === 'snow'
             ? '#dce8ef'
-            : '#6f9c64';
+            : '#7c9f72';
     ctx.beginPath();
     const midX = (p1.x + p2.x) * 0.5;
     const midY = (p1.y + p2.y) * 0.5 - 32;
@@ -608,7 +704,6 @@ export class VillaRenderer {
     ctx.ellipse(midX + 55, midY + 38, 100, 38, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Sun / Crescent Moon / Stars / Drifting Clouds
     if (world.timeOfDay === 'night') {
       ctx.fillStyle = '#fff3c4';
       ctx.beginPath();
@@ -618,8 +713,7 @@ export class VillaRenderer {
       ctx.beginPath();
       ctx.arc(midX + 29, minY + 43, 10, 0, Math.PI * 2);
       ctx.fill();
-      // Twinkling pixel stars
-      for (let s = 0; s < 14; s++) {
+      for (let s = 0; s < 16; s++) {
         const sx = Math.min(p1.x, p2.x) + ((s * 53 + 17) % Math.max(20, Math.abs(p2.x - p1.x)));
         const sy = minY + 18 + ((s * 31) % 75);
         const alpha = 0.45 + 0.55 * Math.sin(timeSec * 2.5 + s);
@@ -627,9 +721,8 @@ export class VillaRenderer {
         ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
       }
     } else if (world.weather === 'clear') {
-      // Soft drifting clouds
       const drift = (timeSec * 10) % 240;
-      ctx.fillStyle = world.timeOfDay === 'dusk' ? 'rgba(255, 214, 175, 0.6)' : 'rgba(255, 255, 255, 0.72)';
+      ctx.fillStyle = world.timeOfDay === 'dusk' ? 'rgba(255, 214, 175, 0.55)' : 'rgba(255, 255, 255, 0.65)';
       for (let c = 0; c < 3; c++) {
         const cx = Math.min(p1.x, p2.x) + ((c * 95 + drift) % (Math.abs(p2.x - p1.x) + 60)) - 30;
         const cy = minY + 34 + c * 22;
@@ -638,7 +731,6 @@ export class VillaRenderer {
       }
     }
 
-    // Live Rain Streaks or Snowflakes outside the window glass!
     if (world.weather === 'rain') {
       ctx.strokeStyle = world.timeOfDay === 'night' ? 'rgba(180, 210, 255, 0.58)' : 'rgba(225, 240, 255, 0.75)';
       ctx.lineWidth = 1.4;
@@ -668,18 +760,29 @@ export class VillaRenderer {
       }
     }
 
-    // Glass reflection sheen
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.beginPath();
-    ctx.moveTo(p1.x + 12, p1.y - topOff);
-    ctx.lineTo(p1.x + 48, p1.y - topOff);
-    ctx.lineTo(p1.x + 18, p1.y - bottomOff);
-    ctx.lineTo(p1.x - 10, p1.y - bottomOff);
-    ctx.closePath();
-    ctx.fill();
+    // Soft sheer cream indoor side curtains + warm top shadow mask for gentle interior blend!
+    const drawSideCurtain = (anchor: Vec2, toward: Vec2) => {
+      const t = 0.11;
+      const nx = anchor.x + (toward.x - anchor.x) * t;
+      const ny = anchor.y + (toward.y - anchor.y) * t;
+      ctx.fillStyle = 'rgba(250, 241, 224, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y - topOff);
+      ctx.lineTo(nx, ny - topOff);
+      ctx.lineTo(nx, ny - bottomOff);
+      ctx.lineTo(anchor.x, anchor.y - bottomOff);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawSideCurtain(p1, p2);
+    drawSideCurtain(p2, p1);
+
+    // Subtle warm window glaze tint so outdoor sky never feels overly harsh or saturated
+    ctx.fillStyle = 'rgba(255, 240, 215, 0.14)';
+    ctx.fillRect(Math.min(p1.x, p2.x) - 10, minY - 10, Math.abs(p2.x - p1.x) + 20, maxY - minY + 30);
     ctx.restore();
 
-    // Warm Honey-Oak Window Frame & Vertical Mullions
+    // Warm Honey-Oak Window Frame & Mullions
     ctx.strokeStyle = '#6f4828';
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -701,7 +804,6 @@ export class VillaRenderer {
       ctx.lineTo(mx, my - bottomOff);
       ctx.stroke();
     }
-    // Horizontal transom bar
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y - topOff + 34);
     ctx.lineTo(p2.x, p2.y - topOff + 34);
@@ -715,12 +817,10 @@ export class VillaRenderer {
       const cx = base.x;
       const cy = base.y - 106;
 
-      // Isometric skewed matrix aligned to Right Back Wall slope (+2x, +1y)
       ctx.save();
       ctx.translate(cx, cy);
       ctx.transform(1, 0.5, 0, 1, 0, 0);
 
-      // Brass tiny wall spotlight above frame
       ctx.fillStyle = '#c89c4f';
       ctx.fillRect(-5, -27, 10, 4);
       ctx.fillStyle = 'rgba(255, 232, 165, 0.25)';
@@ -732,7 +832,6 @@ export class VillaRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Carved warm oak picture frame
       ctx.fillStyle = '#6f4828';
       ctx.fillRect(-19, -19, 38, 38);
       ctx.fillStyle = '#a47043';
@@ -745,14 +844,12 @@ export class VillaRenderer {
         const artCanvas = this.getPaintingCanvas(painting);
         ctx.drawImage(artCanvas, -14, -14, 28, 28);
       } else {
-        // Subtle empty placeholder frame icon
         ctx.fillStyle = '#e7dac2';
         ctx.fillRect(-13, -13, 26, 26);
         ctx.fillStyle = '#bfa989';
         ctx.fillRect(-4, -1, 8, 2);
         ctx.fillRect(-1, -4, 2, 8);
       }
-
       ctx.restore();
     }
   }
@@ -765,14 +862,12 @@ export class VillaRenderer {
   ): void {
     const { wood, kitchen, balcony } = this.assets.tiles;
 
-    // Draw base 24x24 isometric tiles
     for (let tx = 0; tx < MAP_COLS; tx++) {
       for (let ty = 0; ty < MAP_ROWS; ty++) {
         const iso = tileToIso(tx, ty);
         const dx = Math.round(iso.x - TILE_W * 0.5);
         const dy = Math.round(iso.y);
 
-        // Check special tile floor zones (kitchen tiles or balcony deck)
         let tileCanvas = wood[(tx * 3 + ty * 7) % wood.length];
         for (const z of map.zones) {
           if (tx >= z.x && tx < z.x + z.w && ty >= z.y && ty < z.y + z.h) {
@@ -785,8 +880,8 @@ export class VillaRenderer {
         }
         ctx.drawImage(tileCanvas, dx, dy);
 
-        // Subtle wet sheen on balcony when raining or snow dust when snowing
-        if (map.floor === 2 && tx >= 13 && ty >= 15) {
+        const balconyStartY = map.floor === 3 ? 9 : 15;
+        if ((map.floor === 2 || map.floor === 3) && tx >= 13 && ty >= balconyStartY) {
           if (world.weather === 'snow') {
             ctx.fillStyle = 'rgba(244, 250, 255, 0.25)';
             ctx.beginPath();
@@ -796,7 +891,7 @@ export class VillaRenderer {
             ctx.lineTo(iso.x - 32, iso.y + 16);
             ctx.closePath();
             ctx.fill();
-          } else if (world.weather === 'rain' && ((tx + ty + Math.floor(timeSec * 3)) % 7 === 0)) {
+          } else if (world.weather === 'rain' && (tx + ty + Math.floor(timeSec * 3)) % 7 === 0) {
             ctx.strokeStyle = 'rgba(210, 232, 255, 0.35)';
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -807,7 +902,6 @@ export class VillaRenderer {
       }
     }
 
-    // Draw cozy woven area rugs on top of wood planks
     for (const z of map.zones) {
       if (z.kind.startsWith('rug_') || z.kind === 'gallery_runner') {
         this.drawCozyRug(ctx, z);
@@ -825,11 +919,11 @@ export class VillaRenderer {
       rug_living: { outer: '#c56e52', inner: '#f1e3c8', accent: '#d99e63' },
       rug_entry: { outer: '#b87649', inner: '#e8d4b4', accent: '#8e9e79' },
       rug_bedroom: { outer: '#859c7b', inner: '#f4ebda', accent: '#c9a675' },
+      rug_study: { outer: '#526b5c', inner: '#e8dec9', accent: '#c98e4c' },
       gallery_runner: { outer: '#a66246', inner: '#ebd9be', accent: '#d69c5e' },
     };
     const st = styleMap[zone.kind] || styleMap.rug_living;
 
-    // Soft drop shadow under rug
     ctx.fillStyle = 'rgba(55, 34, 18, 0.16)';
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y + 3);
@@ -839,7 +933,6 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Outer border
     ctx.fillStyle = st.outer;
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y);
@@ -849,7 +942,6 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Inner woven field
     const inset = 0.35;
     const i1 = tileToIso(zone.x + inset, zone.y + inset);
     const i2 = tileToIso(zone.x + zone.w - inset, zone.y + inset);
@@ -864,7 +956,6 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Decorative woven center diamond motif
     const m1 = tileToIso(zone.x + zone.w * 0.5, zone.y + inset * 2);
     const m2 = tileToIso(zone.x + zone.w - inset * 2, zone.y + zone.h * 0.5);
     const m3 = tileToIso(zone.x + zone.w * 0.5, zone.y + zone.h - inset * 2);
@@ -921,6 +1012,219 @@ export class VillaRenderer {
     ctx.restore();
   }
 
+  /**
+   * Custom 2.5D Hi-Bit Warm-Oak & Brass Villa Elevator with animated sliding doors & glowing floor dial!
+   */
+  private drawVillaElevator(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    floor: FloorId,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+    const open = this.elevatorVis.doorOpen; // 0..1
+
+    // Ground shadow & interactive pulse ring
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4, 58, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 4, 64, 26, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Isometric skewed elevator facade aligned with Top-Right wall (+1x, +0.5y slope)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.transform(1, 0.5, 0, 1, 0, 0);
+
+    // Side mahogany shaft return (3D depth on left)
+    ctx.fillStyle = '#5d3921';
+    ctx.fillRect(-52, -132, 10, 126);
+    ctx.fillStyle = '#3a2214';
+    ctx.fillRect(-52, -132, 2, 126);
+
+    // Main outer brass & oak portal surround
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(-44, -136, 94, 132);
+    ctx.fillStyle = '#8b5b34';
+    ctx.fillRect(-42, -134, 90, 128);
+    ctx.fillStyle = '#cfa052'; // Brushed brass inner molding
+    ctx.fillRect(-36, -112, 72, 104);
+
+    // Warm sunlit mahogany elevator cabin interior (visible when doors open!)
+    const cabGrad = ctx.createLinearGradient(0, -108, 0, -8);
+    cabGrad.addColorStop(0, '#ffe8b0');
+    cabGrad.addColorStop(0.5, '#d79e5e');
+    cabGrad.addColorStop(1, '#8c5a32');
+    ctx.fillStyle = cabGrad;
+    ctx.fillRect(-32, -108, 64, 98);
+
+    // Interior wooden rail & brass mirror panel
+    ctx.fillStyle = 'rgba(255, 245, 220, 0.35)';
+    ctx.fillRect(-20, -96, 40, 42);
+    ctx.fillStyle = '#cfa052';
+    ctx.fillRect(-30, -48, 60, 4);
+
+    // Animated sliding brass-trimmed double doors (clip cleanly inside doorway!)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-32, -108, 64, 98);
+    ctx.clip();
+
+    const slidePx = Math.round(open * 28);
+    // Left door
+    ctx.fillStyle = '#734a2b';
+    ctx.fillRect(-32 - slidePx, -108, 32, 98);
+    ctx.fillStyle = '#99673e';
+    ctx.fillRect(-28 - slidePx, -100, 24, 38);
+    ctx.fillRect(-28 - slidePx, -56, 24, 40);
+    ctx.fillStyle = '#d4a657';
+    ctx.fillRect(-2 - slidePx, -108, 2, 98);
+
+    // Right door
+    ctx.fillStyle = '#6b4326';
+    ctx.fillRect(0 + slidePx, -108, 32, 98);
+    ctx.fillStyle = '#8f5e37';
+    ctx.fillRect(4 + slidePx, -100, 24, 38);
+    ctx.fillRect(4 + slidePx, -56, 24, 40);
+    ctx.fillStyle = '#d4a657';
+    ctx.fillRect(0 + slidePx, -108, 2, 98);
+    ctx.restore();
+
+    // Vintage semicircular floor dial above the doors showing live floor (1F / 2F / 3F)
+    ctx.fillStyle = '#2b1a12';
+    ctx.fillRect(-22, -130, 44, 15);
+    ctx.strokeStyle = '#e0b768';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-22, -130, 44, 15);
+    ctx.fillStyle = '#ffe599';
+    ctx.font = 'bold 10px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${this.elevatorVis.moving ? this.elevatorVis.displayFloor : floor}F`, 0, -119);
+
+    // Brass call-button plate on right frame
+    ctx.fillStyle = '#cfa052';
+    ctx.fillRect(39, -68, 7, 16);
+    ctx.fillStyle = highlighted ? '#fff29c' : '#e89b44';
+    ctx.fillRect(41, -64, 3, 3);
+    ctx.fillRect(41, -58, 3, 3);
+
+    // Threshold brass floor plate
+    ctx.fillStyle = '#d4a657';
+    ctx.fillRect(-36, -10, 72, 4);
+
+    ctx.restore();
+
+    return {
+      x: cx - 54,
+      y: cy - 140,
+      w: 108,
+      h: 148,
+      footY: cy,
+    };
+  }
+
+  /**
+   * Custom 2.5D Hi-Bit Brass Astronomical Telescope for 3F Stargazing Terrace!
+   */
+  private drawBrassTelescope(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 2, 24, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 2, 28, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Wooden mahogany tripod legs
+    ctx.strokeStyle = '#3a241b';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 42);
+    ctx.lineTo(cx - 16, cy - 2);
+    ctx.moveTo(cx, cy - 42);
+    ctx.lineTo(cx + 16, cy - 2);
+    ctx.moveTo(cx, cy - 42);
+    ctx.lineTo(cx - 2, cy + 4);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#8b5732';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 42);
+    ctx.lineTo(cx - 15, cy - 3);
+    ctx.moveTo(cx, cy - 42);
+    ctx.lineTo(cx + 15, cy - 3);
+    ctx.moveTo(cx, cy - 42);
+    ctx.lineTo(cx - 2, cy + 3);
+    ctx.stroke();
+
+    // Brass mount collar
+    ctx.fillStyle = '#d4a657';
+    ctx.fillRect(cx - 5, cy - 47, 10, 8);
+
+    // Tilted polished brass optical tube pointing toward upper-right sky
+    ctx.save();
+    ctx.translate(cx, cy - 48);
+    ctx.rotate(-0.56);
+    // Dark pixel outline
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(-26, -7, 56, 14);
+    // Brass barrel
+    ctx.fillStyle = '#d4a348';
+    ctx.fillRect(-24, -5, 52, 10);
+    // Specular highlight stripe
+    ctx.fillStyle = '#f8df96';
+    ctx.fillRect(-23, -4, 48, 3);
+    // Deep bronze shadow underside
+    ctx.fillStyle = '#996a26';
+    ctx.fillRect(-23, 2, 48, 3);
+    // Wide objective lens hood at front
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(22, -9, 11, 18);
+    ctx.fillStyle = '#e4b85e';
+    ctx.fillRect(23, -7, 8, 14);
+    ctx.fillStyle = '#8fd0f5'; // Starlight lens glint
+    ctx.fillRect(30, -6, 3, 12);
+    // Eyepiece at rear
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(-32, -4, 8, 8);
+    ctx.fillStyle = '#b98332';
+    ctx.fillRect(-30, -2, 6, 4);
+    ctx.restore();
+
+    return {
+      x: cx - 28,
+      y: cy - 78,
+      w: 58,
+      h: 82,
+      footY: cy,
+    };
+  }
+
   private drawFurnitureSprite(
     ctx: CanvasRenderingContext2D,
     furn: FurnitureInstance,
@@ -941,13 +1245,11 @@ export class VillaRenderer {
     const drawX = Math.round(iso.x - ax);
     const drawY = Math.round(iso.y - ay);
 
-    // Soft grounded floor contact shadow under every piece
     ctx.fillStyle = 'rgba(42, 24, 12, 0.22)';
     ctx.beginPath();
     ctx.ellipse(iso.x, iso.y - 2, w * 0.42, Math.max(8, w * 0.16), 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle warm interactive highlight ring when player is near
     if (highlighted) {
       const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
       ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
@@ -957,7 +1259,6 @@ export class VillaRenderer {
       ctx.stroke();
     }
 
-    // Gentle happy bounce when orange cat was recently petted!
     let extraY = 0;
     if (furn.spriteKey === 'cat') {
       const sincePet = (Date.now() - world.catLastPetAt) / 1000;
@@ -989,11 +1290,14 @@ export class VillaRenderer {
     timeSec: number
   ): DrawnCharMeta | null {
     const manifest = this.assets.manifest.characters[player.outfit];
-    const walkImg = this.assets.charWalk[player.outfit];
-    const posesImg = this.assets.charPoses[player.outfit];
-    if (!manifest || !walkImg || !posesImg) return null;
+    const rawWalkImg = this.assets.charWalk[player.outfit];
+    const rawPosesImg = this.assets.charPoses[player.outfit];
+    if (!manifest || !rawWalkImg || !rawPosesImg) return null;
 
-    // Optional seat pixel offset for crisp alignment on sofa / chairs / double bed
+    const costume: CostumeId = player.costume || 'casual_hoodie';
+    const walkSheet = this.costumeBaker.getSheet(player.outfit, costume, 'walk', rawWalkImg);
+    const posesSheet = this.costumeBaker.getSheet(player.outfit, costume, 'poses', rawPosesImg);
+
     let offX = 0;
     let offY = 0;
     if (player.seatId) {
@@ -1009,7 +1313,6 @@ export class VillaRenderer {
 
     const drawSpriteFn = (targetCtx: CanvasRenderingContext2D) => {
       if (player.pose === 'sit' || player.pose === 'sleep') {
-        // Pose sheet columns: 0=sit_SE, 1=sit_SW, 2=sit_S, 3=sit_NE, 4=sit_NW, 5=sleep
         let col = 0;
         if (player.pose === 'sleep') {
           col = 5;
@@ -1026,7 +1329,7 @@ export class VillaRenderer {
         const ch = manifest.poseCellH;
         const dx = Math.round(iso.x - cw * 0.5 + offX);
         const dy = Math.round(iso.y - (player.pose === 'sleep' ? ch * 0.68 : manifest.footY) + offY);
-        targetCtx.drawImage(posesImg, col * cw, 0, cw, ch, dx, dy, cw, ch);
+        targetCtx.drawImage(posesSheet, col * cw, 0, cw, ch, dx, dy, cw, ch);
       } else {
         const row = DIR_ROW_INDEX[player.dir] ?? 7;
         const col = player.pose === 'walk' ? Math.floor(player.walkPhase) % 4 : 0;
@@ -1035,17 +1338,15 @@ export class VillaRenderer {
         const ch = manifest.cellH;
         const dx = Math.round(iso.x - cw * 0.5 + offX);
         const dy = Math.round(iso.y - manifest.footY + bob + offY);
-        targetCtx.drawImage(walkImg, col * cw, row * ch, cw, ch, dx, dy, cw, ch);
+        targetCtx.drawImage(walkSheet, col * cw, row * ch, cw, ch, dx, dy, cw, ch);
       }
 
-      // Draw held coffee or cake cleanly beside the character's hand
       if (player.heldItem !== 'none' && player.pose !== 'sleep') {
         const handOffX = player.dir.includes('W') ? -18 : 18;
         this.drawTableItem(targetCtx, player.heldItem, iso.x + handOffX, iso.y - 30, timeSec);
       }
     };
 
-    // Grounded soft shadow when standing/walking
     if (player.pose !== 'sleep') {
       ctx.fillStyle = 'rgba(42, 24, 12, 0.28)';
       ctx.beginPath();
@@ -1078,50 +1379,41 @@ export class VillaRenderer {
     const ix = Math.round(x);
     const iy = Math.round(y);
     if (item === 'coffee') {
-      // Saucer
       ctx.fillStyle = '#e7dcc8';
       ctx.fillRect(ix - 7, iy + 2, 14, 3);
-      // Warm ceramic mug
       ctx.fillStyle = '#4a301f';
       ctx.fillRect(ix - 6, iy - 7, 12, 10);
       ctx.fillStyle = '#f8f0e2';
       ctx.fillRect(ix - 5, iy - 6, 10, 8);
-      // Latte top
       ctx.fillStyle = '#8b522c';
       ctx.fillRect(ix - 4, iy - 6, 8, 2);
-      // Handle
       ctx.fillStyle = '#4a301f';
       ctx.fillRect(ix + 5, iy - 5, 3, 5);
-      // Rising cozy steam pixel wisps
       const sOff = Math.sin(timeSec * 5) * 2;
       ctx.fillStyle = 'rgba(255, 250, 240, 0.72)';
       ctx.fillRect(Math.round(ix - 2 + sOff), iy - 12, 2, 3);
       ctx.fillRect(Math.round(ix + 2 - sOff), iy - 15, 2, 3);
     } else {
-      // Plate
       ctx.fillStyle = '#4a301f';
       ctx.fillRect(ix - 8, iy + 1, 16, 4);
       ctx.fillStyle = '#fbf6ec';
       ctx.fillRect(ix - 7, iy + 2, 14, 2);
-      // Strawberry shortcake slice
       ctx.fillStyle = '#4a301f';
       ctx.fillRect(ix - 6, iy - 7, 12, 9);
-      ctx.fillStyle = '#f6d68f'; // sponge
+      ctx.fillStyle = '#f6d68f';
       ctx.fillRect(ix - 5, iy - 6, 10, 7);
-      ctx.fillStyle = '#fffaf0'; // whipped cream frosting
+      ctx.fillStyle = '#fffaf0';
       ctx.fillRect(ix - 5, iy - 6, 10, 3);
-      ctx.fillStyle = '#e85f6b'; // strawberry layer & berry on top
+      ctx.fillStyle = '#e85f6b';
       ctx.fillRect(ix - 5, iy - 2, 10, 2);
       ctx.fillRect(ix - 2, iy - 9, 4, 3);
     }
   }
 
-  private drawBalconyRailing(ctx: CanvasRenderingContext2D): void {
-    // Low warm-oak & glass balustrade framing the 2F scenic balcony (x: 13..23.6, y: 23.6 & x: 23.6, y: 15.2..23.6)
+  private drawBalconyRailing(ctx: CanvasRenderingContext2D, startY: number): void {
     const drawRailSegment = (a: Vec2, b: Vec2) => {
       const h = 34;
-      // Glass panel
-      ctx.fillStyle = 'rgba(215, 238, 255, 0.2)';
+      ctx.fillStyle = 'rgba(215, 238, 255, 0.16)';
       ctx.beginPath();
       ctx.moveTo(a.x, a.y - h);
       ctx.lineTo(b.x, b.y - h);
@@ -1130,7 +1422,6 @@ export class VillaRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Top oak handrail
       ctx.strokeStyle = '#6f4828';
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -1138,7 +1429,6 @@ export class VillaRenderer {
       ctx.lineTo(b.x, b.y - h);
       ctx.stroke();
 
-      // Bottom rail & vertical posts
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y - 4);
@@ -1157,12 +1447,70 @@ export class VillaRenderer {
     };
 
     drawRailSegment(tileToIso(13.0, 23.8), tileToIso(23.8, 23.8));
-    drawRailSegment(tileToIso(23.8, 15.2), tileToIso(23.8, 23.8));
+    drawRailSegment(tileToIso(23.8, startY), tileToIso(23.8, 23.8));
   }
 
-  private drawBalconyWeatherOverlay(ctx: CanvasRenderingContext2D, weather: WeatherType, timeSec: number): void {
-    const p1 = tileToIso(12.8, 15.2);
-    const p2 = tileToIso(24.2, 15.2);
+  private drawTerraceStringLights(ctx: CanvasRenderingContext2D, timeSec: number, tod: TimeOfDay): void {
+    const a = tileToIso(13.2, 9.2);
+    const b = tileToIso(23.2, 9.2);
+    const c = tileToIso(23.2, 22.8);
+    const h = 82;
+
+    const drawStrand = (p1: Vec2, p2: Vec2, bulbs: number) => {
+      ctx.strokeStyle = 'rgba(58, 36, 24, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y - h);
+      ctx.quadraticCurveTo((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 - h + 18, p2.x, p2.y - h);
+      ctx.stroke();
+
+      const glowBoost = tod === 'night' ? 1.0 : tod === 'dusk' ? 0.78 : 0.4;
+      for (let i = 1; i < bulbs; i++) {
+        const t = i / bulbs;
+        const bx = p1.x + (p2.x - p1.x) * t;
+        const sag = 4 * t * (1 - t) * 9;
+        const by = p1.y + (p2.y - p1.y) * t - h + sag;
+        const tw = 0.75 + 0.25 * Math.sin(timeSec * 3.2 + i * 1.4);
+
+        ctx.fillStyle = `rgba(255, 226, 138, ${0.32 * glowBoost * tw})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fff3bf';
+        ctx.fillRect(Math.round(bx - 1.5), Math.round(by - 1.5), 3, 3);
+      }
+    };
+
+    drawStrand(a, b, 7);
+    drawStrand(b, c, 9);
+  }
+
+  private drawShootingStars(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    for (const s of this.shootingStars) {
+      const alpha = Math.sin((s.life / s.maxLife) * Math.PI);
+      ctx.strokeStyle = `rgba(255, 246, 198, ${alpha * 0.9})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - s.vx * 0.18, s.y - s.vy * 0.18);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(255, 255, 235, ${alpha})`;
+      ctx.fillRect(Math.round(s.x - 2), Math.round(s.y - 2), 4, 4);
+    }
+    ctx.restore();
+  }
+
+  private drawBalconyWeatherOverlay(
+    ctx: CanvasRenderingContext2D,
+    weather: WeatherType,
+    timeSec: number,
+    startY: number
+  ): void {
+    const p1 = tileToIso(12.8, startY);
+    const p2 = tileToIso(24.2, startY);
     const p3 = tileToIso(24.2, 24.2);
     const p4 = tileToIso(12.8, 24.2);
 
@@ -1215,6 +1563,10 @@ export class VillaRenderer {
         ctx.font = '14px serif';
         ctx.textAlign = 'center';
         ctx.fillText('❤️', p.x, p.y);
+      } else if (p.kind === 'star') {
+        ctx.font = '13px serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('✨', p.x, p.y);
       } else if (p.kind === 'zzz') {
         ctx.font = 'bold 12px monospace';
         ctx.fillStyle = '#fff5d6';
@@ -1239,7 +1591,6 @@ export class VillaRenderer {
     world: WorldSyncState,
     timeSec: number
   ): void {
-    // 1. Global Day / Dusk / Night ambient tint over room
     if (world.timeOfDay === 'dusk') {
       ctx.fillStyle = 'rgba(225, 118, 62, 0.14)';
       ctx.fillRect(this.camX - 1600, this.camY - 1200, 3200, 2400);
@@ -1248,7 +1599,6 @@ export class VillaRenderer {
       ctx.fillRect(this.camX - 1600, this.camY - 1200, 3200, 2400);
     }
 
-    // 2. Warm glowing light pools for active lamps & fireplace
     const boost = world.timeOfDay === 'night' ? 1.0 : world.timeOfDay === 'dusk' ? 0.65 : 0.22;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -1287,7 +1637,6 @@ export class VillaRenderer {
     const now = Date.now();
     const headY = iso.y - (player.pose === 'sleep' ? 88 : 78);
 
-    // Compact nameplate
     ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     const label = player.name || (isLocal ? '我' : '伙伴');
@@ -1301,7 +1650,6 @@ export class VillaRenderer {
     ctx.fillStyle = '#fff7e6';
     ctx.fillText(label, iso.x, headY + 3.5);
 
-    // Quick floating emote above head
     if (player.emote && now < player.emoteUntil) {
       const rem = (player.emoteUntil - now) / 1000;
       const bounce = Math.sin(timeSec * 8) * 3;
@@ -1319,7 +1667,6 @@ export class VillaRenderer {
       ctx.restore();
     }
 
-    // Speech bubble above character head!
     if (player.bubbleText && now < player.bubbleUntil) {
       const rem = (player.bubbleUntil - now) / 1000;
       const text = player.bubbleText.length > 26 ? `${player.bubbleText.slice(0, 26)}…` : player.bubbleText;
@@ -1337,7 +1684,6 @@ export class VillaRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Tiny tail
       ctx.beginPath();
       ctx.moveTo(iso.x - 4, by + bh);
       ctx.lineTo(iso.x + 4, by + bh);
@@ -1351,7 +1697,12 @@ export class VillaRenderer {
     }
   }
 
-  private drawInteractionHint(ctx: CanvasRenderingContext2D, furn: FurnitureInstance, timeSec: number): void {
+  private drawInteractionHint(
+    ctx: CanvasRenderingContext2D,
+    furn: FurnitureInstance,
+    timeSec: number,
+    viewW: number
+  ): void {
     const iso = tileToIso(furn.x, furn.y);
     const bob = Math.sin(timeSec * 4.5) * 2.5;
     const text = `[E] ${furn.label}`;
@@ -1360,8 +1711,13 @@ export class VillaRenderer {
     ctx.textAlign = 'center';
     const w = ctx.measureText(text).width + 18;
     const h = 21;
-    const x = iso.x - w * 0.5;
-    const y = iso.y - 108 + bob;
+    // Clamp prompt horizontally inside current viewport so edge furniture labels never clip!
+    const halfViewWorld = viewW / (2 * this.zoom);
+    const minWorldX = this.camX - halfViewWorld + w * 0.5 + 10;
+    const maxWorldX = this.camX + halfViewWorld - w * 0.5 - 10;
+    const clampedX = Math.max(minWorldX, Math.min(maxWorldX, iso.x));
+    const x = clampedX - w * 0.5;
+    const y = iso.y - 112 + bob;
 
     ctx.fillStyle = 'rgba(48, 30, 18, 0.88)';
     ctx.strokeStyle = '#f5d28c';
@@ -1371,16 +1727,23 @@ export class VillaRenderer {
     ctx.stroke();
 
     ctx.fillStyle = '#fff5dc';
-    ctx.fillText(text, iso.x, y + 14);
+    ctx.fillText(text, clampedX, y + 14);
     ctx.restore();
   }
 
   private drawViewportVignette(ctx: CanvasRenderingContext2D, w: number, h: number, tod: TimeOfDay): void {
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.36, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+    const grad = ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.5,
+      Math.min(w, h) * 0.38,
+      w * 0.5,
+      h * 0.5,
+      Math.max(w, h) * 0.74
+    );
     grad.addColorStop(0, 'rgba(0,0,0,0)');
     grad.addColorStop(
       1,
-      tod === 'night' ? 'rgba(8, 12, 26, 0.48)' : tod === 'dusk' ? 'rgba(42, 20, 18, 0.32)' : 'rgba(54, 34, 18, 0.22)'
+      tod === 'night' ? 'rgba(8, 12, 26, 0.48)' : tod === 'dusk' ? 'rgba(42, 20, 18, 0.30)' : 'rgba(44, 28, 16, 0.24)'
     );
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
