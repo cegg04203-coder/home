@@ -1,5 +1,5 @@
 import type { GomokuState, Painting, PictionaryState } from '../types';
-import { PICTIONARY_WORDS } from '../data/pictionaryWords';
+import { CHRISTMAS_PICTIONARY_WORDS, PICTIONARY_WORDS } from '../data/pictionaryWords';
 
 export const PIXEL_PALETTE = [
   '#3a241b', // Warm dark outline
@@ -107,6 +107,7 @@ export function floodFill32(pixels: string[], startX: number, startY: number, ne
 export interface MiniGamesModalHooks {
   getRole: () => 'solo' | 'host' | 'guest';
   getLocalName: () => string;
+  isChristmasActive: () => boolean;
   getGomoku: () => GomokuState;
   getPictionary: () => PictionaryState;
   onGomokuChange: (next: GomokuState) => void;
@@ -215,8 +216,9 @@ export class MiniGamesModal {
               <div class="palette-grid" id="pic-palette"></div>
 
               <div class="round-setup-box" id="pic-round-controls">
-                <div class="setup-row">
-                  <button type="button" class="btn-primary full-w" id="pic-start-random">🎲 随机出词并开画 (60s)</button>
+                <div class="setup-row" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                  <button type="button" class="btn-primary full-w" id="pic-start-random">🎲 随机出词 (60s)</button>
+                  <button type="button" class="btn-warm full-w" id="pic-start-xmas">🎄 圣诞词库 (60s)</button>
                 </div>
                 <div class="divider-label">或自定义出题</div>
                 <div class="custom-word-grid">
@@ -367,8 +369,16 @@ export class MiniGamesModal {
 
     // Round start controls
     this.overlay.querySelector('#pic-start-random')!.addEventListener('click', () => {
-      const prompt = PICTIONARY_WORDS[Math.floor(Math.random() * PICTIONARY_WORDS.length)];
+      const pool = this.hooks.isChristmasActive()
+        ? [...PICTIONARY_WORDS, ...CHRISTMAS_PICTIONARY_WORDS]
+        : PICTIONARY_WORDS;
+      const prompt = pool[Math.floor(Math.random() * pool.length)];
       this.startPictionaryRound(prompt.word, prompt.hint);
+    });
+
+    this.overlay.querySelector('#pic-start-xmas')!.addEventListener('click', () => {
+      const prompt = CHRISTMAS_PICTIONARY_WORDS[Math.floor(Math.random() * CHRISTMAS_PICTIONARY_WORDS.length)];
+      this.startPictionaryRound(prompt.word, `🎄 圣诞主题 · ${prompt.hint}`);
     });
 
     this.overlay.querySelector('#pic-start-custom')!.addEventListener('click', () => {

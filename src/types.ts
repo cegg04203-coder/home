@@ -12,13 +12,17 @@ export type CostumeId =
   | 'knit_cardigan'
   | 'preppy_academy'
   | 'cozy_pajamas'
-  | 'holiday_coat';
+  | 'holiday_coat'
+  | 'xmas_knit'
+  | 'xmas_cape';
+
+export type ChristmasMode = 'auto' | 'on' | 'off';
 
 export type Dir8 = 'S' | 'SW' | 'W' | 'NW' | 'N' | 'NE' | 'E' | 'SE';
 export type PoseState = 'idle' | 'walk' | 'sit' | 'sleep';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 export type WeatherType = 'clear' | 'rain' | 'snow';
-export type HeldItem = 'none' | 'coffee' | 'cake';
+export type HeldItem = 'none' | 'coffee' | 'cake' | 'mulled_cocoa' | 'gingerbread';
 export type EmoteId = 'heart' | 'happy' | 'coffee' | 'sleepy' | 'music';
 
 export interface Vec2 {
@@ -33,6 +37,8 @@ export interface PlayerState {
   outfit: CharacterId;
   /** Selected clothing outfit layered onto the character */
   costume: CostumeId;
+  /** Optional festive Santa hat accessory layered gently on top of original hair */
+  festiveHat: boolean;
   floor: FloorId;
   x: number;
   y: number;
@@ -64,9 +70,18 @@ export interface Painting {
   pixels: string[];
 }
 
+export interface CalendarEvent {
+  id: string;
+  dateKey: string; // YYYY-MM-DD
+  title: string;
+  author: string;
+  tag: 'date' | 'anniversary' | 'holiday' | 'note';
+  createdAt: number;
+}
+
 export interface TableItem {
   slotIndex: number;
-  item: 'coffee' | 'cake';
+  item: Exclude<HeldItem, 'none'>;
   placedBy: string;
   placedAt: number;
 }
@@ -120,6 +135,8 @@ export interface WorldSyncState {
   bedsideLamps: { left: boolean; right: boolean };
   tableItems: TableItem[];
   notes: StickyNote[];
+  calendarEvents: CalendarEvent[];
+  christmasMode: ChristmasMode;
   paintings: Painting[];
   radio: RadioState;
   gomoku: GomokuState;
@@ -133,11 +150,14 @@ export interface PersistedSave {
   nickname: string;
   outfit: CharacterId;
   costume: CostumeId;
+  festiveHat: boolean;
   timeOfDay: TimeOfDay;
   autoTimeOfDay: boolean;
+  christmasMode: ChristmasMode;
   weather: WeatherType;
   bedsideLamps: { left: boolean; right: boolean };
   notes: StickyNote[];
+  calendarEvents: CalendarEvent[];
   paintings: Painting[];
 }
 
@@ -171,7 +191,8 @@ export type InteractionKind =
   | 'easel'
   | 'bookshelf'
   | 'telescope'
-  | 'collection_cabinet';
+  | 'collection_cabinet'
+  | 'xmas_tree';
 
 export interface SeatSlot {
   id: string;
@@ -209,5 +230,6 @@ export interface FurnitureInstance {
   seats?: SeatSlot[];
   foregroundSpriteKey?: string;
   foregroundFootYBoost?: number;
-  lightKey?: 'left' | 'right' | 'always' | 'fireplace';
+  lightKey?: 'left' | 'right' | 'always' | 'fireplace' | 'xmas_tree';
+  christmasOnly?: boolean;
 }

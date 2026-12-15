@@ -11,7 +11,7 @@ export interface CostumeDef {
   bottom: [number, number, number];
   shoes: [number, number, number];
   accent: [number, number, number];
-  pattern: 'hoodie' | 'knit' | 'academy' | 'pajama' | 'coat';
+  pattern: 'hoodie' | 'knit' | 'academy' | 'pajama' | 'coat' | 'xmas_knit' | 'xmas_cape';
 }
 
 export const COSTUME_CATALOG: CostumeDef[] = [
@@ -79,6 +79,32 @@ export const COSTUME_CATALOG: CostumeDef[] = [
     shoes: [148, 92, 54],
     accent: [245, 228, 194],
     pattern: 'coat',
+  },
+  {
+    id: 'xmas_knit',
+    name: '圣诞雪花红毛衣',
+    tag: '圣诞限定',
+    desc: '复古圣诞深红雪花提花毛衣 + 森林绿下装 + 暖棕雪地靴',
+    swatch: ['#c43f46', '#faf0db', '#3d6b4c'],
+    top: [194, 60, 68],
+    inner: [250, 240, 218],
+    bottom: [62, 106, 76],
+    shoes: [142, 92, 56],
+    accent: [250, 240, 218],
+    pattern: 'xmas_knit',
+  },
+  {
+    id: 'xmas_cape',
+    name: '雪夜绒边斗篷装',
+    tag: '圣诞限定',
+    desc: '奶油绒毛领边圣诞斗篷 + 松绿金铃结 + 暖棕格纹裤',
+    swatch: ['#b83c44', '#4a7a56', '#f7e9cc'],
+    top: [184, 58, 66],
+    inner: [72, 122, 84],
+    bottom: [116, 86, 66],
+    shoes: [122, 62, 50],
+    accent: [252, 244, 226],
+    pattern: 'xmas_cape',
   },
 ];
 
@@ -264,6 +290,27 @@ export class CostumeSpriteBaker {
                 if (zone === 'top' && cx <= 3 && ly > neckY + 1) {
                   // Open cardigan cream inner placket
                   target = def.inner;
+                }
+              } else if (def.pattern === 'xmas_knit') {
+                if (zone === 'top' && ly <= neckY + 3 && cx <= 8) {
+                  // Cozy cream fleece collar trim
+                  target = def.accent;
+                } else if (
+                  zone === 'top' &&
+                  ly >= neckY + 6 &&
+                  ly <= neckY + 10 &&
+                  (lx + ly) % 3 === 0
+                ) {
+                  // Crisp Nordic snowflake knit jacquard band!
+                  target = def.accent;
+                }
+              } else if (def.pattern === 'xmas_cape') {
+                if (zone === 'top' && (ly <= neckY + 3 || ly >= neckY + 13)) {
+                  // Fluffy snow-white cape fur trim top & bottom hem!
+                  target = def.accent;
+                } else if (zone === 'top' && ly <= neckY + 7 && cx <= 3) {
+                  // Pine-green ribbon bow with tiny gold bell at center
+                  target = ly === neckY + 5 && cx <= 1 ? [246, 206, 98] : def.inner;
                 }
               }
             } else if (def.pattern === 'pajama' && (zone === 'top' || zone === 'bottom')) {

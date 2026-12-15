@@ -1,6 +1,8 @@
 import Peer, { type DataConnection, type MediaConnection } from 'peerjs';
 import type {
+  CalendarEvent,
   ChatMessage,
+  ChristmasMode,
   ConnectionStatus,
   EmoteId,
   FloorId,
@@ -35,7 +37,9 @@ export type NetPacket =
   | { type: 'LAMPS_UPDATE'; bedsideLamps: { left: boolean; right: boolean } }
   | { type: 'TABLE_ITEMS'; tableItems: TableItem[] }
   | { type: 'NOTES_UPDATE'; notes: StickyNote[] }
+  | { type: 'CALENDAR_UPDATE'; calendarEvents: CalendarEvent[]; christmasMode: ChristmasMode }
   | { type: 'PAINTINGS_UPDATE'; paintings: Painting[] }
+  | { type: 'XMAS_TREE_CHEER'; byName: string }
   | { type: 'RADIO_UPDATE'; radio: RadioState }
   | { type: 'GOMOKU_UPDATE'; gomoku: GomokuState }
   | { type: 'PICTIONARY_UPDATE'; pictionary: PictionaryState }

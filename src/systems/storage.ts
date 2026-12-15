@@ -1,4 +1,4 @@
-import type { CostumeId, PersistedSave, StickyNote, Painting } from '../types';
+import type { CalendarEvent, ChristmasMode, CostumeId, PersistedSave, StickyNote, Painting } from '../types';
 
 const STORAGE_KEY = 'villa_150_cozy_save_v1';
 const VALID_COSTUMES: CostumeId[] = [
@@ -7,6 +7,19 @@ const VALID_COSTUMES: CostumeId[] = [
   'preppy_academy',
   'cozy_pajamas',
   'holiday_coat',
+  'xmas_knit',
+  'xmas_cape',
+];
+
+export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [
+  {
+    id: 'cal-xmas-starter',
+    dateKey: `${new Date().getFullYear()}-12-25`,
+    title: '圣诞夜在暖木客厅圣诞树下喝热可可、交换礼物 🎄',
+    author: '小屋管家',
+    tag: 'holiday',
+    createdAt: Date.now() - 3600_000,
+  },
 ];
 
 export const DEFAULT_NOTES: StickyNote[] = [
@@ -78,15 +91,18 @@ function createSamplePainting(): Painting {
 
 export function getDefaultSave(): PersistedSave {
   return {
-    version: 3,
+    version: 4,
     nickname: '暖木旅人',
     outfit: 'milo',
     costume: 'casual_hoodie',
+    festiveHat: false,
     timeOfDay: 'day',
     autoTimeOfDay: true,
+    christmasMode: 'auto',
     weather: 'clear',
     bedsideLamps: { left: true, right: true },
     notes: [...DEFAULT_NOTES],
+    calendarEvents: [...DEFAULT_CALENDAR_EVENTS],
     paintings: [createSamplePainting()],
   };
 }
@@ -135,8 +151,25 @@ export function sanitizeSave(
         }))
     : fallback.paintings;
 
+  const validCalendarEvents: CalendarEvent[] = Array.isArray(parsed.calendarEvents)
+    ? parsed.calendarEvents
+        .filter((e) => e && typeof e.id === 'string' && typeof e.dateKey === 'string' && typeof e.title === 'string')
+        .slice(0, 80)
+        .map((e) => ({
+          id: e.id,
+          dateKey: e.dateKey.slice(0, 10),
+          title: e.title.slice(0, 80),
+          author: typeof e.author === 'string' ? e.author.slice(0, 24) : '访客',
+          tag: (['date', 'anniversary', 'holiday', 'note'].includes(e.tag) ? e.tag : 'date') as CalendarEvent['tag'],
+          createdAt: typeof e.createdAt === 'number' ? e.createdAt : Date.now(),
+        }))
+    : fallback.calendarEvents;
+
+  const christmasMode: ChristmasMode =
+    parsed.christmasMode === 'on' || parsed.christmasMode === 'off' ? parsed.christmasMode : 'auto';
+
   return {
-    version: 3,
+    version: 4,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
         ? parsed.nickname.trim().slice(0, 16)
@@ -146,14 +179,17 @@ export function sanitizeSave(
       parsed.costume && VALID_COSTUMES.includes(parsed.costume)
         ? parsed.costume
         : fallback.costume,
+    festiveHat: Boolean(parsed.festiveHat),
     timeOfDay: parsed.timeOfDay === 'dusk' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'day',
     autoTimeOfDay: typeof parsed.autoTimeOfDay === 'boolean' ? parsed.autoTimeOfDay : true,
+    christmasMode,
     weather: parsed.weather === 'rain' || parsed.weather === 'snow' ? parsed.weather : 'clear',
     bedsideLamps: {
       left: parsed.bedsideLamps?.left ?? true,
       right: parsed.bedsideLamps?.right ?? true,
     },
     notes: validNotes,
+    calendarEvents: validCalendarEvents,
     paintings: validPaintings,
   };
 }

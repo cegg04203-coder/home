@@ -1,8 +1,11 @@
 import {
   formatFloorCode,
+  type CalendarEvent,
   type CharacterId,
+  type ChristmasMode,
   type CostumeId,
   type FloorId,
+  type HeldItem,
   type Painting,
   type RadioState,
   type StickyNote,
@@ -13,6 +16,13 @@ import { HEALING_QUOTES } from '../data/quotes';
 import { ALL_FLOOR_MAPS } from '../data/villaMaps';
 import { COSTUME_CATALOG } from '../engine/costumeBaker';
 import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../systems/timeOfDay';
+import {
+  formatChineseDate,
+  getBuiltInHolidayLabel,
+  getUpcomingHolidays,
+  isChristmasActive,
+  toDateKey,
+} from '../systems/calendar';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
 
 interface CellarCurio {
@@ -118,19 +128,26 @@ export interface FeatureModalsHooks {
   getLocalName: () => string;
   getLocalFloor: () => FloorId;
   getPartnerFloorInfo: () => { connected: boolean; floor: FloorId; name: string };
-  getPlayerAppearance: () => { character: CharacterId; costume: CostumeId };
+  getPlayerAppearance: () => { character: CharacterId; costume: CostumeId; festiveHat: boolean };
   getPreviewSpriteCanvas: (character: CharacterId, costume: CostumeId) => HTMLCanvasElement;
   getRadio: () => RadioState;
   getNotes: () => StickyNote[];
+  getCalendarEvents: () => CalendarEvent[];
+  getChristmasMode: () => ChristmasMode;
   getPaintings: () => Painting[];
   getEnv: () => { timeOfDay: TimeOfDay; weather: WeatherType; autoTimeOfDay: boolean };
   onSelectFloor: (floor: FloorId) => void;
   onElevatorClose: () => void;
   onSelectCharacter: (character: CharacterId) => void;
   onSelectCostume: (costume: CostumeId) => void;
-  onCraftComplete: (item: 'coffee' | 'cake') => void;
+  onToggleFestiveHat: (enabled: boolean) => void;
+  onCraftComplete: (item: Exclude<HeldItem, 'none'>) => void;
   onCraftStepSfx: (kind: 'grind' | 'steam' | 'mix' | 'bake') => void;
   onStarWish: (wishText: string, constellationName: string) => void;
+  onAddCalendarEvent: (dateKey: string, title: string, tag: CalendarEvent['tag']) => void;
+  onDeleteCalendarEvent: (id: string) => void;
+  onSetChristmasMode: (mode: ChristmasMode) => void;
+  onActivateSnowyChristmas: () => void;
   onRadioChange: (next: RadioState) => void;
   onImportAudioFile: (file: File) => Promise<void>;
   onToggleTrackPlay: () => void;
@@ -159,11 +176,15 @@ export class VillaFeatureModals {
     | 'wardrobe'
     | 'craft'
     | 'telescope'
-    | 'cabinet' = 'none';
+    | 'cabinet'
+    | 'calendar' = 'none';
   private activeGalleryIdx = 0;
   private currentQuoteIdx = 0;
   private currentConstellationIdx = 0;
   private activeCurioId = CELLAR_CURIOS[0].id;
+  private calViewYear = new Date().getFullYear();
+  private calViewMonth = new Date().getMonth(); // 0-indexed
+  private calSelectedDate = toDateKey(new Date());
 
   // Free-draw easel state
   private easelPixels = new Array<string>(1024).fill('');
@@ -172,8 +193,9 @@ export class VillaFeatureModals {
   private easelUndo: string[][] = [];
 
   // Step-by-step crafting state
-  private craftKind: 'coffee' | 'cake' = 'coffee';
-  private craftStep: 0 | 1 | 2 = 0; // 0 = ready for step1, 1 = step1 done / ready for step2, 2 = finished!
+  private craftStation: 'drink' | 'dessert' = 'drink';
+  private craftRecipe: Exclude<HeldItem, 'none'> = 'coffee';
+  private craftStep: 0 | 1 | 2 = 0;
   private craftBusy = false;
   private craftTimer: number | null = null;
 
@@ -217,6 +239,222 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'elevator') this.openElevator();
     else if (this.currentModal === 'wardrobe') this.openWardrobe();
     else if (this.currentModal === 'cabinet') this.openCollectionCabinet();
+    else if (this.currentModal === 'calendar') this.openCalendar();
+  }
+
+  // === A0. Interactive Villa Calendar & Christmas Mode Control ===
+  public openCalendar(): void {
+    this.currentModal = 'calendar';
+    this.overlay.classList.remove('hidden');
+
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const events = this.hooks.getCalendarEvents();
+    const xmasMode = this.hooks.getChristmasMode();
+    const xmasActive = isChristmasActive(xmasMode, now);
+    const holidays = getUpcomingHolidays(now);
+    const primaryHoliday = holidays.find((h) => h.name === '圣诞节') ?? holidays[0];
+    const nextHoliday = holidays.find((h) => h.name !== primaryHoliday.name) ?? holidays[1];
+
+    const y = this.calViewYear;
+    const m = this.calViewMonth;
+    const firstDow = new Date(y, m, 1).getDay();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+
+    const eventMap = new Map<string, CalendarEvent[]>();
+    for (const ev of events) {
+      const list = eventMap.get(ev.dateKey) ?? [];
+      list.push(ev);
+      eventMap.set(ev.dateKey, list);
+    }
+
+    const cells: string[] = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push('<div class="cal-cell empty"></div>');
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const isToday = key === todayKey;
+      const isSel = key === this.calSelectedDate;
+      const builtIn = getBuiltInHolidayLabel(m + 1, d);
+      const count = eventMap.get(key)?.length ?? 0;
+      cells.push(`
+        <button type="button" class="cal-cell ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''} ${builtIn ? 'holiday' : ''}" data-cal-day="${key}">
+          <span class="cal-day-num">${d}</span>
+          ${builtIn ? `<span class="cal-hol-tag">${builtIn.split(' ')[0]}</span>` : ''}
+          ${count > 0 ? `<span class="cal-dot-row">${'•'.repeat(Math.min(3, count))}</span>` : ''}
+        </button>
+      `);
+    }
+
+    const selectedEvents = eventMap.get(this.calSelectedDate) ?? [];
+    const selParts = this.calSelectedDate.split('-');
+    const selBuiltIn = getBuiltInHolidayLabel(Number(selParts[1]), Number(selParts[2]));
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>📅 暖木别墅双人日历 · 节日倒计时与约定</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="cal-hero-banner ${xmasActive ? 'festive' : ''}">
+        <div class="cal-hero-left">
+          <div class="cal-today-line">${formatChineseDate(now)}</div>
+          <div class="cal-countdown-line">
+            ${
+              primaryHoliday.isToday
+                ? `🎄 <strong>今天是圣诞节！Merry Christmas!</strong>`
+                : `${primaryHoliday.icon} 距离 <strong>${primaryHoliday.name}（${primaryHoliday.dateStr}）</strong>还有 <strong>${primaryHoliday.daysLeft}</strong> 天`
+            }
+            ${nextHoliday ? `<span class="cal-sub-cd"> · ${nextHoliday.icon} ${nextHoliday.name}还有 ${nextHoliday.daysLeft} 天</span>` : ''}
+          </div>
+        </div>
+        <div class="cal-xmas-controls">
+          <div class="cal-mode-pills">
+            <button type="button" class="tool-chip ${xmasMode === 'auto' ? 'active' : ''}" data-xmode="auto">✨ 临近自动</button>
+            <button type="button" class="tool-chip ${xmasMode === 'on' ? 'active' : ''}" data-xmode="on">🎄 开启圣诞</button>
+            <button type="button" class="tool-chip ${xmasMode === 'off' ? 'active' : ''}" data-xmode="off">🏡 日常模式</button>
+          </div>
+          <button type="button" class="btn-warm" id="cal-snowy-xmas" style="padding:5px 10px; font-size:12px;">
+            ❄️ 一键圣诞飘雪氛围
+          </button>
+        </div>
+      </div>
+
+      <div class="cal-body-grid">
+        <div class="cal-month-col">
+          <div class="cal-month-bar">
+            <button type="button" class="chip-btn" id="cal-prev-m">◀ 上月</button>
+            <strong>${y}年 ${m + 1}月</strong>
+            <button type="button" class="chip-btn" id="cal-next-m">下月 ▶</button>
+          </div>
+          <div class="cal-weekdays">
+            <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+          </div>
+          <div class="cal-grid">${cells.join('')}</div>
+        </div>
+
+        <div class="cal-events-col">
+          <div class="cal-sel-header">
+            <strong>📌 ${this.calSelectedDate} 共享约定</strong>
+            ${selBuiltIn ? `<span class="costume-tag">${selBuiltIn}</span>` : ''}
+          </div>
+
+          <form id="cal-add-form" class="cal-add-form">
+            <input type="text" id="cal-event-input" maxlength="60" placeholder="写下这一天的双人约定或纪念便签（实时同步）..." />
+            <div class="inline-row" style="justify-content:space-between;">
+              <select id="cal-tag-select" class="cal-select">
+                <option value="date">💫 约定</option>
+                <option value="anniversary">❤️ 纪念日</option>
+                <option value="holiday">🎄 节日</option>
+                <option value="note">📝 备忘</option>
+              </select>
+              <button type="submit" class="btn-primary" style="padding:6px 12px;">＋ 添加到日历</button>
+            </div>
+          </form>
+
+          <div class="cal-event-list">
+            ${
+              selectedEvents.length === 0
+                ? '<div class="empty-tip" style="padding:10px 0; font-size:12.5px; color:#755844;">这一天还没有约定，写下你们的小计划吧～</div>'
+                : selectedEvents
+                    .map(
+                      (ev) => `
+                  <div class="cal-event-item">
+                    <div>
+                      <div class="cal-ev-title">${this.escape(ev.title)}</div>
+                      <div class="cal-ev-meta">— ${this.escape(ev.author)}</div>
+                    </div>
+                    <button type="button" class="note-del" data-cal-del="${ev.id}" title="删除">✕</button>
+                  </div>
+                `
+                    )
+                    .join('')
+            }
+          </div>
+
+          ${
+            events.length > 0
+              ? `
+            <div class="cal-upcoming-mini">
+              <div class="sub-section-title">全部已记下的共享日子（共 ${events.length} 条）</div>
+              <div class="cal-mini-chips">
+                ${events
+                  .slice(0, 5)
+                  .map(
+                    (ev) => `<button type="button" class="chip-btn" data-jump-day="${ev.dateKey}">${ev.dateKey.slice(5)} · ${this.escape(ev.title.slice(0, 10))}${ev.title.length > 10 ? '…' : ''}</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#cal-prev-m')!.addEventListener('click', () => {
+      if (this.calViewMonth === 0) {
+        this.calViewYear -= 1;
+        this.calViewMonth = 11;
+      } else {
+        this.calViewMonth -= 1;
+      }
+      this.openCalendar();
+    });
+    this.card.querySelector('#cal-next-m')!.addEventListener('click', () => {
+      if (this.calViewMonth === 11) {
+        this.calViewYear += 1;
+        this.calViewMonth = 0;
+      } else {
+        this.calViewMonth += 1;
+      }
+      this.openCalendar();
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-cal-day]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.calSelectedDate = b.dataset.calDay!;
+        this.openCalendar();
+      });
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-jump-day]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const key = b.dataset.jumpDay!;
+        const [yy, mm] = key.split('-').map(Number);
+        this.calViewYear = yy;
+        this.calViewMonth = mm - 1;
+        this.calSelectedDate = key;
+        this.openCalendar();
+      });
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-xmode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.hooks.onSetChristmasMode(b.dataset.xmode as ChristmasMode);
+        this.openCalendar();
+      });
+    });
+    this.card.querySelector('#cal-snowy-xmas')!.addEventListener('click', () => {
+      this.hooks.onActivateSnowyChristmas();
+      this.openCalendar();
+    });
+    this.card.querySelector('#cal-add-form')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = this.card.querySelector<HTMLInputElement>('#cal-event-input')!;
+      const sel = this.card.querySelector<HTMLSelectElement>('#cal-tag-select')!;
+      const title = inp.value.trim();
+      if (!title) return;
+      this.hooks.onAddCalendarEvent(this.calSelectedDate, title, sel.value as CalendarEvent['tag']);
+      this.openCalendar();
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-cal-del]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.hooks.onDeleteCalendarEvent(b.dataset.calDel!);
+        this.openCalendar();
+      });
+    });
   }
 
   // === A. 4-Floor Villa Elevator Panel (B1 / 1F / 2F / 3F) ===
@@ -351,10 +589,16 @@ export class VillaFeatureModals {
               <button type="button" class="char-pill ${app.character === 'lin' ? 'active' : ''}" data-char="lin">👧 Lin 黑茶齐肩发</button>
             </div>
           </div>
+          <div class="char-switch-box">
+            <div class="sub-section-title">节日配饰（叠加在原发型上方）</div>
+            <button type="button" class="char-pill ${app.festiveHat ? 'active' : ''}" id="wardrobe-hat-toggle">
+              🎅 圣诞小红帽：${app.festiveHat ? '已佩戴 ✓' : '未佩戴'}
+            </button>
+          </div>
         </div>
 
         <div class="wardrobe-list-col">
-          <div class="sub-section-title">服装造型（保留原发型 · 联机实时同步）</div>
+          <div class="sub-section-title">服装造型（共 ${COSTUME_CATALOG.length} 套含圣诞限定 · 联机实时同步）</div>
           <div class="costume-grid">
             ${COSTUME_CATALOG.map(
               (c) => `
@@ -375,16 +619,37 @@ export class VillaFeatureModals {
       </div>
     `;
 
-    // Render crisp live pixel preview (Front S + 3/4 SE side-by-side)
+    // Render crisp live pixel preview (SE idle scaled 2x + optional Santa hat!)
     const previewCanvas = this.card.querySelector<HTMLCanvasElement>('#wardrobe-preview-canvas')!;
     const pctx = previewCanvas.getContext('2d')!;
     pctx.imageSmoothingEnabled = false;
     pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
     const sheet = this.hooks.getPreviewSpriteCanvas(app.character, app.costume);
-    // Draw SE idle frame scaled 2x cleanly in center
-    pctx.drawImage(sheet, 0, 7 * 80, 64, 80, 8, 4, 128, 160);
+    pctx.drawImage(sheet, 0, 7 * 80, 64, 80, 8, 12, 128, 160);
+    if (app.festiveHat) {
+      // Render matching 2x pixel Santa hat above original hair in preview!
+      const cx = 72;
+      const topY = 34;
+      pctx.fillStyle = '#3a241b';
+      pctx.fillRect(cx - 20, topY - 4, 40, 12);
+      pctx.fillRect(cx - 16, topY - 16, 32, 12);
+      pctx.fillRect(cx - 8, topY - 24, 20, 8);
+      pctx.fillStyle = '#c94343';
+      pctx.fillRect(cx - 14, topY - 14, 28, 10);
+      pctx.fillRect(cx - 6, topY - 22, 16, 8);
+      pctx.fillStyle = '#fcf4e3';
+      pctx.fillRect(cx - 18, topY - 2, 36, 8);
+      pctx.fillStyle = '#3a241b';
+      pctx.fillRect(cx + 10, topY - 24, 12, 12);
+      pctx.fillStyle = '#fffaf0';
+      pctx.fillRect(cx + 12, topY - 22, 8, 8);
+    }
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#wardrobe-hat-toggle')!.addEventListener('click', () => {
+      this.hooks.onToggleFestiveHat(!app.festiveHat);
+      this.openWardrobe();
+    });
     this.card.querySelectorAll<HTMLButtonElement>('[data-char]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.hooks.onSelectCharacter(btn.dataset.char as CharacterId);
@@ -399,10 +664,11 @@ export class VillaFeatureModals {
     });
   }
 
-  // === C. Step-by-Step Coffee & Strawberry Cake Crafting Modal ===
-  public openCraft(kind: 'coffee' | 'cake'): void {
+  // === C. Step-by-Step Kitchen Crafting Modal (Classic + Christmas Limited Recipes!) ===
+  public openCraft(station: 'coffee' | 'cake'): void {
     this.currentModal = 'craft';
-    this.craftKind = kind;
+    this.craftStation = station === 'coffee' ? 'drink' : 'dessert';
+    this.craftRecipe = station === 'coffee' ? 'coffee' : 'cake';
     this.craftStep = 0;
     this.craftBusy = false;
     if (this.craftTimer !== null) {
@@ -414,38 +680,102 @@ export class VillaFeatureModals {
   }
 
   private renderCraftModal(progressPct = 0, progressNote = ''): void {
-    const isCoffee = this.craftKind === 'coffee';
-    const title = isCoffee ? '☕ 意式咖啡吧 · 手冲热拿铁' : '🍰 甜品烘焙台 · 制作草莓蛋糕';
-    const step1 = isCoffee
-      ? {
+    const isDrink = this.craftStation === 'drink';
+    const recipe = this.craftRecipe;
+    const title = isDrink ? '☕ 意式饮品吧 · 分步手冲热饮' : '🍰 甜品烘焙台 · 分步手作甜点';
+
+    const recipeSpec = {
+      coffee: {
+        s1: {
           title: '步骤 1 · 研磨咖啡豆与意式萃取',
           desc: '现磨深烘咖啡豆，9Bar 压力萃取香气四溢的浓缩 Espresso。',
           btn: '☕ 开始研磨与萃取',
           doing: '正在细磨咖啡豆并萃取金色浓缩油脂...',
           sfx: 'grind' as const,
-        }
-      : {
-          title: '步骤 1 · 准备海绵面糊与鲜切草莓',
-          desc: '打发鸡蛋牛奶面糊，挑选饱满香甜的新鲜草莓切片备用。',
-          btn: '🥣 搅拌面糊并切草莓',
-          doing: '正在轻柔搅拌海绵面糊并切好草莓片...',
-          sfx: 'mix' as const,
-        };
-    const step2 = isCoffee
-      ? {
+        },
+        s2: {
           title: '步骤 2 · 加热牛奶与丝滑拉花',
           desc: '蒸汽棒打发出绵密微泡热奶，缓缓注入浓缩咖啡勾勒爱心拉花。',
           btn: '🥛 加热鲜奶并拉花',
           doing: '蒸汽滋滋作响，绵密热奶正在融合拉花...',
           sfx: 'steam' as const,
-        }
-      : {
+        },
+        icon: '☕✨',
+        doneText: '一杯带着爱心拉花的热拿铁做好啦！',
+        pickupBtn: '☕ 端起热拿铁（走到餐桌按 E 放下）',
+      },
+      mulled_cocoa: {
+        s1: {
+          title: '步骤 1 · 融化黑巧与肉桂慢煮',
+          desc: '将 70% 黑巧克力融进温热牛奶，投入一根暖香肉桂棒细火搅匀。',
+          btn: '🍫 慢煮肉桂热可可',
+          doing: '浓郁可可与肉桂香气缓缓弥漫厨房...',
+          sfx: 'mix' as const,
+        },
+        s2: {
+          title: '步骤 2 · 铺满烤棉花糖与拐杖糖点缀',
+          desc: '舀上一大勺微焦棉花糖奶盖，插上一支圣诞红白拐杖糖！',
+          btn: '🎄 装饰棉花糖与拐杖糖',
+          doing: '正在铺上蓬松棉花糖并挂上圣诞拐杖糖...',
+          sfx: 'steam' as const,
+        },
+        icon: '🎄☕',
+        doneText: '一杯圣诞限定肉桂棉花糖热可可完成啦！',
+        pickupBtn: '🎄 端起圣诞热可可（走到餐桌按 E 放下）',
+      },
+      cake: {
+        s1: {
+          title: '步骤 1 · 准备海绵面糊与鲜切草莓',
+          desc: '打发鸡蛋牛奶面糊，挑选饱满香甜的新鲜草莓切片备用。',
+          btn: '🥣 搅拌面糊并切草莓',
+          doing: '正在轻柔搅拌海绵面糊并切好草莓片...',
+          sfx: 'mix' as const,
+        },
+        s2: {
           title: '步骤 2 · 暖炉烘烤与抹奶油装饰',
           desc: '送入烤箱烘烤出松软戚风胚，厚涂动物淡奶油并点缀整颗大草莓。',
           btn: '🎂 烘烤并抹奶油装饰',
           doing: '烤箱散发出暖甜香气，正在抹平奶油装饰草莓...',
           sfx: 'bake' as const,
-        };
+        },
+        icon: '🍰🍓',
+        doneText: '一块松软香甜的草莓奶油蛋糕做好啦！',
+        pickupBtn: '🍰 端起草莓蛋糕（走到餐桌按 E 放下）',
+      },
+      gingerbread: {
+        s1: {
+          title: '步骤 1 · 调配姜饼香料与可可蛋糕卷',
+          desc: '揉合温暖姜粉、蜂蜜与浓郁可可粉，卷出松软的树桩蛋糕胚。',
+          btn: '🍪 烘焙圣诞姜饼蛋糕卷',
+          doing: '烤箱飘出暖呼呼的姜饼与黑巧甜香...',
+          sfx: 'bake' as const,
+        },
+        s2: {
+          title: '步骤 2 · 轻撒糖霜白雪与冬青浆果',
+          desc: '筛上一层细腻糖粉模拟冬夜落雪，再放上翠绿冬青叶与小红果！',
+          btn: '❄️ 撒上糖霜白雪与冬青果',
+          doing: '细腻的糖霜白雪轻轻落在树桩蛋糕上...',
+          sfx: 'mix' as const,
+        },
+        icon: '🎄🍰',
+        doneText: '一份圣诞限定姜饼树桩蛋糕做好啦！',
+        pickupBtn: '🎄 端起圣诞树桩蛋糕（走到餐桌按 E 放下）',
+      },
+    }[recipe];
+
+    const tabsHtml = isDrink
+      ? `
+        <div class="recipe-tabs">
+          <button type="button" class="tab-btn ${recipe === 'coffee' ? 'active' : ''}" data-recipe="coffee">☕ 经典热拿铁</button>
+          <button type="button" class="tab-btn ${recipe === 'mulled_cocoa' ? 'active' : ''}" data-recipe="mulled_cocoa">🎄 圣诞肉桂热可可</button>
+        </div>
+      `
+      : `
+        <div class="recipe-tabs">
+          <button type="button" class="tab-btn ${recipe === 'cake' ? 'active' : ''}" data-recipe="cake">🍰 经典草莓蛋糕</button>
+          <button type="button" class="tab-btn ${recipe === 'gingerbread' ? 'active' : ''}" data-recipe="gingerbread">🎄 圣诞姜饼树桩蛋糕</button>
+        </div>
+      `;
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
@@ -453,17 +783,17 @@ export class VillaFeatureModals {
         <h3>${title}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
-
+      ${tabsHtml}
       <div class="craft-steps">
         <div class="craft-step-card ${this.craftStep >= 1 ? 'done' : 'active'}">
           <div class="craft-step-head">
             <span class="craft-badge">${this.craftStep >= 1 ? '✓' : '1'}</span>
-            <strong>${step1.title}</strong>
+            <strong>${recipeSpec.s1.title}</strong>
           </div>
-          <p>${step1.desc}</p>
+          <p>${recipeSpec.s1.desc}</p>
           ${
             this.craftStep === 0
-              ? `<button type="button" class="btn-primary full-w" id="craft-do-1" ${this.craftBusy ? 'disabled' : ''}>${step1.btn}</button>`
+              ? `<button type="button" class="btn-primary full-w" id="craft-do-1" ${this.craftBusy ? 'disabled' : ''}>${recipeSpec.s1.btn}</button>`
               : '<div class="craft-done-tag">✅ 已完成第一步</div>'
           }
         </div>
@@ -471,12 +801,12 @@ export class VillaFeatureModals {
         <div class="craft-step-card ${this.craftStep >= 2 ? 'done' : this.craftStep === 1 ? 'active' : 'locked'}">
           <div class="craft-step-head">
             <span class="craft-badge">${this.craftStep >= 2 ? '✓' : '2'}</span>
-            <strong>${step2.title}</strong>
+            <strong>${recipeSpec.s2.title}</strong>
           </div>
-          <p>${step2.desc}</p>
+          <p>${recipeSpec.s2.desc}</p>
           ${
             this.craftStep === 1
-              ? `<button type="button" class="btn-warm full-w" id="craft-do-2" ${this.craftBusy ? 'disabled' : ''}>${step2.btn}</button>`
+              ? `<button type="button" class="btn-warm full-w" id="craft-do-2" ${this.craftBusy ? 'disabled' : ''}>${recipeSpec.s2.btn}</button>`
               : this.craftStep >= 2
                 ? '<div class="craft-done-tag">✅ 装饰完成，香气扑鼻！</div>'
                 : '<div class="craft-lock-tag">请先完成步骤 1</div>'
@@ -500,11 +830,9 @@ export class VillaFeatureModals {
           this.craftStep === 2
             ? `
           <div class="craft-finish-box">
-            <div class="craft-finish-icon">${isCoffee ? '☕✨' : '🍰🍓'}</div>
-            <div class="craft-finish-text">${isCoffee ? '一杯带着爱心拉花的热拿铁做好啦！' : '一块松软香甜的草莓奶油蛋糕做好啦！'}</div>
-            <button type="button" class="btn-primary full-w" id="craft-pickup">
-              ${isCoffee ? '☕ 端起热拿铁（走到餐桌按 E 放下）' : '🍰 端起草莓蛋糕（走到餐桌按 E 放下）'}
-            </button>
+            <div class="craft-finish-icon">${recipeSpec.icon}</div>
+            <div class="craft-finish-text">${recipeSpec.doneText}</div>
+            <button type="button" class="btn-primary full-w" id="craft-pickup">${recipeSpec.pickupBtn}</button>
           </div>
         `
             : ''
@@ -513,6 +841,14 @@ export class VillaFeatureModals {
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-recipe]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (this.craftBusy) return;
+        this.craftRecipe = b.dataset.recipe as Exclude<HeldItem, 'none'>;
+        this.craftStep = 0;
+        this.renderCraftModal();
+      });
+    });
 
     const runStep = (targetStep: 1 | 2, note: string, sfx: 'grind' | 'steam' | 'mix' | 'bake') => {
       if (this.craftBusy) return;
@@ -541,10 +877,10 @@ export class VillaFeatureModals {
       }, 45);
     };
 
-    this.card.querySelector('#craft-do-1')?.addEventListener('click', () => runStep(1, step1.doing, step1.sfx));
-    this.card.querySelector('#craft-do-2')?.addEventListener('click', () => runStep(2, step2.doing, step2.sfx));
+    this.card.querySelector('#craft-do-1')?.addEventListener('click', () => runStep(1, recipeSpec.s1.doing, recipeSpec.s1.sfx));
+    this.card.querySelector('#craft-do-2')?.addEventListener('click', () => runStep(2, recipeSpec.s2.doing, recipeSpec.s2.sfx));
     this.card.querySelector('#craft-pickup')?.addEventListener('click', () => {
-      const item = this.craftKind;
+      const item = this.craftRecipe;
       this.close();
       this.hooks.onCraftComplete(item);
     });

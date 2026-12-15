@@ -12,6 +12,7 @@ import {
 import { ROOM_PREFIX } from '../systems/network';
 import { getCostumeDef } from '../engine/costumeBaker';
 import { formatLocalClock, getTimeOfDayMeta } from '../systems/timeOfDay';
+import { formatShortDate } from '../systems/calendar';
 
 export interface HudCallbacks {
   onSendChat: (text: string) => void;
@@ -19,6 +20,7 @@ export interface HudCallbacks {
   onPrimaryAction: () => void;
   onOpenWardrobe: () => void;
   onOpenEnvControl: () => void;
+  onOpenCalendar: () => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
   onCreateRoom: (customCode?: string) => void;
@@ -38,6 +40,7 @@ export class VillaHud {
 
   private floorPillEl!: HTMLDivElement;
   private timeBtnEl!: HTMLButtonElement;
+  private calBtnEl!: HTMLButtonElement;
   private connDotEl!: HTMLSpanElement;
   private connTextEl!: HTMLSpanElement;
   private chatBoxEl!: HTMLDivElement;
@@ -77,6 +80,7 @@ export class VillaHud {
         <div class="hud-group">
           <div class="hud-pill" id="hud-floor-pill">🏠 1F · 暖木大客厅与厨房</div>
           <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
+          <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历、节日倒计时与圣诞氛围设置">📅 日历</button>
         </div>
 
         <div class="hud-group">
@@ -130,6 +134,7 @@ export class VillaHud {
 
     this.floorPillEl = this.root.querySelector('#hud-floor-pill')!;
     this.timeBtnEl = this.root.querySelector('#hud-time-btn')!;
+    this.calBtnEl = this.root.querySelector('#hud-cal-btn')!;
     this.connDotEl = this.root.querySelector('#hud-conn-dot')!;
     this.connTextEl = this.root.querySelector('#hud-conn-text')!;
     this.chatBoxEl = this.root.querySelector('#chat-box')!;
@@ -142,6 +147,7 @@ export class VillaHud {
     this.joyKnob = this.root.querySelector('#joystick-knob')!;
 
     this.root.querySelector('#hud-time-btn')!.addEventListener('click', () => this.cb.onOpenEnvControl());
+    this.root.querySelector('#hud-cal-btn')!.addEventListener('click', () => this.cb.onOpenCalendar());
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
@@ -263,6 +269,12 @@ export class VillaHud {
       : `${meta.icon} 手动·${meta.label.slice(-2)}`;
   }
 
+  public updateCalendarBadge(xmasActive: boolean): void {
+    this.calBtnEl.textContent = xmasActive
+      ? `📅 ${formatShortDate()} 🎄`
+      : `📅 ${formatShortDate()}`;
+  }
+
   public updateConnection(status: ConnectionStatus, currentFloor: FloorId): void {
     this.connDotEl.className = `conn-dot ${status.phase === 'creating' ? 'connecting' : status.phase}`;
 
@@ -294,6 +306,12 @@ export class VillaHud {
       this.heldBadgeEl.classList.remove('hidden');
     } else if (heldItem === 'cake') {
       this.heldBadgeEl.textContent = '🍰 手持：草莓蛋糕（走到餐桌按 E 放下）';
+      this.heldBadgeEl.classList.remove('hidden');
+    } else if (heldItem === 'mulled_cocoa') {
+      this.heldBadgeEl.textContent = '🎄 手持：圣诞肉桂热可可（走到餐桌按 E 放下）';
+      this.heldBadgeEl.classList.remove('hidden');
+    } else if (heldItem === 'gingerbread') {
+      this.heldBadgeEl.textContent = '🎄 手持：圣诞姜饼树桩蛋糕（走到餐桌按 E 放下）';
       this.heldBadgeEl.classList.remove('hidden');
     } else {
       this.heldBadgeEl.classList.add('hidden');

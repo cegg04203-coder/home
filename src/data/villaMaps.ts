@@ -172,6 +172,21 @@ export const FLOOR_1_MAP: FloorMapConfig = {
 
     // === 4. 大客厅与茶几小游戏中心 ===
     {
+      id: 'f1_xmas_tree',
+      floor: 1,
+      spriteKey: 'xmas_tree',
+      label: '暖光圣诞树（点亮祝福 / 打开节日日历）',
+      x: 16.8,
+      y: 7.4,
+      scale: 1.0,
+      occluder: true,
+      christmasOnly: true,
+      lightKey: 'xmas_tree',
+      interaction: 'xmas_tree',
+      interactionRadius: 2.8,
+      colliders: [{ x: 16.0, y: 6.7, w: 1.6, h: 1.4 }],
+    },
+    {
       id: 'f1_fireplace',
       floor: 1,
       spriteKey: 'fireplace',
@@ -286,7 +301,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       id: 'f1_coffee_counter',
       floor: 1,
       spriteKey: 'kitchen_counter',
-      label: '意式咖啡岛台（分步制作热拿铁）',
+      label: '意式咖啡岛台（制作热拿铁 / 圣诞热可可）',
       x: 5.0,
       y: 13.0,
       scale: 1.06,
@@ -299,7 +314,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       id: 'f1_cake_counter',
       floor: 1,
       spriteKey: 'kitchen_counter',
-      label: '甜品烘焙台（分步制作草莓蛋糕）',
+      label: '甜品烘焙台（制作草莓蛋糕 / 圣诞树桩蛋糕）',
       x: 2.4,
       y: 17.0,
       scale: 1.0,
@@ -1223,10 +1238,11 @@ export function getFloorMap(floor: FloorId): FloorMapConfig {
   return FLOOR_1_MAP;
 }
 
-export function getFloorColliders(floor: FloorId): FurnitureCollision[] {
+export function getFloorColliders(floor: FloorId, christmasActive = false): FurnitureCollision[] {
   const map = getFloorMap(floor);
   const all: FurnitureCollision[] = [];
   for (const item of map.furniture) {
+    if (item.christmasOnly && !christmasActive) continue;
     if (item.colliders) {
       all.push(...item.colliders);
     }
