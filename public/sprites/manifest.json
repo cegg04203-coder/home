@@ -1,0 +1,150 @@
+{
+  "characters": {
+    "milo": {
+      "walkFile": "sprites/char_milo_walk.png",
+      "posesFile": "sprites/char_milo_poses.png",
+      "cellW": 64,
+      "cellH": 80,
+      "poseCellW": 80,
+      "poseCellH": 80,
+      "footY": 76
+    },
+    "lin": {
+      "walkFile": "sprites/char_lin_walk.png",
+      "posesFile": "sprites/char_lin_poses.png",
+      "cellW": 64,
+      "cellH": 80,
+      "poseCellW": 80,
+      "poseCellH": 80,
+      "footY": 76
+    }
+  },
+  "furniture": {
+    "sofa": {
+      "file": "sprites/furniture/sofa.png",
+      "width": 141,
+      "height": 116,
+      "anchorX": 71,
+      "anchorY": 93
+    },
+    "coffee_table": {
+      "file": "sprites/furniture/coffee_table.png",
+      "width": 88,
+      "height": 70,
+      "anchorX": 44,
+      "anchorY": 55
+    },
+    "bookshelf": {
+      "file": "sprites/furniture/bookshelf.png",
+      "width": 87,
+      "height": 152,
+      "anchorX": 44,
+      "anchorY": 134
+    },
+    "radio": {
+      "file": "sprites/furniture/radio.png",
+      "width": 72,
+      "height": 96,
+      "anchorX": 36,
+      "anchorY": 82
+    },
+    "plant_monstera": {
+      "file": "sprites/furniture/plant_monstera.png",
+      "width": 75,
+      "height": 106,
+      "anchorX": 38,
+      "anchorY": 93
+    },
+    "floor_lamp": {
+      "file": "sprites/furniture/floor_lamp.png",
+      "width": 54,
+      "height": 136,
+      "anchorX": 27,
+      "anchorY": 122
+    },
+    "fridge": {
+      "file": "sprites/furniture/fridge.png",
+      "width": 83,
+      "height": 146,
+      "anchorX": 42,
+      "anchorY": 127
+    },
+    "kitchen_counter": {
+      "file": "sprites/furniture/kitchen_counter.png",
+      "width": 111,
+      "height": 112,
+      "anchorX": 56,
+      "anchorY": 92
+    },
+    "dining_table": {
+      "file": "sprites/furniture/dining_table.png",
+      "width": 116,
+      "height": 98,
+      "anchorX": 58,
+      "anchorY": 76
+    },
+    "chair": {
+      "file": "sprites/furniture/chair.png",
+      "width": 49,
+      "height": 78,
+      "anchorX": 25,
+      "anchorY": 66
+    },
+    "cat": {
+      "file": "sprites/furniture/cat.png",
+      "width": 86,
+      "height": 62,
+      "anchorX": 43,
+      "anchorY": 51
+    },
+    "stairs": {
+      "file": "sprites/furniture/stairs.png",
+      "width": 145,
+      "height": 166,
+      "anchorX": 73,
+      "anchorY": 143
+    },
+    "bed_base": {
+      "file": "sprites/furniture/bed_base.png",
+      "width": 168,
+      "height": 150,
+      "anchorX": 84,
+      "anchorY": 117
+    },
+    "bed_blanket": {
+      "file": "sprites/furniture/bed_blanket.png",
+      "width": 144,
+      "height": 102,
+      "anchorX": 72,
+      "anchorY": 73
+    },
+    "nightstand_lamp": {
+      "file": "sprites/furniture/nightstand_lamp.png",
+      "width": 51,
+      "height": 86,
+      "anchorX": 26,
+      "anchorY": 73
+    },
+    "easel": {
+      "file": "sprites/furniture/easel.png",
+      "width": 68,
+      "height": 126,
+      "anchorX": 34,
+      "anchorY": 111
+    },
+    "rattan_chair": {
+      "file": "sprites/furniture/rattan_chair.png",
+      "width": 78,
+      "height": 96,
+      "anchorX": 39,
+      "anchorY": 81
+    },
+    "fireplace": {
+      "file": "sprites/furniture/fireplace.png",
+      "width": 126,
+      "height": 152,
+      "anchorX": 63,
+      "anchorY": 134
+    }
+  }
+}

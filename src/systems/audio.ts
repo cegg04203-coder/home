@@ -1,0 +1,338 @@
+import type { RadioState } from '../types';
+
+/**
+ * Cozy Web Audio ambient synthesizer + local audio file player + WebRTC MediaStream bridge.
+ * Produces rich procedural rain, crackling fireplace, and soft library page-turn audio
+ * with zero external audio CDN dependencies, plus local MP3/WAV/OGG streaming to peer.
+ */
+export class CozyAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
+  private fireGain: GainNode | null = null;
+  private pageGain: GainNode | null = null;
+  private pageTimer: number | null = null;
+  private crackleTimer: number | null = null;
+
+  // Local music file playback + WebRTC outgoing stream
+  private localAudioEl: HTMLAudioElement | null = null;
+  private localSourceNode: MediaElementAudioSourceNode | null = null;
+  private localMusicGain: GainNode | null = null;
+  private rtcDestNode: MediaStreamAudioDestinationNode | null = null;
+  private currentObjectUrl: string | null = null;
+
+  // Remote partner WebRTC incoming audio stream
+  private remoteAudioEl: HTMLAudioElement | null = null;
+
+  private state: RadioState = {
+    rain: 0,
+    fireplace: 0,
+    pages: 0,
+    masterMute: false,
+    trackName: null,
+    trackPlaying: false,
+    sharedBy: null,
+  };
+
+  private ensureContext(): AudioContext {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.state.masterMute ? 0 : 0.85;
+      this.masterGain.connect(this.ctx.destination);
+
+      this.setupRainGraph(this.ctx);
+      this.setupFireplaceGraph(this.ctx);
+      this.setupPageGraph(this.ctx);
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private createNoiseBuffer(ctx: AudioContext, seconds: number, color: 'pink' | 'brown' | 'white'): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    if (color === 'white') {
+      for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    } else if (color === 'pink') {
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        b6 = white * 0.115926;
+      }
+    } else {
+      let lastOut = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.02 * white) / 1.02;
+        lastOut = data[i];
+        data[i] *= 2.8;
+      }
+    }
+    return buffer;
+  }
+
+  private setupRainGraph(ctx: AudioContext): void {
+    const src = ctx.createBufferSource();
+    src.buffer = this.createNoiseBuffer(ctx, 4, 'pink');
+    src.loop = true;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1800;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 260;
+
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0;
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(this.rainGain);
+    this.rainGain.connect(this.masterGain!);
+    src.start();
+  }
+
+  private setupFireplaceGraph(ctx: AudioContext): void {
+    const src = ctx.createBufferSource();
+    src.buffer = this.createNoiseBuffer(ctx, 4, 'brown');
+    src.loop = true;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 340;
+
+    this.fireGain = ctx.createGain();
+    this.fireGain.gain.value = 0;
+
+    src.connect(lp);
+    lp.connect(this.fireGain);
+    this.fireGain.connect(this.masterGain!);
+    src.start();
+
+    this.crackleTimer = window.setInterval(() => {
+      if (!this.ctx || !this.fireGain || this.state.fireplace <= 0.02 || this.state.masterMute) return;
+      if (Math.random() > 0.42) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createBufferSource();
+      const len = Math.floor(this.ctx.sampleRate * (0.012 + Math.random() * 0.025));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+      }
+      osc.buffer = buf;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1600 + Math.random() * 2600;
+      bp.Q.value = 2.4;
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.28 * this.state.fireplace, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now);
+    }, 180);
+  }
+
+  private setupPageGraph(ctx: AudioContext): void {
+    this.pageGain = ctx.createGain();
+    this.pageGain.gain.value = 0;
+    this.pageGain.connect(this.masterGain!);
+
+    this.pageTimer = window.setInterval(() => {
+      if (!this.ctx || !this.pageGain || this.state.pages <= 0.02 || this.state.masterMute) return;
+      if (Math.random() > 0.35) return;
+      this.triggerPageRustle(this.state.pages * 0.45);
+    }, 1450);
+  }
+
+  public triggerPageRustle(volume = 0.22): void {
+    const ctx = this.ensureContext();
+    const now = ctx.currentTime;
+    const dur = 0.22 + Math.random() * 0.14;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (0.6 + 0.4 * Math.sin(t * Math.PI * 5));
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1200, now);
+    bp.frequency.linearRampToValueAtTime(2800, now + dur * 0.7);
+    bp.Q.value = 1.4;
+
+    const g = ctx.createGain();
+    g.gain.value = this.state.masterMute ? 0 : volume;
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain!);
+    src.start(now);
+  }
+
+  public playCatPurr(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    // Soft melodic "meow" chirp + warm purr
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(460, now + 0.32);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    osc.connect(g);
+    g.connect(this.masterGain!);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
+  public playPop(pitch = 620): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 1.45, now + 0.08);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(g);
+    g.connect(this.masterGain!);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  public playCelebration(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const now = ctx.currentTime;
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      const start = now + idx * 0.08;
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.14, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    });
+  }
+
+  public applyRadioState(next: RadioState): void {
+    this.state = { ...next };
+    const anyOn = next.rain > 0 || next.fireplace > 0 || next.pages > 0;
+    if (anyOn && !this.ctx) {
+      this.ensureContext();
+    }
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(next.masterMute ? 0 : 0.85, now, 0.08);
+    if (this.rainGain) this.rainGain.gain.setTargetAtTime(next.rain * 0.45, now, 0.1);
+    if (this.fireGain) this.fireGain.gain.setTargetAtTime(next.fireplace * 0.55, now, 0.1);
+    if (this.pageGain) this.pageGain.gain.setTargetAtTime(next.pages * 0.4, now, 0.1);
+    if (this.remoteAudioEl) {
+      this.remoteAudioEl.muted = next.masterMute;
+    }
+  }
+
+  /**
+   * Loads a local MP3/WAV/OGG file and returns an outgoing MediaStream that can be sent via peer.call().
+   */
+  public async loadLocalAudioFile(file: File): Promise<MediaStream> {
+    const ctx = this.ensureContext();
+    if (this.currentObjectUrl) {
+      URL.revokeObjectURL(this.currentObjectUrl);
+    }
+    this.currentObjectUrl = URL.createObjectURL(file);
+
+    if (!this.localAudioEl) {
+      this.localAudioEl = new Audio();
+      this.localAudioEl.loop = true;
+      this.localAudioEl.crossOrigin = 'anonymous';
+      this.localSourceNode = ctx.createMediaElementSource(this.localAudioEl);
+      this.localMusicGain = ctx.createGain();
+      this.localMusicGain.gain.value = 0.72;
+      this.rtcDestNode = ctx.createMediaStreamDestination();
+
+      this.localSourceNode.connect(this.localMusicGain);
+      this.localMusicGain.connect(this.masterGain!);
+      this.localMusicGain.connect(this.rtcDestNode);
+    }
+
+    this.localAudioEl.src = this.currentObjectUrl;
+    await this.localAudioEl.play();
+    return this.rtcDestNode!.stream;
+  }
+
+  public setLocalTrackPlaying(playing: boolean): void {
+    if (!this.localAudioEl) return;
+    if (playing) {
+      void this.localAudioEl.play();
+    } else {
+      this.localAudioEl.pause();
+    }
+  }
+
+  public getOutgoingMusicStream(): MediaStream | null {
+    return this.rtcDestNode?.stream ?? null;
+  }
+
+  public attachRemoteStream(stream: MediaStream): void {
+    if (!this.remoteAudioEl) {
+      this.remoteAudioEl = new Audio();
+      this.remoteAudioEl.autoplay = true;
+    }
+    this.remoteAudioEl.srcObject = stream;
+    this.remoteAudioEl.muted = this.state.masterMute;
+    this.remoteAudioEl.volume = 0.78;
+    void this.remoteAudioEl.play().catch(() => {
+      // Autoplay may wait for next user gesture; resume on click
+      const resume = () => {
+        void this.remoteAudioEl?.play();
+        window.removeEventListener('pointerdown', resume);
+      };
+      window.addEventListener('pointerdown', resume, { once: true });
+    });
+  }
+
+  public destroy(): void {
+    if (this.pageTimer) clearInterval(this.pageTimer);
+    if (this.crackleTimer) clearInterval(this.crackleTimer);
+    if (this.currentObjectUrl) URL.revokeObjectURL(this.currentObjectUrl);
+  }
+}

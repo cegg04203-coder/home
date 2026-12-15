@@ -1,0 +1,441 @@
+import type { ChatMessage, ConnectionStatus, EmoteId, FloorId, HeldItem, OutfitId } from '../types';
+import { ROOM_PREFIX } from '../systems/network';
+
+export interface HudCallbacks {
+  onSendChat: (text: string) => void;
+  onEmote: (emote: EmoteId) => void;
+  onPrimaryAction: () => void;
+  onToggleOutfit: () => void;
+  onChangeNickname: (name: string) => void;
+  onSelectOutfit: (outfit: OutfitId) => void;
+  onCreateRoom: (customCode?: string) => void;
+  onJoinRoom: (code: string) => void;
+  onDisconnectRoom: () => void;
+  onExportSave: () => void;
+  onImportSaveFile: (file: File) => void;
+  onJoystickMove: (dx: number, dy: number) => void;
+  onToast: (msg: string) => void;
+  getPlayerProfile: () => { name: string; outfit: OutfitId };
+  getConnectionStatus: () => ConnectionStatus;
+}
+
+export class VillaHud {
+  private root: HTMLElement;
+  private cb: HudCallbacks;
+
+  private floorPillEl!: HTMLDivElement;
+  private connDotEl!: HTMLSpanElement;
+  private connTextEl!: HTMLSpanElement;
+  private chatBoxEl!: HTMLDivElement;
+  private chatListEl!: HTMLDivElement;
+  private chatInputEl!: HTMLInputElement;
+  private actionBtnEl!: HTMLButtonElement;
+  private heldBadgeEl!: HTMLDivElement;
+  private restoreHudBtn!: HTMLButtonElement;
+  private roomModalOverlay!: HTMLDivElement;
+  private roomModalCard!: HTMLDivElement;
+
+  private joyZone!: HTMLDivElement;
+  private joyKnob!: HTMLDivElement;
+  private joyActive = false;
+  private joyPointerId = -1;
+
+  public hudHidden = false;
+  public roomModalOpen = false;
+
+  constructor(root: HTMLElement, cb: HudCallbacks) {
+    this.root = root;
+    this.cb = cb;
+    this.buildDom();
+    this.detectMobileMode();
+    window.addEventListener('resize', () => this.detectMobileMode());
+  }
+
+  private detectMobileMode(): void {
+    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    const isNarrow = window.innerWidth <= 900;
+    document.body.classList.toggle('mobile-mode', isTouch || isNarrow);
+  }
+
+  private buildDom(): void {
+    this.root.innerHTML = `
+      <div class="hud-top">
+        <div class="hud-group">
+          <div class="hud-pill" id="hud-floor-pill">🏠 1F · 暖木大客厅与厨房</div>
+        </div>
+
+        <div class="hud-group">
+          <div class="hud-pill conn-pill" id="hud-conn-pill" title="点击管理双人联机房间">
+            <span class="conn-dot solo" id="hud-conn-dot"></span>
+            <span class="conn-text" id="hud-conn-text">单人漫游 · 点击开启双人联机</span>
+          </div>
+        </div>
+
+        <div class="hud-group">
+          <button type="button" class="hud-btn accent" id="hud-room-btn">🤝 联机 / 存档</button>
+          <button type="button" class="hud-btn" id="hud-outfit-btn" title="切换现代治愈穿搭">👕 换装</button>
+          <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
+        </div>
+      </div>
+
+      <button type="button" class="hud-restore-btn hidden" id="hud-restore-btn">✨ 恢复 HUD</button>
+
+      <div class="chat-dock">
+        <div class="emote-bar" id="emote-bar">
+          <button type="button" class="emote-btn" data-emote="heart" title="爱心 (1)">❤️</button>
+          <button type="button" class="emote-btn" data-emote="happy" title="开心 (2)">😊</button>
+          <button type="button" class="emote-btn" data-emote="coffee" title="干杯 (3)">☕</button>
+          <button type="button" class="emote-btn" data-emote="sleepy" title="犯困 (4)">💤</button>
+          <button type="button" class="emote-btn" data-emote="music" title="哼歌 (5)">🎵</button>
+        </div>
+
+        <div class="chat-box" id="chat-box">
+          <div class="chat-header" id="chat-toggle">
+            <span>💬 聊天记录（头顶气泡 + 猜词判定）</span>
+            <span id="chat-chevron">▾</span>
+          </div>
+          <div class="chat-messages" id="chat-messages"></div>
+          <form class="chat-form" id="chat-form">
+            <input type="text" id="chat-input" placeholder="按 Enter 聊天或输入你画我猜答案..." maxlength="80" autocomplete="off" />
+            <button type="submit">发送</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="joystick-zone" id="joystick-zone">
+        <div class="joystick-knob" id="joystick-knob"></div>
+      </div>
+
+      <div class="action-dock">
+        <div class="held-badge hidden" id="held-badge"></div>
+        <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
+        <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
+      </div>
+    `;
+
+    this.floorPillEl = this.root.querySelector('#hud-floor-pill')!;
+    this.connDotEl = this.root.querySelector('#hud-conn-dot')!;
+    this.connTextEl = this.root.querySelector('#hud-conn-text')!;
+    this.chatBoxEl = this.root.querySelector('#chat-box')!;
+    this.chatListEl = this.root.querySelector('#chat-messages')!;
+    this.chatInputEl = this.root.querySelector('#chat-input')!;
+    this.actionBtnEl = this.root.querySelector('#primary-action-btn')!;
+    this.heldBadgeEl = this.root.querySelector('#held-badge')!;
+    this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
+    this.joyZone = this.root.querySelector('#joystick-zone')!;
+    this.joyKnob = this.root.querySelector('#joystick-knob')!;
+
+    this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
+    this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
+    this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onToggleOutfit());
+    this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
+    this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
+    this.actionBtnEl.addEventListener('click', () => this.cb.onPrimaryAction());
+
+    // Chat collapse toggle
+    this.root.querySelector('#chat-toggle')!.addEventListener('click', () => {
+      const collapsed = this.chatBoxEl.classList.toggle('collapsed');
+      this.root.querySelector('#chat-chevron')!.textContent = collapsed ? '▸' : '▾';
+    });
+
+    // Chat send
+    this.root.querySelector('#chat-form')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = this.chatInputEl.value.trim();
+      if (!text) return;
+      this.chatInputEl.value = '';
+      this.cb.onSendChat(text);
+      this.chatInputEl.blur();
+    });
+
+    // 5 Quick Emotes
+    this.root.querySelectorAll<HTMLButtonElement>('[data-emote]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onEmote(btn.dataset.emote as EmoteId);
+      });
+    });
+
+    // Virtual Joystick Pointer Events
+    const updateJoy = (clientX: number, clientY: number) => {
+      const rect = this.joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxR = rect.width * 0.36;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(dist, maxR);
+      const nx = dist > 4 ? dx / dist : 0;
+      const ny = dist > 4 ? dy / dist : 0;
+      this.joyKnob.style.transform = `translate(${nx * clamped}px, ${ny * clamped}px)`;
+      this.cb.onJoystickMove(nx * (clamped / maxR), ny * (clamped / maxR));
+    };
+
+    this.joyZone.addEventListener('pointerdown', (e) => {
+      this.joyActive = true;
+      this.joyPointerId = e.pointerId;
+      this.joyZone.setPointerCapture(e.pointerId);
+      updateJoy(e.clientX, e.clientY);
+    });
+    this.joyZone.addEventListener('pointermove', (e) => {
+      if (!this.joyActive || e.pointerId !== this.joyPointerId) return;
+      updateJoy(e.clientX, e.clientY);
+    });
+    const resetJoy = (e: PointerEvent) => {
+      if (e.pointerId !== this.joyPointerId) return;
+      this.joyActive = false;
+      this.joyPointerId = -1;
+      this.joyKnob.style.transform = 'translate(0px, 0px)';
+      this.cb.onJoystickMove(0, 0);
+    };
+    this.joyZone.addEventListener('pointerup', resetJoy);
+    this.joyZone.addEventListener('pointercancel', resetJoy);
+
+    // Room & Persistence Modal
+    this.roomModalOverlay = document.createElement('div');
+    this.roomModalOverlay.className = 'modal-overlay hidden';
+    this.roomModalOverlay.id = 'room-modal';
+    this.roomModalCard = document.createElement('div');
+    this.roomModalCard.className = 'modal-card';
+    this.roomModalOverlay.appendChild(this.roomModalCard);
+    this.roomModalOverlay.addEventListener('click', (e) => {
+      if (e.target === this.roomModalOverlay) this.closeRoomModal();
+    });
+    document.body.appendChild(this.roomModalOverlay);
+  }
+
+  public setHudHidden(hidden: boolean): void {
+    this.hudHidden = hidden;
+    document.body.classList.toggle('hud-hidden', hidden);
+    this.restoreHudBtn.classList.toggle('hidden', !hidden);
+  }
+
+  public focusChat(): void {
+    if (this.hudHidden) this.setHudHidden(false);
+    this.chatInputEl.focus();
+  }
+
+  public isChatFocused(): boolean {
+    return document.activeElement === this.chatInputEl;
+  }
+
+  public updateFloor(floor: FloorId, status: ConnectionStatus): void {
+    const label = floor === 1 ? '🏠 1F · 客厅与开放厨房' : '🏡 2F · 主卧、画廊与阳台';
+    const partnerTag =
+      status.phase === 'connected'
+        ? ` ｜ 伙伴在 ${status.remoteFloor}F`
+        : '';
+    this.floorPillEl.textContent = `${label}${partnerTag}`;
+  }
+
+  public updateConnection(status: ConnectionStatus, currentFloor: FloorId): void {
+    this.connDotEl.className = `conn-dot ${status.phase === 'creating' ? 'connecting' : status.phase}`;
+
+    if (status.phase === 'solo') {
+      this.connTextEl.textContent = '单人漫游 · 点击开启双人联机';
+    } else if (status.phase === 'creating') {
+      this.connTextEl.textContent = `正在创建房间 ${status.roomCode}...`;
+    } else if (status.phase === 'waiting') {
+      this.connTextEl.textContent = `等待伙伴 · 房间码 ${status.roomCode}`;
+    } else if (status.phase === 'connecting') {
+      this.connTextEl.textContent = `正在直连房间 ${status.roomCode}...`;
+    } else if (status.phase === 'connected') {
+      const ping = status.pingMs ? ` · ${status.pingMs}ms` : '';
+      this.connTextEl.textContent = `已直连 · ${status.remoteName || '伙伴'}${ping}`;
+    } else {
+      this.connTextEl.textContent = `连接异常：${status.errorMessage}`;
+    }
+
+    this.updateFloor(currentFloor, status);
+    if (this.roomModalOpen) {
+      this.renderRoomModal();
+    }
+  }
+
+  public updateActionButton(label: string, heldItem: HeldItem): void {
+    this.actionBtnEl.textContent = label;
+    if (heldItem === 'coffee') {
+      this.heldBadgeEl.textContent = '☕ 手持：热拿铁（走到餐桌按 E 放下）';
+      this.heldBadgeEl.classList.remove('hidden');
+    } else if (heldItem === 'cake') {
+      this.heldBadgeEl.textContent = '🍰 手持：草莓蛋糕（走到餐桌按 E 放下）';
+      this.heldBadgeEl.classList.remove('hidden');
+    } else {
+      this.heldBadgeEl.classList.add('hidden');
+    }
+  }
+
+  public appendChatMessage(msg: ChatMessage): void {
+    const div = document.createElement('div');
+    div.className = `chat-msg${msg.system ? ' system' : ''}${msg.celebration ? ' celebration' : ''}`;
+    if (msg.system) {
+      div.textContent = msg.text;
+    } else {
+      const sp = document.createElement('span');
+      sp.className = 'sender';
+      sp.textContent = `${msg.senderName}:`;
+      div.appendChild(sp);
+      div.appendChild(document.createTextNode(msg.text));
+    }
+    this.chatListEl.appendChild(div);
+    while (this.chatListEl.children.length > 60) {
+      this.chatListEl.removeChild(this.chatListEl.firstChild!);
+    }
+    this.chatListEl.scrollTop = this.chatListEl.scrollHeight;
+  }
+
+  public openRoomModal(): void {
+    this.roomModalOpen = true;
+    this.roomModalOverlay.classList.remove('hidden');
+    this.renderRoomModal();
+  }
+
+  public closeRoomModal(): void {
+    this.roomModalOpen = false;
+    this.roomModalOverlay.classList.add('hidden');
+  }
+
+  private renderRoomModal(): void {
+    const profile = this.cb.getPlayerProfile();
+    const status = this.cb.getConnectionStatus();
+    const shareUrl = status.roomCode
+      ? `${window.location.origin}${window.location.pathname}?room=${status.roomCode}`
+      : '';
+
+    this.roomModalCard.innerHTML = `
+      <div class="modal-header">
+        <h3>🤝 双人 WebRTC 联机房间与存档</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      ${status.phase === 'error' ? `<div class="err-banner">⚠️ ${this.escape(status.errorMessage)}</div>` : ''}
+
+      <div class="room-section">
+        <h4>👤 个人昵称与现代休闲穿搭</h4>
+        <div class="inline-row" style="margin-bottom: 10px;">
+          <input type="text" id="rm-nickname" value="${this.escape(profile.name)}" maxlength="16" placeholder="输入你的昵称" />
+          <button type="button" class="btn-secondary" id="rm-save-nick">保存昵称</button>
+        </div>
+        <div class="outfit-grid">
+          <button type="button" class="outfit-card ${profile.outfit === 'milo' ? 'active' : ''}" data-outfit="milo">
+            <strong>🧥 燕麦暖阳 · Milo</strong><br/>燕麦针织毛衣 + 焦糖灯芯绒裤
+          </button>
+          <button type="button" class="outfit-card ${profile.outfit === 'lin' ? 'active' : ''}" data-outfit="lin">
+            <strong>🌿 青瓷微风 · Lin</strong><br/>鼠尾草绿开衫 + 奶油长裙裤
+          </button>
+        </div>
+      </div>
+
+      <div class="room-section">
+        <h4>🌐 PeerJS 点对点直连（专属命名空间：<code>${ROOM_PREFIX}XXXX</code>）</h4>
+        ${
+          status.phase === 'waiting' || status.phase === 'connected' || status.phase === 'creating'
+            ? `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+            <div>
+              <div style="font-size:12px; color:#755844;">当前房间码（${status.role === 'host' ? '房主 · 五子棋执黑' : '访客 · 五子棋执白'}）</div>
+              <div class="room-code-big">${status.roomCode}</div>
+            </div>
+            <div class="inline-row">
+              <button type="button" class="btn-secondary" id="rm-copy-code">📋 复制房间码</button>
+              <button type="button" class="btn-warm" id="rm-copy-link">🔗 复制邀请链接</button>
+            </div>
+          </div>
+          <div style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
+            ${
+              status.phase === 'connected'
+                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 点对点直连（延迟 ${status.pingMs ?? '--'}ms，位于 ${status.remoteFloor}F）`
+                : '🟡 等待伙伴输入房间码加入...（房主建房后将自动把便签与二楼画作同步给访客）'
+            }
+          </div>
+          <button type="button" class="btn-danger full-w" id="rm-disconnect">🔌 退出房间 / 回到单人漫游</button>
+        `
+            : `
+          <div class="inline-row" style="margin-bottom: 10px;">
+            <button type="button" class="btn-primary full-w" id="rm-create">🏠 创建双人别墅房间（我是房主）</button>
+          </div>
+          <div class="inline-row">
+            <input type="text" id="rm-join-code" placeholder="输入伙伴的 4 位房间码 (如 A7K9)" maxlength="18" />
+            <button type="button" class="btn-warm" id="rm-join" style="flex-shrink:0;">🚪 加入房间</button>
+          </div>
+        `
+        }
+      </div>
+
+      <div class="room-section" style="margin-bottom:0;">
+        <h4>💾 小屋存档（便签、画作、昵称自动存入本地）</h4>
+        <div class="inline-row">
+          <button type="button" class="btn-secondary full-w" id="rm-export">⬇️ 导出 JSON 存档</button>
+          <label class="btn-secondary full-w file-label">
+            ⬆️ 导入 JSON 存档
+            <input type="file" accept=".json,application/json" id="rm-import-file" hidden />
+          </label>
+        </div>
+      </div>
+    `;
+
+    this.roomModalCard.querySelector('[data-close]')!.addEventListener('click', () => this.closeRoomModal());
+
+    this.roomModalCard.querySelector('#rm-save-nick')!.addEventListener('click', () => {
+      const val = this.roomModalCard.querySelector<HTMLInputElement>('#rm-nickname')!.value.trim();
+      if (val) {
+        this.cb.onChangeNickname(val);
+        this.cb.onToast(`昵称已更新为「${val}」`);
+      }
+    });
+
+    this.roomModalCard.querySelectorAll<HTMLButtonElement>('[data-outfit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onSelectOutfit(btn.dataset.outfit as OutfitId);
+        this.renderRoomModal();
+      });
+    });
+
+    this.roomModalCard.querySelector('#rm-create')?.addEventListener('click', () => {
+      this.cb.onCreateRoom();
+    });
+
+    this.roomModalCard.querySelector('#rm-join')?.addEventListener('click', () => {
+      const code = this.roomModalCard.querySelector<HTMLInputElement>('#rm-join-code')!.value;
+      this.cb.onJoinRoom(code);
+    });
+
+    this.roomModalCard.querySelector('#rm-disconnect')?.addEventListener('click', () => {
+      this.cb.onDisconnectRoom();
+    });
+
+    this.roomModalCard.querySelector('#rm-copy-code')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(status.roomCode);
+        this.cb.onToast(`已复制房间码：${status.roomCode}`);
+      } catch {
+        this.cb.onToast(`房间码：${status.roomCode}`);
+      }
+    });
+
+    this.roomModalCard.querySelector('#rm-copy-link')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        this.cb.onToast('已复制一键邀请链接 🔗');
+      } catch {
+        this.cb.onToast(shareUrl);
+      }
+    });
+
+    this.roomModalCard.querySelector('#rm-export')!.addEventListener('click', () => this.cb.onExportSave());
+
+    const importInput = this.roomModalCard.querySelector<HTMLInputElement>('#rm-import-file')!;
+    importInput.addEventListener('change', () => {
+      const f = importInput.files?.[0];
+      if (f) this.cb.onImportSaveFile(f);
+    });
+  }
+
+  private escape(s: string): string {
+    return s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+}

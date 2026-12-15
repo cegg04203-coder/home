@@ -1,0 +1,165 @@
+import type { PersistedSave, StickyNote, Painting } from '../types';
+
+const STORAGE_KEY = 'villa_150_cozy_save_v1';
+
+export const DEFAULT_NOTES: StickyNote[] = [
+  {
+    id: 'note-welcome-1',
+    text: '欢迎入住暖木双层大别墅！记得去窗边摸摸橘猫，或是在茶几下盘五子棋～',
+    author: '小屋管家',
+    color: 'butter',
+    createdAt: Date.now() - 3600_000,
+  },
+  {
+    id: 'note-welcome-2',
+    text: '晚上可以去二楼阳台并排坐着看雪，或者盖好被子一起休息 🌙',
+    author: '小屋管家',
+    color: 'mint',
+    createdAt: Date.now() - 1800_000,
+  },
+];
+
+function createSamplePainting(): Painting {
+  // Cute 32x32 cozy sunset & hills starter pixel artwork for the 2F gallery
+  const pixels = new Array<string>(32 * 32).fill('#fdf6e8');
+  const set = (x: number, y: number, c: string) => {
+    if (x >= 0 && x < 32 && y >= 0 && y < 32) pixels[y * 32 + x] = c;
+  };
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      if (y < 10) set(x, y, '#f4b183');
+      else if (y < 16) set(x, y, '#f8cfa0');
+      else if (y < 20) set(x, y, '#fbe4be');
+      else set(x, y, '#85a67c');
+    }
+  }
+  // Sun
+  for (let y = 8; y <= 17; y++) {
+    for (let x = 11; x <= 20; x++) {
+      const dx = x - 15.5;
+      const dy = y - 12.5;
+      if (dx * dx + dy * dy <= 20) set(x, y, '#fff1b5');
+    }
+  }
+  // Rolling hills
+  for (let x = 0; x < 32; x++) {
+    const h1 = 20 + Math.round(Math.sin(x * 0.22) * 2.5);
+    const h2 = 24 + Math.round(Math.cos(x * 0.18 + 1) * 2);
+    for (let y = h1; y < 32; y++) set(x, y, '#7c9a71');
+    for (let y = h2; y < 32; y++) set(x, y, '#587855');
+  }
+  // Tiny cozy cabin
+  for (let y = 19; y <= 24; y++) {
+    for (let x = 21; x <= 26; x++) set(x, y, '#e9c89b');
+  }
+  for (let i = 0; i < 4; i++) {
+    for (let x = 20 + i; x <= 27 - i; x++) set(x, 19 - i, '#c96b4b');
+  }
+  set(23, 21, '#ffe48a');
+  set(24, 21, '#ffe48a');
+  set(23, 22, '#ffe48a');
+  set(24, 22, '#ffe48a');
+
+  return {
+    id: 'paint-sunset-starter',
+    title: '落日山丘小屋',
+    author: '暖木画师',
+    createdAt: Date.now() - 7200_000,
+    pixels,
+  };
+}
+
+export function getDefaultSave(): PersistedSave {
+  return {
+    version: 1,
+    nickname: '暖木旅人',
+    outfit: 'milo',
+    timeOfDay: 'day',
+    weather: 'clear',
+    bedsideLamps: { left: true, right: true },
+    notes: [...DEFAULT_NOTES],
+    paintings: [createSamplePainting()],
+  };
+}
+
+export function loadPersistedSave(): PersistedSave {
+  const fallback = getDefaultSave();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedSave>;
+    return sanitizeSave(parsed, fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+export function sanitizeSave(
+  parsed: Partial<PersistedSave>,
+  fallback: PersistedSave = getDefaultSave()
+): PersistedSave {
+  const validNotes = Array.isArray(parsed.notes)
+    ? parsed.notes
+        .filter((n) => n && typeof n.text === 'string' && typeof n.id === 'string')
+        .slice(0, 40)
+        .map((n) => ({
+          id: n.id,
+          text: n.text.slice(0, 200),
+          author: typeof n.author === 'string' ? n.author.slice(0, 24) : '访客',
+          color: (['butter', 'blush', 'mint', 'lavender'].includes(n.color)
+            ? n.color
+            : 'butter') as StickyNote['color'],
+          createdAt: typeof n.createdAt === 'number' ? n.createdAt : Date.now(),
+        }))
+    : fallback.notes;
+
+  const validPaintings = Array.isArray(parsed.paintings)
+    ? parsed.paintings
+        .filter((p) => p && typeof p.id === 'string' && Array.isArray(p.pixels) && p.pixels.length === 1024)
+        .slice(0, 12)
+        .map((p) => ({
+          id: p.id,
+          title: typeof p.title === 'string' ? p.title.slice(0, 24) : '未命名画作',
+          author: typeof p.author === 'string' ? p.author.slice(0, 24) : '小画师',
+          createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
+          pixels: p.pixels.map((c) => (typeof c === 'string' ? c : '')),
+        }))
+    : fallback.paintings;
+
+  return {
+    version: 1,
+    nickname:
+      typeof parsed.nickname === 'string' && parsed.nickname.trim()
+        ? parsed.nickname.trim().slice(0, 16)
+        : fallback.nickname,
+    outfit: parsed.outfit === 'lin' ? 'lin' : 'milo',
+    timeOfDay: parsed.timeOfDay === 'dusk' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'day',
+    weather: parsed.weather === 'rain' || parsed.weather === 'snow' ? parsed.weather : 'clear',
+    bedsideLamps: {
+      left: parsed.bedsideLamps?.left ?? true,
+      right: parsed.bedsideLamps?.right ?? true,
+    },
+    notes: validNotes,
+    paintings: validPaintings,
+  };
+}
+
+export function savePersistedState(data: PersistedSave): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (err) {
+    console.warn('localStorage save failed:', err);
+  }
+}
+
+export function exportSaveJson(data: PersistedSave): string {
+  return JSON.stringify(data, null, 2);
+}
+
+export function importSaveJson(rawText: string): PersistedSave {
+  const parsed = JSON.parse(rawText);
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('存档格式无效');
+  }
+  return sanitizeSave(parsed as Partial<PersistedSave>);
+}
