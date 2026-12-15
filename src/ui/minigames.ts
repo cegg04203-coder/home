@@ -2,6 +2,7 @@ import type {
   GomokuState,
   MemoryCardItem,
   MemoryGameState,
+  MemoryGridSize,
   Painting,
   PictionaryState,
 } from '../types';
@@ -13,6 +14,7 @@ import {
   loadAiJudgeConfig,
   saveAiJudgeConfig,
 } from '../systems/pictionaryJudge';
+import { isAiEnabled } from '../systems/deepseek';
 
 export const PIXEL_PALETTE = [
   '#3a241b', // Warm dark outline
@@ -67,13 +69,19 @@ export function createInitialPictionary(drawerRole: 'host' | 'guest' = 'host', r
 
 export function createMemoryGame(
   theme: MemoryThemeId = 'villa',
-  gridSize: '4x4' | '5x4' = '4x4',
+  gridSize: MemoryGridSize = '5x6',
   turnMode: 'bonus_turn' | 'alternate' = 'bonus_turn',
   round = 1
 ): MemoryGameState {
   const deck = MEMORY_DECKS[theme] ?? MEMORY_DECKS.villa;
-  const pairCount = gridSize === '5x4' ? 10 : 8;
-  const chosen = deck.cards.slice(0, pairCount);
+  const pairCount = gridSize === '6x6' ? 18 : gridSize === '4x6' ? 12 : 15;
+  // Randomly sample pairCount distinct icons from the 22-card pool every game!
+  const pool = [...deck.cards];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const chosen = pool.slice(0, Math.min(pairCount, pool.length));
   const raw: MemoryCardItem[] = [];
   let uid = 0;
   for (const c of chosen) {
@@ -89,7 +97,7 @@ export function createMemoryGame(
       });
     }
   }
-  // Fisher-Yates shuffle
+  // Fisher-Yates shuffle board positions
   for (let i = raw.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [raw[i], raw[j]] = [raw[j], raw[i]];
@@ -107,6 +115,7 @@ export function createMemoryGame(
     maxCombo: 0,
     moves: 0,
     lastMatchedName: '',
+    lastMatchedIcon: '',
     lastMatchedAt: 0,
     lockUntil: 0,
     round,
@@ -183,6 +192,7 @@ export interface MiniGamesModalHooks {
   onPictionaryPixel: (index: number, color: string) => void;
   onMemoryChange: (next: MemoryGameState) => void;
   onSendChatGuess: (text: string) => void;
+  onBroadcastSystemHint: (hintText: string) => void;
   onCollectPainting: (painting: Painting) => void;
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
@@ -237,6 +247,8 @@ export class MiniGamesModal {
   private memBoardSignature = '';
   private memMismatchTimer: number | null = null;
   private seenMatchAt = 0;
+  private vanishedUids = new Set<number>();
+  private vanishingUids = new Set<number>();
 
   constructor(hooks: MiniGamesModalHooks) {
     this.hooks = hooks;
@@ -341,12 +353,16 @@ export class MiniGamesModal {
               <button type="button" class="btn-warm full-w" id="pic-collect-btn">🖼️ 一键收藏挂上二楼相框墙</button>
 
               <details class="pic-ai-drawer">
-                <summary>🤖 AI 智能裁判 / 提示设置（可选 · 兼容 DeepSeek API）</summary>
+                <summary>🤖 DeepSeek AI 智能交互设置（已默认内置开启）</summary>
                 <div class="pic-ai-fields">
-                  <div class="sub-line">内置同义词容错已默认启用；填入 DeepSeek API Key 后将开启近义词 AI 语义判对与智能提示（仅存于本地浏览器）。</div>
-                  <input type="password" id="pic-ai-key" placeholder="sk-... (DeepSeek API Key)" value="${this.escapeAttr(aiCfg.apiKey)}" />
+                  <label class="inline-row" style="font-weight:700; cursor:pointer;">
+                    <input type="checkbox" id="pic-ai-enabled" ${aiCfg.enabled ? 'checked' : ''} />
+                    <span>开启 DeepSeek AI（近义词裁判 / 20s 提示 / 小猫电台 / 餐桌话题）</span>
+                  </label>
+                  <div class="sub-line">已内置默认 DeepSeek API Key，开箱即用；也可留空使用内置 Key 或填入自定义 Key。</div>
+                  <input type="password" id="pic-ai-key" placeholder="留空则使用内置默认 DeepSeek Key（可填自定义 sk-...）" value="${this.escapeAttr(aiCfg.customApiKey)}" />
                   <input type="text" id="pic-ai-url" placeholder="https://api.deepseek.com" value="${this.escapeAttr(aiCfg.baseUrl)}" />
-                  <button type="button" class="btn-secondary" id="pic-ai-save">💾 保存 AI 裁判配置</button>
+                  <button type="button" class="btn-secondary" id="pic-ai-save">💾 保存 AI 设置</button>
                 </div>
               </details>
             </div>
@@ -364,8 +380,9 @@ export class MiniGamesModal {
                 <option value="nature">🌌 星空与自然</option>
               </select>
               <select id="mem-grid-select" class="cal-select" title="棋盘规格">
-                <option value="4x4">4×4（16张 · 8对）</option>
-                <option value="5x4">5×4（20张 · 10对）</option>
+                <option value="4x6">4×6（24张 · 12对）</option>
+                <option value="5x6" selected>5×6（30张 · 15对 · 默认）</option>
+                <option value="6x6">6×6（36张 · 18对 · 挑战）</option>
               </select>
               <select id="mem-mode-select" class="cal-select" title="回合规则">
                 <option value="bonus_turn">✨ 配对奖励连翻</option>
@@ -378,7 +395,7 @@ export class MiniGamesModal {
           <div class="memory-hud-strip" id="mem-hud-strip"></div>
 
           <div class="memory-table-wrap" id="mem-table-wrap">
-            <div class="memory-board-grid grid-4x4" id="mem-board-grid"></div>
+            <div class="memory-board-grid grid-5x6" id="mem-board-grid"></div>
           </div>
 
           <div class="memory-win-banner hidden" id="mem-win-banner"></div>
@@ -498,18 +515,27 @@ export class MiniGamesModal {
       const latest = this.hooks.getPictionary();
       if (latest.phase === 'drawing') {
         this.hooks.onPictionaryChange({ ...latest, extraHint });
-        this.hooks.onToast('💡 已向猜词伙伴发送一条提示！');
+        this.hooks.onBroadcastSystemHint(extraHint);
+        this.hooks.onToast('💡 已向全房广播一条不剧透提示！');
       }
     });
 
-    // Save AI Referee config
+    // Save AI config (built-in DeepSeek toggle + optional custom key override)
     this.overlay.querySelector('#pic-ai-save')!.addEventListener('click', () => {
-      const apiKey = (this.overlay.querySelector('#pic-ai-key') as HTMLInputElement).value.trim();
+      const enabled = (this.overlay.querySelector('#pic-ai-enabled') as HTMLInputElement).checked;
+      const customApiKey = (this.overlay.querySelector('#pic-ai-key') as HTMLInputElement).value.trim();
       const baseUrl =
         (this.overlay.querySelector('#pic-ai-url') as HTMLInputElement).value.trim() ||
         'https://api.deepseek.com';
-      saveAiJudgeConfig({ apiKey, baseUrl, model: 'deepseek-chat' });
-      this.hooks.onToast(apiKey ? '🤖 DeepSeek AI 裁判配置已保存！' : '已清空 API Key（保留内置同义词判对）');
+      saveAiJudgeConfig({ enabled, customApiKey, baseUrl, model: 'deepseek-chat' });
+      this.renderPictionary();
+      this.hooks.onToast(
+        !enabled
+          ? '已暂时关闭 AI 请求（平滑切换为本地规则与词库）'
+          : customApiKey
+            ? '🤖 已切换为自定义 DeepSeek API Key！'
+            : '🤖 已启用内置 DeepSeek AI 智能交互！'
+      );
     });
 
     // Palette
@@ -676,7 +702,7 @@ export class MiniGamesModal {
       }
       const prev = this.hooks.getMemory();
       const theme = this.memThemeSelect.value as MemoryThemeId;
-      const gridSize = this.memGridSelect.value as '4x4' | '5x4';
+      const gridSize = this.memGridSelect.value as MemoryGridSize;
       const turnMode = this.memModeSelect.value as 'bonus_turn' | 'alternate';
       const next = createMemoryGame(theme, gridSize, turnMode, prev.round + 1);
       this.hooks.onPlayPop(640);
@@ -1022,14 +1048,15 @@ export class MiniGamesModal {
 
     const isDrawer = this.isLocalDrawer();
 
-    // Auto mid-round hint at 28s remaining so guesser never gets totally stuck!
-    if (isDrawer && rem <= 28 && rem > 0 && !pic.extraHint && this.autoHintTriggeredForStart !== pic.startedAt) {
+    // Auto humorous non-spoiler AI hint at <= 20s remaining if no one has guessed yet!
+    if (isDrawer && rem <= 20 && rem > 0 && !pic.extraHint && this.autoHintTriggeredForStart !== pic.startedAt) {
       this.autoHintTriggeredForStart = pic.startedAt;
       const cfg = loadAiJudgeConfig();
       void generateAiHint(pic.word, cfg).then((extraHint) => {
         const cur = this.hooks.getPictionary();
         if (cur.phase === 'drawing' && cur.startedAt === pic.startedAt && !cur.extraHint) {
           this.hooks.onPictionaryChange({ ...cur, extraHint });
+          this.hooks.onBroadcastSystemHint(`⏰ 仅剩 20 秒！${extraHint}`);
         }
       });
     }
@@ -1125,10 +1152,10 @@ export class MiniGamesModal {
       this.picGuessRow.classList.add('hidden');
     }
 
-    const aiOn = Boolean(loadAiJudgeConfig().apiKey);
+    const aiOn = isAiEnabled();
     this.picStatusEl.innerHTML = `
       <div>比分 · 房主 <strong>${pic.scores.host}</strong> : <strong>${pic.scores.guest}</strong> 访客</div>
-      <div class="sub-line">同义词模糊判对已开启${aiOn ? ' · 🤖 DeepSeek AI 裁判已连接' : ''}</div>
+      <div class="sub-line">同义词判对已开启${aiOn ? ' · 🤖 DeepSeek AI 裁判 & 20s 趣味提示已就绪' : ' · 本地规则模式'}</div>
     `;
     this.picCollectBtn.textContent = pic.lastSavedId
       ? '✅ 已挂上二楼相框墙（可再次收藏）'
@@ -1181,9 +1208,10 @@ export class MiniGamesModal {
     const nextMoves = m.moves + 1;
 
     if (cardA.pairKey === cardB.pairKey) {
+      const nowMatched = Date.now();
       const matchedCards = nextCards.map((c, i) =>
         i === idxA || i === idxB
-          ? { ...c, flipped: true, matched: true, matchedBy: role }
+          ? { ...c, flipped: true, matched: true, matchedAt: nowMatched, matchedBy: role }
           : c
       );
       const nextCombo = m.combo + 1;
@@ -1215,7 +1243,8 @@ export class MiniGamesModal {
         maxCombo: nextMaxCombo,
         moves: nextMoves,
         lastMatchedName: cardA.name,
-        lastMatchedAt: Date.now(),
+        lastMatchedIcon: cardA.icon,
+        lastMatchedAt: nowMatched,
         phase: allMatched ? 'finished' : 'playing',
       });
     } else {
@@ -1251,16 +1280,16 @@ export class MiniGamesModal {
     }
   }
 
-  private spawnGoldDust(cardName: string, combo: number): void {
-    // Floating card name + combo banner
+  private spawnGoldDust(cardIcon: string, combo: number): void {
+    // Icon-only floating toast + combo banner (clean, zero clutter)
     const toast = document.createElement('div');
     toast.className = 'mem-gold-toast';
     toast.textContent =
       combo >= 2
-        ? `✨ 配对成功：${cardName} · 🔥 ${combo} 连击！`
-        : `✨ 配对成功：${cardName}`;
+        ? `✨ ${cardIcon} 配对消除 · 🔥 ${combo} 连击！`
+        : `✨ ${cardIcon} 配对消除！`;
     this.memTableWrap.appendChild(toast);
-    window.setTimeout(() => toast.remove(), 1200);
+    window.setTimeout(() => toast.remove(), 1100);
 
     // 14 golden shimmer dust sparks radiating across velvet tabletop
     const rect = this.memTableWrap.getBoundingClientRect();
@@ -1290,10 +1319,12 @@ export class MiniGamesModal {
     if (this.memGridSelect.value !== m.gridSize) this.memGridSelect.value = m.gridSize;
     if (this.memModeSelect.value !== m.turnMode) this.memModeSelect.value = m.turnMode;
 
-    // Only rebuild card DOM when a fresh deck / layout / round starts -> preserves smooth 3D rotateY!
+    // Only rebuild card DOM when a fresh deck / layout / round starts -> preserves smooth 3D rotateY & vanish transitions!
     const sig = `${m.round}:${m.theme}:${m.gridSize}:${m.cards.map((c) => c.uid).join(',')}`;
     if (sig !== this.memBoardSignature) {
       this.memBoardSignature = sig;
+      this.vanishedUids.clear();
+      this.vanishingUids.clear();
       this.memBoardEl.className = `memory-board-grid grid-${m.gridSize}`;
       this.memBoardEl.innerHTML = '';
 
@@ -1302,6 +1333,7 @@ export class MiniGamesModal {
         slot.type = 'button';
         slot.className = 'mem-card-slot';
         slot.dataset.idx = String(idx);
+        // Pure-image front face (NO text label!)
         slot.innerHTML = `
           <div class="mem-card-inner">
             <div class="mem-card-face mem-card-back" style="background:${deck.backBg};">
@@ -1309,16 +1341,20 @@ export class MiniGamesModal {
             </div>
             <div class="mem-card-face mem-card-front" style="border-color:${card.accent};">
               <span class="mem-card-icon">${card.icon}</span>
-              <span class="mem-card-name">${this.escapeHtml(card.name)}</span>
             </div>
           </div>
         `;
         slot.addEventListener('click', () => this.handleMemoryCardClick(idx));
         this.memBoardEl.appendChild(slot);
+
+        // Pre-matched cards loaded from snapshot immediately stay empty placeholders
+        if (card.matched) {
+          this.vanishedUids.add(card.uid);
+        }
       });
     }
 
-    // Reconcile flipped / matched / locked classes smoothly in-place
+    // Reconcile flipped / matched / vanishing / vanished (empty slot placeholder!) cleanly in-place
     const canAct = this.canFlipMemoryCard();
     const slots = this.memBoardEl.querySelectorAll<HTMLButtonElement>('.mem-card-slot');
     m.cards.forEach((card, idx) => {
@@ -1327,12 +1363,39 @@ export class MiniGamesModal {
       slot.classList.toggle('flipped', card.flipped);
       slot.classList.toggle('matched', card.matched);
       slot.classList.toggle('locked', !canAct && !card.flipped && !card.matched);
+
+      if (card.matched) {
+        if (!this.vanishedUids.has(card.uid) && !this.vanishingUids.has(card.uid)) {
+          this.vanishingUids.add(card.uid);
+          slot.classList.add('vanishing');
+          slot.disabled = true;
+          const capturedSig = this.memBoardSignature;
+          const uid = card.uid;
+          window.setTimeout(() => {
+            if (this.memBoardSignature !== capturedSig) return;
+            this.vanishingUids.delete(uid);
+            this.vanishedUids.add(uid);
+            slot.classList.remove('vanishing');
+            slot.classList.add('vanished');
+            slot.setAttribute('aria-hidden', 'true');
+          }, 460);
+        } else if (this.vanishedUids.has(card.uid)) {
+          slot.classList.remove('vanishing');
+          slot.classList.add('vanished');
+          slot.disabled = true;
+          slot.setAttribute('aria-hidden', 'true');
+        }
+      } else {
+        slot.classList.remove('vanishing', 'vanished');
+        slot.disabled = false;
+        slot.removeAttribute('aria-hidden');
+      }
     });
 
     // Trigger gold-dust celebration once per new matched pair
-    if (m.lastMatchedAt > this.seenMatchAt && m.lastMatchedName) {
+    if (m.lastMatchedAt > this.seenMatchAt && (m.lastMatchedIcon || m.lastMatchedName)) {
       this.seenMatchAt = m.lastMatchedAt;
-      this.spawnGoldDust(m.lastMatchedName, m.combo);
+      this.spawnGoldDust(m.lastMatchedIcon || '✨', m.combo);
     }
 
     // HUD strip

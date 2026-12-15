@@ -160,6 +160,8 @@ export interface FeatureModalsHooks {
   onRadioChange: (next: RadioState) => void;
   onImportAudioFile: (file: File) => Promise<void>;
   onToggleTrackPlay: () => void;
+  onRequestRadioFortune: () => Promise<{ text: string; fromAi: boolean }>;
+  onShareRadioFortune: (text: string) => void;
   onAddNote: (text: string, color: StickyNote['color']) => void;
   onDeleteNote: (id: string) => void;
   onSaveStudioPainting: (painting: Painting) => void;
@@ -191,6 +193,8 @@ export class VillaFeatureModals {
   private currentQuoteIdx = 0;
   private currentConstellationIdx = 0;
   private activeCurioId = CELLAR_CURIOS[0].id;
+  private lastRadioFortune = '';
+  private radioFortuneBusy = false;
   private calViewYear = new Date().getFullYear();
   private calViewMonth = new Date().getMonth(); // 0-indexed
   private calSelectedDate = toDateKey(new Date());
@@ -1344,6 +1348,29 @@ export class VillaFeatureModals {
           <button type="button" class="chip-btn" id="preset-mute">${r.masterMute ? '🔊 恢复声音' : '🔇 一键静音'}</button>
         </div>
 
+        <div class="radio-fortune-box">
+          <div class="radio-fortune-head">
+            <span>✨ 今日治愈签 · 电台天气播报</span>
+            <div class="inline-row" style="gap:6px;">
+              <button type="button" class="btn-warm" id="rad-fortune-btn" style="padding:5px 10px; font-size:12px;" ${this.radioFortuneBusy ? 'disabled' : ''}>
+                ${this.radioFortuneBusy ? '📡 正在调频接收...' : '📻 抽取治愈签 / 天气播报'}
+              </button>
+              ${
+                this.lastRadioFortune
+                  ? '<button type="button" class="chip-btn" id="rad-fortune-share">💬 分享到聊天</button>'
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="radio-fortune-text" id="rad-fortune-text">
+            ${
+              this.lastRadioFortune
+                ? this.escape(this.lastRadioFortune)
+                : '点击按钮，复古电台将结合当前楼层、昼夜与窗外天气为你播报今日治愈签～'
+            }
+          </div>
+        </div>
+
         <div class="music-share-box">
           <div class="music-title">🎵 本地音乐共享（WebRTC 音频流同步）</div>
           <div class="music-status">
@@ -1406,6 +1433,26 @@ export class VillaFeatureModals {
     this.card.querySelector('#rad-toggle-play')?.addEventListener('click', () => {
       this.hooks.onToggleTrackPlay();
       this.openRadio();
+    });
+
+    this.card.querySelector('#rad-fortune-btn')?.addEventListener('click', async () => {
+      if (this.radioFortuneBusy) return;
+      this.radioFortuneBusy = true;
+      this.openRadio();
+      try {
+        const res = await this.hooks.onRequestRadioFortune();
+        this.lastRadioFortune = res.text;
+        this.hooks.onPageTurnSfx();
+      } finally {
+        this.radioFortuneBusy = false;
+        if (this.currentModal === 'radio') this.openRadio();
+      }
+    });
+
+    this.card.querySelector('#rad-fortune-share')?.addEventListener('click', () => {
+      if (!this.lastRadioFortune) return;
+      this.hooks.onShareRadioFortune(this.lastRadioFortune);
+      this.hooks.onToast('📻 已将今日电台治愈签分享到房间聊天框！');
     });
   }
 

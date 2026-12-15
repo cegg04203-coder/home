@@ -22,8 +22,10 @@ import type {
 
 export const ROOM_PREFIX = 'villa-150-';
 const HEARTBEAT_INTERVAL_MS = 5000;
+const HOST_KEEPALIVE_INTERVAL_MS = 18000;
 const STALE_CONNECTION_MS = 16000;
-const CONNECT_TIMEOUT_MS = 8000; // 8s timeout -> auto-switch candidate node/relay profile & retry!
+const CONNECT_TIMEOUT_MS = 8000;
+const SILENT_RETRY_INTERVAL_MS = 1500;
 const MAX_CONNECT_RETRIES = 3;
 const ACK_RETRY_INTERVAL_MS = 1200;
 const ACK_MAX_RETRIES = 5;
@@ -31,15 +33,12 @@ const ACK_MAX_RETRIES = 5;
 const STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.relay.metered.ca:80' },
 ];
 
 /**
- * Free public OpenRelay / Metered TURN relay fallback nodes (UDP + TCP + 443 TLS)
- * to traverse symmetric NAT, cellular CGNAT, and one-sided VPN environments.
+ * Standard free OpenRelay / Metered TURN fallback nodes (UDP + TCP 443)
+ * for symmetric NAT / cellular CGNAT / one-sided VPN traversal.
  */
 const TURN_RELAY_SERVERS: RTCIceServer[] = [
   {
@@ -57,28 +56,13 @@ const TURN_RELAY_SERVERS: RTCIceServer[] = [
     username: 'openrelayproject',
     credential: 'openrelayproject',
   },
-  {
-    urls: 'turns:openrelay.metered.ca:443?transport=tcp',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:standard.relay.metered.ca:80',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:standard.relay.metered.ca:443?transport=tcp',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
 ];
 
 export function buildRtcConfig(policy: 'all' | 'relay'): RTCConfiguration {
   return {
     iceServers: policy === 'relay' ? TURN_RELAY_SERVERS : [...STUN_SERVERS, ...TURN_RELAY_SERVERS],
     iceTransportPolicy: policy,
-    iceCandidatePoolSize: 10,
+    iceCandidatePoolSize: 6,
   };
 }
 
@@ -101,7 +85,7 @@ export type NetPacket =
   | { type: 'PICTIONARY_UPDATE'; pictionary: PictionaryState }
   | { type: 'PICTIONARY_PIXEL'; index: number; color: string }
   | { type: 'MEMORY_UPDATE'; memory: MemoryGameState }
-  | { type: 'CAT_PET'; byName: string; at: number }
+  | { type: 'CAT_PET'; byName: string; at: number; catLine?: string }
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
@@ -181,6 +165,15 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, 8);
 }
 
+/**
+ * Single source of truth for Host PeerJS ID:
+ * ALWAYS canonical lowercase `villa-150-xxxx` with ZERO extra suffixes regardless of retry or relay mode!
+ */
+export function buildHostPeerId(rawCode: string): string {
+  const code = normalizeRoomCode(rawCode);
+  return `${ROOM_PREFIX}${code.toLowerCase()}`;
+}
+
 /** Pure exponential backoff helper (1s -> 2s -> 4s, capped at 6s). */
 export function computeBackoffMs(attempt: number): number {
   const base = Math.min(6000, 1000 * Math.pow(2, Math.max(0, attempt - 1)));
@@ -192,11 +185,14 @@ export class VillaNetwork {
   private conn: DataConnection | null = null;
   private mediaCall: MediaConnection | null = null;
   private pingTimer: number | null = null;
+  private hostKeepaliveTimer: number | null = null;
+  private hostWatchdogTimer: number | null = null;
   private ackTimer: number | null = null;
   private connectTimeoutTimer: number | null = null;
   private retryDelayTimer: number | null = null;
   private snapshotVerifyTimer: number | null = null;
   private lastActivityAt = 0;
+  private guestLookupRetries = 0;
   private callbacks: NetworkCallbacks;
 
   // Reliable delivery sequence + ACK retransmission buffer
@@ -228,6 +224,56 @@ export class VillaNetwork {
     this.callbacks = callbacks;
     this.bindLifecycleRecovery();
     this.startAckRetransmitLoop();
+    this.startHostKeepaliveLoop();
+  }
+
+  private startHostKeepaliveLoop(): void {
+    if (this.hostKeepaliveTimer !== null) clearInterval(this.hostKeepaliveTimer);
+    this.hostKeepaliveTimer = window.setInterval(() => {
+      if (this.activeSession?.role !== 'host') return;
+      if (!this.peer || this.peer.destroyed) {
+        this.createRoom(this.activeSession.roomCode, 1, this.status.icePolicy);
+        return;
+      }
+      if (this.peer.disconnected) {
+        this.reclaimHostSignaling(this.peer, this.activeSession.roomCode, this.status.icePolicy);
+      }
+    }, HOST_KEEPALIVE_INTERVAL_MS);
+  }
+
+  private clearHostWatchdog(): void {
+    if (this.hostWatchdogTimer !== null) {
+      clearTimeout(this.hostWatchdogTimer);
+      this.hostWatchdogTimer = null;
+    }
+  }
+
+  /**
+   * Host signaling keepalive + auto ID reclaim:
+   * Immediately tries peer.reconnect(); if the original `villa-150-xxxx` ID was released
+   * by the public signaling server, cleanly re-registers the EXACT SAME room code!
+   */
+  private reclaimHostSignaling(peer: Peer, roomCode: string, icePolicy: 'all' | 'relay'): void {
+    if (!this.activeSession || this.activeSession.role !== 'host' || this.activeSession.roomCode !== roomCode) {
+      return;
+    }
+    this.clearHostWatchdog();
+    if (!peer.destroyed && peer.disconnected) {
+      try {
+        peer.reconnect();
+      } catch {
+        // Watchdog below will recreate cleanly
+      }
+    }
+    this.hostWatchdogTimer = window.setTimeout(() => {
+      this.hostWatchdogTimer = null;
+      if (!this.activeSession || this.activeSession.role !== 'host' || this.activeSession.roomCode !== roomCode) {
+        return;
+      }
+      if (!this.peer || this.peer.destroyed || this.peer.disconnected || !this.peer.open) {
+        this.createRoom(roomCode, 1, icePolicy);
+      }
+    }, 2600);
   }
 
   private bindLifecycleRecovery(): void {
@@ -275,14 +321,17 @@ export class VillaNetwork {
       this.joinRoom(roomCode, 1, this.status.icePolicy);
     } else if (role === 'host') {
       if (!this.peer || this.peer.destroyed) {
-        this.callbacks.onAutoReconnectToast?.(`🔄 ${reason}，正在自动恢复房主房间 ${roomCode}...`);
+        this.callbacks.onAutoReconnectToast?.(`🔄 ${reason}，正在自动重新占坑房主房间 ${roomCode}...`);
         this.createRoom(roomCode, 1, this.status.icePolicy);
+      } else if (this.peer.disconnected || !this.peer.open) {
+        this.callbacks.onAutoReconnectToast?.(`🔄 ${reason}，正在恢复房间 ${roomCode} 信令保活...`);
+        this.reclaimHostSignaling(this.peer, roomCode, this.status.icePolicy);
       } else if (!this.conn?.open) {
         this.conn = null;
         this.emitStatus({
           phase: 'waiting',
           channelType: 'unknown',
-          stageText: `房间 ${roomCode} 已保活恢复，等待伙伴自动重连...`,
+          stageText: `房间 ${roomCode}（${buildHostPeerId(roomCode)}）信令保活中，等待伙伴加入...`,
           errorMessage: '',
           pingMs: null,
         });
@@ -397,13 +446,14 @@ export class VillaNetwork {
 
       if (attempt < MAX_CONNECT_RETRIES) {
         const nextAttempt = attempt + 1;
-        // On 8s timeout during normal P2P attempt, automatically switch to TURN relay candidate mode!
-        const nextPolicy: 'all' | 'relay' = policy === 'all' ? 'relay' : 'all';
-        const delayMs = computeBackoffMs(attempt);
+        // Guest: Attempts 1 & 2 stay direct-first ('all'), Attempt 3 switches to TURN relay; Host keeps current policy & exact same Peer ID!
+        const nextPolicy: 'all' | 'relay' =
+          role === 'guest' && nextAttempt >= MAX_CONNECT_RETRIES ? 'relay' : policy;
+        const delayMs = SILENT_RETRY_INTERVAL_MS;
         const switchNote =
-          nextPolicy === 'relay'
-            ? '8 秒未直连，自动切换免费 TURN 中继节点重试'
-            : '8 秒超时，切换全量 STUN+TURN 候选节点重试';
+          role === 'guest' && nextPolicy === 'relay'
+            ? '直连超时，自动切换 TURN 中继重试'
+            : '正在自动重试连接';
 
         this.emitStatus({
           phase: role === 'host' ? 'creating' : 'connecting',
@@ -412,9 +462,6 @@ export class VillaNetwork {
           stageText: `${switchNote}（第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次）...`,
           errorMessage: '',
         });
-        this.callbacks.onAutoReconnectToast?.(
-          `🛰️ ${switchNote}（第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次）`
-        );
 
         this.retryDelayTimer = window.setTimeout(() => {
           if (!this.activeSession || this.activeSession.roomCode !== roomCode) return;
@@ -453,7 +500,7 @@ export class VillaNetwork {
   public createRoom(customCode?: string, attempt = 1, icePolicy: 'all' | 'relay' = 'all'): string {
     this.teardownPeerOnly();
     const code = normalizeRoomCode(customCode || '') || generateRoomCode();
-    const peerId = `${ROOM_PREFIX}${code}`;
+    const peerId = buildHostPeerId(code);
     const prevEver = this.activeSession?.roomCode === code ? this.activeSession.hasEverConnected : false;
     this.activeSession = { role: 'host', roomCode: code, hasEverConnected: prevEver };
     this.signalingReconnectAttempts = 0;
@@ -465,10 +512,7 @@ export class VillaNetwork {
       retryCount: attempt,
       channelType: 'unknown',
       icePolicy,
-      stageText:
-        icePolicy === 'relay'
-          ? `正在使用 TURN 中继模式注册房间 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`
-          : `正在连接信令并预热 STUN/TURN 候选池 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
+      stageText: `正在注册房间 ${code}（${peerId} · 第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
       errorMessage: '',
       remoteName: '',
       pingMs: null,
@@ -484,11 +528,12 @@ export class VillaNetwork {
 
     peer.on('open', () => {
       this.clearConnectTimers();
+      this.clearHostWatchdog();
       this.signalingReconnectAttempts = 0;
       this.emitStatus({
         phase: 'waiting',
         retryCount: 0,
-        stageText: `信令已就绪（${icePolicy === 'relay' ? '中继兜底模式' : 'P2P+TURN 双栈'}）· 等待伙伴加入 ${code}`,
+        stageText: `房间 ${code} 已上线（${peerId} · ${icePolicy === 'relay' ? '中继模式' : '直连优先+TURN'}）· 等待伙伴加入`,
         errorMessage: '',
       });
     });
@@ -516,6 +561,17 @@ export class VillaNetwork {
       this.handleSignalingDisconnected(peer, 'host', code, icePolicy);
     });
 
+    peer.on('close', () => {
+      // If host socket closed unexpectedly while session is still active, re-claim the EXACT same room code!
+      if (this.activeSession?.role === 'host' && this.activeSession.roomCode === code && this.peer === peer) {
+        this.retryDelayTimer = window.setTimeout(() => {
+          if (this.activeSession?.role === 'host' && this.activeSession.roomCode === code) {
+            this.createRoom(code, 1, icePolicy);
+          }
+        }, SILENT_RETRY_INTERVAL_MS);
+      }
+    });
+
     return code;
   }
 
@@ -531,11 +587,12 @@ export class VillaNetwork {
     }
 
     this.teardownPeerOnly();
-    const guestId = `${ROOM_PREFIX}G-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    const hostPeerId = `${ROOM_PREFIX}${code}`;
+    const guestId = `${ROOM_PREFIX}g-${Math.random().toString(36).slice(2, 8)}`;
+    const hostPeerId = buildHostPeerId(code);
     const prevEver = this.activeSession?.roomCode === code ? this.activeSession.hasEverConnected : false;
     this.activeSession = { role: 'guest', roomCode: code, hasEverConnected: prevEver };
     this.signalingReconnectAttempts = 0;
+    this.guestLookupRetries = 0;
 
     this.emitStatus({
       phase: 'connecting',
@@ -546,8 +603,8 @@ export class VillaNetwork {
       icePolicy,
       stageText:
         icePolicy === 'relay'
-          ? `正在使用 TURN 中继模式连接房间 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`
-          : `正在连接信令与预热候选节点（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
+          ? `正在通过中继模式寻找房间 ${code}（${hostPeerId} · 第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`
+          : `正在连接房间 ${code}（${hostPeerId} · 第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
       errorMessage: '',
       remoteName: '',
       pingMs: null,
@@ -567,8 +624,8 @@ export class VillaNetwork {
         phase: 'connecting',
         stageText:
           icePolicy === 'relay'
-            ? `信令已连上，正在通过 TURN 中继与房主 ${code} 握手（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`
-            : `信令已连上，正在尝试 P2P/TURN 握手连接房主 ${code}（第 ${attempt}/${MAX_CONNECT_RETRIES} 次）...`,
+            ? `信令已连上，正在通过 TURN 中继握手房主 ${code}...`
+            : `信令已连上，正在直连房主 ${code}（${hostPeerId}）...`,
       });
       const conn = peer.connect(hostPeerId, { reliable: true });
       this.bindDataConnection(conn, 'guest');
@@ -599,10 +656,19 @@ export class VillaNetwork {
   ): void {
     if (!this.activeSession || this.peer !== peer || peer.destroyed) return;
     this.signalingReconnectAttempts += 1;
-    const delay = computeBackoffMs(this.signalingReconnectAttempts);
 
+    if (role === 'host') {
+      // Immediately attempt host signaling reconnect + 2.6s watchdog to re-claim `villa-150-xxxx`!
+      this.emitStatus({
+        stageText: `信令短暂波动，正在立即保活恢复房间 ${roomCode}...`,
+      });
+      this.reclaimHostSignaling(peer, roomCode, icePolicy);
+      return;
+    }
+
+    const delay = computeBackoffMs(this.signalingReconnectAttempts);
     this.emitStatus({
-      stageText: `信令服务器波动，${(delay / 1000).toFixed(1)}s 后自动指数退避重连...`,
+      stageText: `信令服务器波动，${(delay / 1000).toFixed(1)}s 后自动重连...`,
     });
 
     this.retryDelayTimer = window.setTimeout(() => {
@@ -616,8 +682,7 @@ export class VillaNetwork {
         }
       }
       if (!this.conn?.open) {
-        if (role === 'host') this.createRoom(roomCode, 1, icePolicy);
-        else this.joinRoom(roomCode, 1, icePolicy);
+        this.joinRoom(roomCode, 1, icePolicy);
       }
     }, delay);
   }
@@ -799,31 +864,77 @@ export class VillaNetwork {
     attempt: number,
     icePolicy: 'all' | 'relay'
   ): void {
+    // 1. Guest `peer-unavailable`: silently auto-retry 3 times (1.5s interval) right on the open peer
+    //    before reporting an error, so brief host signaling reconnects or join races seamlessly succeed!
+    if (err.type === 'peer-unavailable' && role === 'guest' && this.activeSession?.roomCode === roomCode) {
+      if (this.guestLookupRetries < MAX_CONNECT_RETRIES) {
+        this.guestLookupRetries += 1;
+        const retryIdx = this.guestLookupRetries;
+        this.clearConnectTimers();
+        this.emitStatus({
+          phase: 'connecting',
+          retryCount: retryIdx,
+          stageText: `房主房间 ${roomCode} 尚未就绪，1.5s 后静默重试（第 ${retryIdx}/${MAX_CONNECT_RETRIES} 次）...`,
+          errorMessage: '',
+        });
+        this.retryDelayTimer = window.setTimeout(() => {
+          if (!this.activeSession || this.activeSession.roomCode !== roomCode) return;
+          const hostPeerId = buildHostPeerId(roomCode);
+          if (this.peer && !this.peer.destroyed && this.peer.open) {
+            this.armConnectTimeout('guest', roomCode, Math.min(attempt, MAX_CONNECT_RETRIES), icePolicy);
+            const conn = this.peer.connect(hostPeerId, { reliable: true });
+            this.bindDataConnection(conn, 'guest');
+          } else {
+            this.joinRoom(roomCode, Math.min(MAX_CONNECT_RETRIES, attempt + 1), icePolicy);
+          }
+        }, SILENT_RETRY_INTERVAL_MS);
+        return;
+      }
+    }
+
+    // 2. Host `unavailable-id` during rapid reconnect/reclaim -> wait 1.5s for stale socket cleanup & retry
+    if (err.type === 'unavailable-id' && role === 'host' && attempt < MAX_CONNECT_RETRIES && this.activeSession) {
+      const nextAttempt = attempt + 1;
+      this.clearConnectTimers();
+      this.emitStatus({
+        phase: 'creating',
+        retryCount: nextAttempt,
+        stageText: `原房间号 ${roomCode} 正在释放旧连接，1.5s 后自动重新占坑（第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次）...`,
+        errorMessage: '',
+      });
+      this.retryDelayTimer = window.setTimeout(() => {
+        if (this.activeSession?.role === 'host' && this.activeSession.roomCode === roomCode) {
+          this.createRoom(roomCode, nextAttempt, icePolicy);
+        }
+      }, SILENT_RETRY_INTERVAL_MS);
+      return;
+    }
+
+    // 3. Other transient signaling/network errors -> auto retry 3x at 1.5s interval
     const transientTypes = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'webrtc']);
     if (err.type && transientTypes.has(err.type) && attempt < MAX_CONNECT_RETRIES && this.activeSession) {
       const nextAttempt = attempt + 1;
-      const nextPolicy: 'all' | 'relay' = err.type === 'webrtc' ? 'relay' : icePolicy;
-      const delayMs = computeBackoffMs(attempt);
+      const nextPolicy: 'all' | 'relay' = err.type === 'webrtc' && role === 'guest' ? 'relay' : icePolicy;
       this.clearConnectTimers();
       this.emitStatus({
         phase: role === 'host' ? 'creating' : 'connecting',
         retryCount: nextAttempt,
         icePolicy: nextPolicy,
-        stageText: `通道波动（${err.type}），${(delayMs / 1000).toFixed(1)}s 后第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次重试...`,
+        stageText: `通道波动（${err.type}），1.5s 后第 ${nextAttempt}/${MAX_CONNECT_RETRIES} 次自动重试...`,
         errorMessage: '',
       });
       this.retryDelayTimer = window.setTimeout(() => {
         if (!this.activeSession || this.activeSession.roomCode !== roomCode) return;
         if (role === 'host') this.createRoom(roomCode, nextAttempt, nextPolicy);
         else this.joinRoom(roomCode, nextAttempt, nextPolicy);
-      }, delayMs);
+      }, SILENT_RETRY_INTERVAL_MS);
       return;
     }
 
     this.clearConnectTimers();
     const map: Record<string, string> = {
       'unavailable-id': '该房间码已被占用，请更换房间码或随机生成。',
-      'peer-unavailable': '未找到该房间，请确认房主已建房且房间码输入正确。',
+      'peer-unavailable': `已重试 ${MAX_CONNECT_RETRIES} 次仍未找到房间 ${roomCode}（${buildHostPeerId(roomCode)}），请确认房主页面处于打开状态且房间码正确。`,
       network: '无法连接到信令服务器，请检查网络或尝试中继模式重试。',
       'server-error': 'PeerJS 公共信令服务暂时繁忙，请稍后重试。',
       'browser-incompatible': '当前浏览器不支持 WebRTC 点对点联机。',
@@ -966,6 +1077,7 @@ export class VillaNetwork {
 
   private teardownPeerOnly(): void {
     this.clearConnectTimers();
+    this.clearHostWatchdog();
     this.stopHeartbeat();
     if (this.mediaCall) {
       try {

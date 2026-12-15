@@ -458,7 +458,7 @@ export class VillaHud {
       </div>
 
       <div class="room-section">
-        <h4>🌐 PeerJS WebRTC 联机（STUN + 免费 TURN 中继兜底 · <code>${ROOM_PREFIX}XXXX</code>）</h4>
+        <h4>🌐 PeerJS WebRTC 联机（直连优先 + TURN 中继兜底 · <code>${ROOM_PREFIX}xxxx</code>）</h4>
         ${
           status.phase === 'waiting' || status.phase === 'connected' || status.phase === 'creating' || status.phase === 'connecting'
             ? `
@@ -496,7 +496,7 @@ export class VillaHud {
             <button type="button" class="btn-primary full-w" id="rm-create">🏠 创建双人别墅房间（我是房主）</button>
           </div>
           <div class="inline-row">
-            <input type="text" id="rm-join-code" placeholder="输入伙伴的 4 位房间码 (如 A7K9)" maxlength="18" />
+            <input type="text" id="rm-join-code" value="${this.escape(status.roomCode || new URLSearchParams(window.location.search).get('room') || '')}" placeholder="输入伙伴的 4 位房间码 (如 A7K9)" maxlength="18" />
             <button type="button" class="btn-warm" id="rm-join" style="flex-shrink:0;">🚪 加入房间</button>
           </div>
         `

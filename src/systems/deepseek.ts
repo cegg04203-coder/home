@@ -1,0 +1,303 @@
+import { formatFloorCode, type FloorId, type TimeOfDay, type WeatherType } from '../types';
+
+/**
+ * Built-in DeepSeek Chat client for playful cozy villa interactions:
+ * - Pictionary semantic referee & 20s humorous non-spoiler hints
+ * - 1F window orange cat & retro radio daily fortune / weather broadcast
+ * - 1st-person face-to-face dining conversation topics
+ *
+ * Strictly enforces max_tokens <= 120, 6s timeout, local throttling,
+ * and seamless local fallback so game flow is NEVER blocked.
+ */
+
+export const DEFAULT_DEEPSEEK_API_KEY = (
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_DEEPSEEK_API_KEY ?? ''
+).trim();
+export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-chat';
+
+const AI_CONFIG_KEY = 'villa_150_ai_cfg_v2';
+const LEGACY_AI_CONFIG_KEY = 'villa_150_ai_judge_cfg_v1';
+const REQUEST_TIMEOUT_MS = 6000;
+const MAX_TOKENS_CAP = 120;
+
+export interface AiConfig {
+  enabled: boolean;
+  customApiKey: string;
+  baseUrl: string;
+  model: string;
+}
+
+export interface VillaEnvContext {
+  floor: FloorId;
+  timeOfDay: TimeOfDay;
+  weather: WeatherType;
+  isChristmas: boolean;
+  playerName?: string;
+}
+
+const lastCallAtMap = new Map<string, number>();
+const inFlightMap = new Map<string, Promise<string | null>>();
+
+export function loadAiConfig(): AiConfig {
+  try {
+    const raw = localStorage.getItem(AI_CONFIG_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<AiConfig>;
+      return {
+        enabled: p.enabled !== false,
+        customApiKey: typeof p.customApiKey === 'string' ? p.customApiKey.trim() : '',
+        baseUrl:
+          typeof p.baseUrl === 'string' && p.baseUrl.trim()
+            ? p.baseUrl.trim().replace(/\/+$/, '')
+            : DEFAULT_DEEPSEEK_BASE_URL,
+        model: typeof p.model === 'string' && p.model.trim() ? p.model.trim() : DEFAULT_DEEPSEEK_MODEL,
+      };
+    }
+    // Migrate legacy v1 config if user had saved a custom key earlier
+    const legacyRaw = localStorage.getItem(LEGACY_AI_CONFIG_KEY);
+    if (legacyRaw) {
+      const lp = JSON.parse(legacyRaw) as { apiKey?: string; baseUrl?: string; model?: string };
+      return {
+        enabled: true,
+        customApiKey: typeof lp.apiKey === 'string' ? lp.apiKey.trim() : '',
+        baseUrl:
+          typeof lp.baseUrl === 'string' && lp.baseUrl.trim()
+            ? lp.baseUrl.trim().replace(/\/+$/, '')
+            : DEFAULT_DEEPSEEK_BASE_URL,
+        model: typeof lp.model === 'string' && lp.model.trim() ? lp.model.trim() : DEFAULT_DEEPSEEK_MODEL,
+      };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return {
+    enabled: true,
+    customApiKey: '',
+    baseUrl: DEFAULT_DEEPSEEK_BASE_URL,
+    model: DEFAULT_DEEPSEEK_MODEL,
+  };
+}
+
+export function saveAiConfig(cfg: AiConfig): void {
+  try {
+    localStorage.setItem(
+      AI_CONFIG_KEY,
+      JSON.stringify({
+        enabled: Boolean(cfg.enabled),
+        customApiKey: cfg.customApiKey.trim(),
+        baseUrl: (cfg.baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL).replace(/\/+$/, ''),
+        model: cfg.model.trim() || DEFAULT_DEEPSEEK_MODEL,
+      })
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function getEffectiveApiKey(cfg?: AiConfig): string {
+  const c = cfg ?? loadAiConfig();
+  if (!c.enabled) return '';
+  return c.customApiKey.trim() || DEFAULT_DEEPSEEK_API_KEY;
+}
+
+export function isAiEnabled(cfg?: AiConfig): boolean {
+  return Boolean(getEffectiveApiKey(cfg));
+}
+
+interface ChatCompletionMsg {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export async function callDeepSeekChat(
+  messages: ChatCompletionMsg[],
+  opts?: {
+    maxTokens?: number;
+    temperature?: number;
+    throttleKey?: string;
+    throttleMs?: number;
+    config?: AiConfig;
+  }
+): Promise<string | null> {
+  const cfg = opts?.config ?? loadAiConfig();
+  const apiKey = getEffectiveApiKey(cfg);
+  if (!apiKey) return null;
+
+  const key = opts?.throttleKey ?? '';
+  const throttleMs = opts?.throttleMs ?? 0;
+  if (key) {
+    const existing = inFlightMap.get(key);
+    if (existing) return existing;
+    const prevAt = lastCallAtMap.get(key) ?? 0;
+    if (throttleMs > 0 && Date.now() - prevAt < throttleMs) {
+      return null;
+    }
+    lastCallAtMap.set(key, Date.now());
+  }
+
+  const run = async (): Promise<string | null> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const endpoint = cfg.baseUrl.endsWith('/chat/completions')
+        ? cfg.baseUrl
+        : `${cfg.baseUrl}/chat/completions`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: cfg.model || DEFAULT_DEEPSEEK_MODEL,
+          temperature: opts?.temperature ?? 0.75,
+          max_tokens: Math.min(MAX_TOKENS_CAP, Math.max(8, opts?.maxTokens ?? 96)),
+          messages,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const text = (data.choices?.[0]?.message?.content ?? '').trim();
+      return text || null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (key) inFlightMap.delete(key);
+    }
+  };
+
+  const p = run();
+  if (key) inFlightMap.set(key, p);
+  return p;
+}
+
+function describeEnv(ctx: VillaEnvContext): string {
+  const floorName =
+    ctx.floor === 0
+      ? 'B1地下私密听音室'
+      : ctx.floor === 1
+        ? '1F暖木大客厅与开放厨房'
+        : ctx.floor === 2
+          ? '2F主卧画廊与观景阳台'
+          : '3F阁楼书房与观星露台';
+  const tod = ctx.timeOfDay === 'day' ? '白天晴光' : ctx.timeOfDay === 'dusk' ? '温柔黄昏' : '静谧深夜';
+  const weather = ctx.weather === 'clear' ? '晴朗微风' : ctx.weather === 'rain' ? '细雨敲窗' : '冬日飘雪';
+  const fest = ctx.isChristmas ? '，屋里正亮着温暖的圣诞树彩灯' : '';
+  return `${formatFloorCode(ctx.floor)} ${floorName}，${tod}，窗外${weather}${fest}`;
+}
+
+function pickRandom<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+// === Scene 2A: 1F Window Orange Cat Cozy Line ===
+const LOCAL_CAT_LINES = [
+  '喵呜～ 踩踩你的手心，今天也要像晒太阳一样松软开心哦 🧡',
+  '呼噜呼噜～ 窗边这个位置留给你一半，一起听风发呆吧 🐱',
+  '咪～ 偷偷告诉你，厨房刚飘来的香气我闻到啦 ✨',
+  '蹭蹭～ 不管窗外晴雨，小橘猫永远在落地窗边等你回家 💛',
+  '喵～ 今天给你颁发一枚“全别墅最温柔铲屎官”小红花 🌼',
+];
+
+const LOCAL_CAT_XMAS_LINES = [
+  '喵呜🎄 圣诞树上的小彩灯晃呀晃，差点忍不住伸爪拍一下～',
+  '呼噜～ 下雪天最适合窝在暖木地板上一起喝热可可啦 ❄️🐱',
+  '咪！圣诞老人要是钻壁炉进来，我一定先帮你们要两份小鱼干 🎅',
+];
+
+export async function generateCatCozyLine(ctx: VillaEnvContext): Promise<{ text: string; fromAi: boolean }> {
+  const envDesc = describeEnv(ctx);
+  const reply = await callDeepSeekChat(
+    [
+      {
+        role: 'system',
+        content:
+          '你是一只住在治愈系像素暖木大别墅 1F 落地窗边的可爱橘猫。用第一人称“喵/呼噜”语气写一句简短温暖、俏皮治愈的互动台词，结合当前楼层、昼夜天气或圣诞氛围。严格不超过28个中文字，只输出台词本身，不加引号。',
+      },
+      {
+        role: 'user',
+        content: `玩家${ctx.playerName || '主人'}刚刚摸了摸你。当前场景：${envDesc}。`,
+      },
+    ],
+    { maxTokens: 64, temperature: 0.9, throttleKey: 'cat_pet', throttleMs: 4000 }
+  );
+
+  if (reply) {
+    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 42), fromAi: true };
+  }
+  const pool = ctx.isChristmas ? [...LOCAL_CAT_XMAS_LINES, ...LOCAL_CAT_LINES] : LOCAL_CAT_LINES;
+  return { text: pickRandom(pool), fromAi: false };
+}
+
+// === Scene 2B: Retro Radio Daily Healing Fortune & Weather Broadcast ===
+const LOCAL_RADIO_FORTUNES = [
+  '📻 【暖木电台 · 上上签】今日宜慢煮一杯热拿铁、把烦恼折成纸飞机丢出窗外，好运正顺着微风敲门～',
+  '📻 【治愈气象台】窗外云朵软绵绵，适合窝在客厅沙发下一盘五子棋，把琐碎日常过成发光的小日子 ✨',
+  '📻 【今日小确幸签】心软的人总会遇到温柔回音，今晚不妨去三楼观星露台看看猎户座，许个小小愿望吧 🌠',
+  '📻 【复古电台播报】壁炉火光与轻柔雨声已就位，宜和身边的人共享一块草莓奶油蛋糕，甜度刚好 🍰',
+];
+
+export async function generateRadioBroadcast(ctx: VillaEnvContext): Promise<{ text: string; fromAi: boolean }> {
+  const envDesc = describeEnv(ctx);
+  const reply = await callDeepSeekChat(
+    [
+      {
+        role: 'system',
+        content:
+          '你是治愈系四层暖木像素别墅里的复古电台主播。请生成一条简短温暖的「今日治愈签 + 室内天气播报」，结合当前楼层、昼夜、天气或圣诞节日气氛。控制在48个中文字以内，语气像温柔的电台晚安/午后广播，可带1-2个合适emoji。',
+      },
+      {
+        role: 'user',
+        content: `听众：${ctx.playerName || '小屋住客'}。当前别墅实况：${envDesc}。请播报今日治愈签：`,
+      },
+    ],
+    { maxTokens: 110, temperature: 0.85, throttleKey: 'radio_fortune', throttleMs: 3000 }
+  );
+
+  if (reply) {
+    return { text: reply.slice(0, 88), fromAi: true };
+  }
+  return { text: pickRandom(LOCAL_RADIO_FORTUNES), fromAi: false };
+}
+
+// === Scene 3: 1st-Person Face-to-Face Dining Conversation Topic ===
+const LOCAL_DINING_TOPICS = [
+  '如果现在可以瞬移去世界任何一个角落吃一顿晚饭，你最想去哪里？',
+  '最近有没有一件很小、但让你突然觉得“生活真可爱”的瞬间？',
+  '如果要给今晚餐桌上的美食打分，再配一首背景音乐，你会选哪首歌？',
+  '小时候最念念不忘的一道家常菜或路边摊小吃是什么呀？',
+  '如果这栋暖木别墅可以再加建一个神秘房间，你最想设计成什么？',
+  '下雨天和下雪天二选一，你更想窝在屋里喝热可可还是看老电影？',
+  '今年剩下的日子里，有没有一件最想一起完成的小心愿？',
+];
+
+export async function generateDiningTopic(
+  ctx: VillaEnvContext & { dishes: string[]; withPartner: boolean }
+): Promise<{ text: string; fromAi: boolean }> {
+  const envDesc = describeEnv(ctx);
+  const dishDesc = ctx.dishes.length > 0 ? `桌上摆着：${ctx.dishes.join('、')}` : '桌上正点着暖黄烛光';
+  const reply = await callDeepSeekChat(
+    [
+      {
+        role: 'system',
+        content:
+          '你是双人治愈系像素别墅的餐桌氛围小助手。请生成一个轻松、温暖、能引发双方愉快聊天的“今日餐桌话题”提问。严格不超过34个中文字，只输出这一句自然有趣的问题，不加编号或前后缀。',
+      },
+      {
+        role: 'user',
+        content: `两人正面对面坐在1F暖木餐桌旁。场景：${envDesc}；${dishDesc}。请给一个轻松有趣的话题：`,
+      },
+    ],
+    { maxTokens: 80, temperature: 0.95, throttleKey: 'dining_topic', throttleMs: 2500 }
+  );
+
+  if (reply) {
+    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 60), fromAi: true };
+  }
+  return { text: pickRandom(LOCAL_DINING_TOPICS), fromAi: false };
+}

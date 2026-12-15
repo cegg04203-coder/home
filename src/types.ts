@@ -135,12 +135,15 @@ export interface MemoryCardItem {
   accent: string;
   flipped: boolean;
   matched: boolean;
+  matchedAt?: number;
   matchedBy?: 'host' | 'guest' | 'solo';
 }
 
+export type MemoryGridSize = '4x6' | '5x6' | '6x6';
+
 export interface MemoryGameState {
   theme: 'villa' | 'christmas' | 'desserts' | 'nature';
-  gridSize: '4x4' | '5x4';
+  gridSize: MemoryGridSize;
   turnMode: 'bonus_turn' | 'alternate';
   phase: 'playing' | 'finished';
   cards: MemoryCardItem[];
@@ -151,6 +154,7 @@ export interface MemoryGameState {
   maxCombo: number;
   moves: number;
   lastMatchedName: string;
+  lastMatchedIcon?: string;
   lastMatchedAt: number;
   lockUntil: number;
   round: number;

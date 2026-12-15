@@ -20,6 +20,7 @@ export interface DiningViewCallbacks {
   onTakeBite: (preferredSlot?: number) => { ate: boolean; reactionText?: string; slotIndex?: number };
   onClearEmptyPlates: () => void;
   onPetCat: () => void;
+  onGenerateDiningTopic: () => Promise<{ text: string; fromAi: boolean }>;
   onSendChat: (text: string) => void;
   onEmote: (emote: EmoteId) => void;
   onClose: () => void;
@@ -60,8 +61,11 @@ export class DiningFirstPersonView {
   private titleEl: HTMLDivElement;
   private eatBtn: HTMLButtonElement;
   private clearBtn: HTMLButtonElement;
+  private topicBtn: HTMLButtonElement;
+  private topicBannerEl: HTMLDivElement;
   private chatInput: HTMLInputElement;
   private cb: DiningViewCallbacks;
+  private topicBusy = false;
 
   private isOpen = false;
   private rafId: number | null = null;
@@ -92,6 +96,7 @@ export class DiningFirstPersonView {
       <div class="dining-fp-top">
         <div class="dining-fp-title" id="dining-fp-title">🍽️ 面对面餐桌视角</div>
         <div class="dining-fp-top-actions">
+          <button type="button" class="btn-warm dining-fp-btn" id="dining-fp-topic">💬 今日餐桌话题</button>
           <button type="button" class="btn-warm dining-fp-btn" id="dining-fp-eat">🍽️ 品尝一口</button>
           <button type="button" class="btn-secondary dining-fp-btn hidden" id="dining-fp-clear">🧹 收拾空盘</button>
           <button type="button" class="btn-primary dining-fp-btn" id="dining-fp-exit">↩ 切回 2.5D 别墅</button>
@@ -100,6 +105,7 @@ export class DiningFirstPersonView {
 
       <div class="dining-fp-stage">
         <canvas id="dining-fp-canvas"></canvas>
+        <div class="dining-topic-ribbon hidden" id="dining-topic-ribbon"></div>
       </div>
 
       <div class="dining-fp-bottom">
@@ -122,6 +128,8 @@ export class DiningFirstPersonView {
     this.titleEl = this.overlay.querySelector<HTMLDivElement>('#dining-fp-title')!;
     this.eatBtn = this.overlay.querySelector<HTMLButtonElement>('#dining-fp-eat')!;
     this.clearBtn = this.overlay.querySelector<HTMLButtonElement>('#dining-fp-clear')!;
+    this.topicBtn = this.overlay.querySelector<HTMLButtonElement>('#dining-fp-topic')!;
+    this.topicBannerEl = this.overlay.querySelector<HTMLDivElement>('#dining-topic-ribbon')!;
     this.chatInput = this.overlay.querySelector<HTMLInputElement>('#dining-fp-chat-input')!;
 
     this.overlay.querySelector('#dining-fp-exit')!.addEventListener('click', () => this.close());
@@ -129,6 +137,22 @@ export class DiningFirstPersonView {
     this.clearBtn.addEventListener('click', () => {
       this.cb.onClearEmptyPlates();
       this.syncTopControls();
+    });
+    this.topicBtn.addEventListener('click', async () => {
+      if (this.topicBusy) return;
+      this.topicBusy = true;
+      this.topicBtn.disabled = true;
+      this.topicBtn.textContent = '✨ 思考话题中...';
+      try {
+        const res = await this.cb.onGenerateDiningTopic();
+        this.topicBannerEl.textContent = `💬 今日餐桌话题：${res.text}`;
+        this.topicBannerEl.classList.remove('hidden');
+        this.spawnBurst(this.canvas.clientWidth * 0.5, this.canvas.clientHeight * 0.25, 'sparkle', 8);
+      } finally {
+        this.topicBusy = false;
+        this.topicBtn.disabled = false;
+        this.topicBtn.textContent = '💬 今日餐桌话题';
+      }
     });
 
     this.overlay.querySelectorAll<HTMLButtonElement>('[data-fp-emote]').forEach((btn) => {

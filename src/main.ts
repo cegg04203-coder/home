@@ -40,6 +40,12 @@ import { VillaFeatureModals } from './ui/modals';
 import { DiningFirstPersonView } from './ui/diningView';
 import { getFoodDef } from './data/foodCatalog';
 import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './systems/pictionaryJudge';
+import {
+  generateCatCozyLine,
+  generateDiningTopic,
+  generateRadioBroadcast,
+  isAiEnabled,
+} from './systems/deepseek';
 
 const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
@@ -138,7 +144,7 @@ class VillaApp {
       },
       gomoku: createInitialGomoku(),
       pictionary: createInitialPictionary(),
-      memory: createMemoryGame(isChristmasActive(save.christmasMode) ? 'christmas' : 'villa', '4x4', 'bonus_turn', 1),
+      memory: createMemoryGame(isChristmasActive(save.christmasMode) ? 'christmas' : 'villa', '5x6', 'bonus_turn', 1),
       catLastPetAt: 0,
       lastWishAt: 0,
     };
@@ -407,7 +413,11 @@ class VillaApp {
         if (this.localPlayer.floor === 1) {
           this.renderer.spawnBurst(19.3, 4.3, 'heart', 7);
         }
-        this.toast(`🧡 ${packet.byName} 摸了摸窗边的小橘猫，橘猫开心地打呼噜～`);
+        this.toast(
+          packet.catLine
+            ? `🐱 ${packet.byName} 摸了摸小橘猫：「${packet.catLine}」`
+            : `🧡 ${packet.byName} 摸了摸窗边的小橘猫，橘猫开心地打呼噜～`
+        );
         break;
       }
       case 'STAR_WISH': {
@@ -554,6 +564,7 @@ class VillaApp {
         this.miniGames.refresh();
       },
       onSendChatGuess: (text) => this.sendChat(text),
+      onBroadcastSystemHint: (hintText) => this.broadcastSystemNotice(hintText),
       onCollectPainting: (painting) => this.addPaintingToGallery(painting),
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
@@ -732,6 +743,18 @@ class VillaApp {
         this.world.radio = { ...this.world.radio, trackPlaying: nextPlaying };
         this.network.send({ type: 'RADIO_UPDATE', radio: this.world.radio });
       },
+      onRequestRadioFortune: async () => {
+        return generateRadioBroadcast({
+          floor: this.localPlayer.floor,
+          timeOfDay: this.world.timeOfDay,
+          weather: this.world.weather,
+          isChristmas: isChristmasActive(this.world.christmasMode),
+          playerName: this.localPlayer.name,
+        });
+      },
+      onShareRadioFortune: (text) => {
+        this.broadcastSystemNotice(`📻 ${this.localPlayer.name} 分享了今日电台治愈签：${text}`);
+      },
       onAddNote: (text, color) => {
         const note: StickyNote = {
           id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -783,6 +806,26 @@ class VillaApp {
       onTakeBite: (preferredSlot) => this.takeBiteAtTable(preferredSlot),
       onClearEmptyPlates: () => this.clearEmptyPlates(),
       onPetCat: () => this.petCatAction(19.3, 4.3),
+      onGenerateDiningTopic: async () => {
+        const dishes = this.world.tableItems.map((t) => getFoodDef(t.item).name);
+        const withPartner = Boolean(
+          this.remotePlayer &&
+            this.remotePlayer.floor === 1 &&
+            (this.remotePlayer.seatId === 'f1_chair_nw' || this.remotePlayer.seatId === 'f1_chair_se')
+        );
+        const res = await generateDiningTopic({
+          floor: this.localPlayer.floor,
+          timeOfDay: this.world.timeOfDay,
+          weather: this.world.weather,
+          isChristmas: isChristmasActive(this.world.christmasMode),
+          playerName: this.localPlayer.name,
+          dishes,
+          withPartner,
+        });
+        this.audio.playPop(680);
+        this.broadcastSystemNotice(`💬 今日餐桌话题：${res.text}`);
+        return res;
+      },
       onSendChat: (text) => this.sendChat(text),
       onEmote: (emote) => this.triggerEmote(emote),
       onClose: () => {},
@@ -1003,14 +1046,46 @@ class VillaApp {
   }
 
   private petCatAction(fxX: number, fxY: number): void {
-    this.world.catLastPetAt = Date.now();
+    const petAt = Date.now();
+    this.world.catLastPetAt = petAt;
     this.audio.playCatPurr();
     this.renderer.spawnBurst(fxX, fxY, 'heart', 8);
     this.localPlayer.bubbleText = '乖橘猫，摸摸头～ 🧡';
     this.localPlayer.bubbleUntil = Date.now() + 3400;
-    this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: this.world.catLastPetAt });
+    this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: petAt });
     this.syncPlayerNow();
     this.toast('🐱 橘猫眯起眼睛蹭了蹭你的手心，冒出一串爱心！');
+
+    // Non-blocking built-in DeepSeek (or contextual local fallback) cozy cat reply!
+    void generateCatCozyLine({
+      floor: this.localPlayer.floor,
+      timeOfDay: this.world.timeOfDay,
+      weather: this.world.weather,
+      isChristmas: isChristmasActive(this.world.christmasMode),
+      playerName: this.localPlayer.name,
+    }).then((res) => {
+      if (this.world.catLastPetAt !== petAt) return;
+      this.localPlayer.bubbleText = `🐱 ${res.text}`;
+      this.localPlayer.bubbleUntil = Date.now() + 5200;
+      this.toast(`🐱 小橘猫：「${res.text}」`);
+      this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: petAt, catLine: res.text });
+      this.syncPlayerNow();
+    });
+  }
+
+  private broadcastSystemNotice(text: string): void {
+    this.pushSystemChat(text);
+    this.network.send({
+      type: 'CHAT',
+      message: {
+        id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        senderId: 'system',
+        senderName: '系统',
+        text,
+        timestamp: Date.now(),
+        system: true,
+      },
+    });
   }
 
   private takeBiteAtTable(
@@ -1427,10 +1502,10 @@ class VillaApp {
       return;
     }
 
-    // 2. Optional DeepSeek-compatible AI semantic referee (drawer or solo evaluates if configured)
+    // 2. Built-in DeepSeek AI semantic referee (drawer or solo evaluates whenever enabled!)
     const canRunAiJudge = role === 'solo' || pic.drawerRole === role;
     const aiCfg = loadAiJudgeConfig();
-    if (canRunAiJudge && aiCfg.apiKey) {
+    if (canRunAiJudge && isAiEnabled(aiCfg)) {
       const roundStartedAt = pic.startedAt;
       const targetWord = pic.word;
       void judgeGuessWithAi(text, targetWord, aiCfg).then((ok) => {
