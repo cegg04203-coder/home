@@ -24,6 +24,15 @@ import {
   toDateKey,
 } from '../systems/calendar';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
+import {
+  FOOD_CATALOG,
+  getFoodDef,
+  getFoodsByCategory,
+  type FoodCategory,
+  type FoodDef,
+  type FoodId,
+} from '../data/foodCatalog';
+import { drawPixelFood } from '../engine/foodRenderer';
 
 interface CellarCurio {
   id: string;
@@ -192,12 +201,12 @@ export class VillaFeatureModals {
   private easelTool: 'pen' | 'eraser' | 'bucket' = 'pen';
   private easelUndo: string[][] = [];
 
-  // Step-by-step crafting state
-  private craftStation: 'drink' | 'dessert' = 'drink';
-  private craftRecipe: Exclude<HeldItem, 'none'> = 'coffee';
-  private craftStep: 0 | 1 | 2 = 0;
-  private craftBusy = false;
-  private craftTimer: number | null = null;
+  // Dual-mode culinary crafting state
+  private craftCategory: FoodCategory = 'drinks';
+  private craftingFood: FoodDef | null = null;
+  private craftCompletedFood: FoodDef | null = null;
+  private craftRafId: number | null = null;
+  private craftSkipRequested = false;
 
   constructor(hooks: FeatureModalsHooks) {
     this.hooks = hooks;
@@ -219,11 +228,13 @@ export class VillaFeatureModals {
 
   public close(): void {
     const wasElevator = this.currentModal === 'elevator';
-    if (this.craftTimer !== null) {
-      clearInterval(this.craftTimer);
-      this.craftTimer = null;
+    if (this.craftRafId !== null) {
+      cancelAnimationFrame(this.craftRafId);
+      this.craftRafId = null;
     }
-    this.craftBusy = false;
+    this.craftingFood = null;
+    this.craftCompletedFood = null;
+    this.craftSkipRequested = false;
     this.currentModal = 'none';
     this.overlay.classList.add('hidden');
     if (wasElevator) {
@@ -750,226 +761,429 @@ export class VillaFeatureModals {
     });
   }
 
-  // === C. Step-by-Step Kitchen Crafting Modal (Classic + Christmas Limited Recipes!) ===
+  // === C. Dual-Mode 16-Item Culinary Kitchen Modal (Animated Craft + Instant Quick-Take!) ===
   public openCraft(station: 'coffee' | 'cake'): void {
     this.currentModal = 'craft';
-    this.craftStation = station === 'coffee' ? 'drink' : 'dessert';
-    this.craftRecipe = station === 'coffee' ? 'coffee' : 'cake';
-    this.craftStep = 0;
-    this.craftBusy = false;
-    if (this.craftTimer !== null) {
-      clearInterval(this.craftTimer);
-      this.craftTimer = null;
+    this.craftCategory = station === 'coffee' ? 'drinks' : 'desserts';
+    this.craftingFood = null;
+    this.craftCompletedFood = null;
+    this.craftSkipRequested = false;
+    if (this.craftRafId !== null) {
+      cancelAnimationFrame(this.craftRafId);
+      this.craftRafId = null;
     }
     this.overlay.classList.remove('hidden');
     this.renderCraftModal();
   }
 
-  private renderCraftModal(progressPct = 0, progressNote = ''): void {
-    const isDrink = this.craftStation === 'drink';
-    const recipe = this.craftRecipe;
-    const title = isDrink ? '☕ 意式饮品吧 · 分步手冲热饮' : '🍰 甜品烘焙台 · 分步手作甜点';
+  private renderCraftModal(): void {
+    if (this.craftRafId !== null) {
+      cancelAnimationFrame(this.craftRafId);
+      this.craftRafId = null;
+    }
 
-    const recipeSpec = {
-      coffee: {
-        s1: {
-          title: '步骤 1 · 研磨咖啡豆与意式萃取',
-          desc: '现磨深烘咖啡豆，9Bar 压力萃取香气四溢的浓缩 Espresso。',
-          btn: '☕ 开始研磨与萃取',
-          doing: '正在细磨咖啡豆并萃取金色浓缩油脂...',
-          sfx: 'grind' as const,
-        },
-        s2: {
-          title: '步骤 2 · 加热牛奶与丝滑拉花',
-          desc: '蒸汽棒打发出绵密微泡热奶，缓缓注入浓缩咖啡勾勒爱心拉花。',
-          btn: '🥛 加热鲜奶并拉花',
-          doing: '蒸汽滋滋作响，绵密热奶正在融合拉花...',
-          sfx: 'steam' as const,
-        },
-        icon: '☕✨',
-        doneText: '一杯带着爱心拉花的热拿铁做好啦！',
-        pickupBtn: '☕ 端起热拿铁（走到餐桌按 E 放下）',
-      },
-      mulled_cocoa: {
-        s1: {
-          title: '步骤 1 · 融化黑巧与肉桂慢煮',
-          desc: '将 70% 黑巧克力融进温热牛奶，投入一根暖香肉桂棒细火搅匀。',
-          btn: '🍫 慢煮肉桂热可可',
-          doing: '浓郁可可与肉桂香气缓缓弥漫厨房...',
-          sfx: 'mix' as const,
-        },
-        s2: {
-          title: '步骤 2 · 铺满烤棉花糖与拐杖糖点缀',
-          desc: '舀上一大勺微焦棉花糖奶盖，插上一支圣诞红白拐杖糖！',
-          btn: '🎄 装饰棉花糖与拐杖糖',
-          doing: '正在铺上蓬松棉花糖并挂上圣诞拐杖糖...',
-          sfx: 'steam' as const,
-        },
-        icon: '🎄☕',
-        doneText: '一杯圣诞限定肉桂棉花糖热可可完成啦！',
-        pickupBtn: '🎄 端起圣诞热可可（走到餐桌按 E 放下）',
-      },
-      cake: {
-        s1: {
-          title: '步骤 1 · 准备海绵面糊与鲜切草莓',
-          desc: '打发鸡蛋牛奶面糊，挑选饱满香甜的新鲜草莓切片备用。',
-          btn: '🥣 搅拌面糊并切草莓',
-          doing: '正在轻柔搅拌海绵面糊并切好草莓片...',
-          sfx: 'mix' as const,
-        },
-        s2: {
-          title: '步骤 2 · 暖炉烘烤与抹奶油装饰',
-          desc: '送入烤箱烘烤出松软戚风胚，厚涂动物淡奶油并点缀整颗大草莓。',
-          btn: '🎂 烘烤并抹奶油装饰',
-          doing: '烤箱散发出暖甜香气，正在抹平奶油装饰草莓...',
-          sfx: 'bake' as const,
-        },
-        icon: '🍰🍓',
-        doneText: '一块松软香甜的草莓奶油蛋糕做好啦！',
-        pickupBtn: '🍰 端起草莓蛋糕（走到餐桌按 E 放下）',
-      },
-      gingerbread: {
-        s1: {
-          title: '步骤 1 · 调配姜饼香料与可可蛋糕卷',
-          desc: '揉合温暖姜粉、蜂蜜与浓郁可可粉，卷出松软的树桩蛋糕胚。',
-          btn: '🍪 烘焙圣诞姜饼蛋糕卷',
-          doing: '烤箱飘出暖呼呼的姜饼与黑巧甜香...',
-          sfx: 'bake' as const,
-        },
-        s2: {
-          title: '步骤 2 · 轻撒糖霜白雪与冬青浆果',
-          desc: '筛上一层细腻糖粉模拟冬夜落雪，再放上翠绿冬青叶与小红果！',
-          btn: '❄️ 撒上糖霜白雪与冬青果',
-          doing: '细腻的糖霜白雪轻轻落在树桩蛋糕上...',
-          sfx: 'mix' as const,
-        },
-        icon: '🎄🍰',
-        doneText: '一份圣诞限定姜饼树桩蛋糕做好啦！',
-        pickupBtn: '🎄 端起圣诞树桩蛋糕（走到餐桌按 E 放下）',
-      },
-    }[recipe];
-
-    const tabsHtml = isDrink
-      ? `
-        <div class="recipe-tabs">
-          <button type="button" class="tab-btn ${recipe === 'coffee' ? 'active' : ''}" data-recipe="coffee">☕ 经典热拿铁</button>
-          <button type="button" class="tab-btn ${recipe === 'mulled_cocoa' ? 'active' : ''}" data-recipe="mulled_cocoa">🎄 圣诞肉桂热可可</button>
+    // 1. Finished Celebration State (after animated crafting)
+    if (this.craftCompletedFood) {
+      const food = this.craftCompletedFood;
+      this.card.className = 'modal-card';
+      this.card.innerHTML = `
+        <div class="modal-header">
+          <h3>✨ 料理出炉 · ${food.name}</h3>
+          <button type="button" class="icon-close-btn" data-close>✕</button>
         </div>
-      `
-      : `
-        <div class="recipe-tabs">
-          <button type="button" class="tab-btn ${recipe === 'cake' ? 'active' : ''}" data-recipe="cake">🍰 经典草莓蛋糕</button>
-          <button type="button" class="tab-btn ${recipe === 'gingerbread' ? 'active' : ''}" data-recipe="gingerbread">🎄 圣诞姜饼树桩蛋糕</button>
+        <div class="craft-finish-box craft-finish-rich">
+          <canvas id="craft-done-canvas" width="160" height="128" class="craft-done-canvas"></canvas>
+          <div class="craft-finish-title">${food.icon} ${food.name} 制作完成！</div>
+          <p class="modal-desc" style="text-align:center; margin-bottom:12px;">${food.desc}</p>
+          <button type="button" class="btn-primary full-w" id="craft-pickup">🍽️ 端起「${food.name}」（走到餐桌按 E 摆盘）</button>
+          <button type="button" class="btn-secondary full-w" id="craft-back-menu" style="margin-top:8px;">← 返回厨房菜单继续挑选</button>
+        </div>
+      `;
+      const doneCanvas = this.card.querySelector<HTMLCanvasElement>('#craft-done-canvas')!;
+      const dctx = doneCanvas.getContext('2d')!;
+      dctx.imageSmoothingEnabled = false;
+      drawPixelFood(dctx, food.id, 80, 74, 0, { bitesLeft: 3, scale: 2.8, showPlaceSetting: true });
+
+      this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+      this.card.querySelector('#craft-pickup')!.addEventListener('click', () => {
+        const id = food.id;
+        this.close();
+        this.hooks.onCraftComplete(id);
+      });
+      this.card.querySelector('#craft-back-menu')!.addEventListener('click', () => {
+        this.craftCompletedFood = null;
+        this.renderCraftModal();
+      });
+      return;
+    }
+
+    // 2. Animated Culinary Prep Stage (3.4s tabletop process + circular progress ring!)
+    if (this.craftingFood) {
+      const food = this.craftingFood;
+      const circ = 2 * Math.PI * 40;
+      this.card.className = 'modal-card';
+      this.card.innerHTML = `
+        <div class="modal-header">
+          <h3>🔥 正在精细制作 · ${food.name}</h3>
+          <button type="button" class="icon-close-btn" data-close>✕</button>
+        </div>
+        <div class="craft-anim-stage">
+          <div class="craft-stage-top">
+            <canvas id="craft-anim-canvas" width="300" height="176" class="craft-anim-canvas"></canvas>
+            <div class="craft-ring-wrap">
+              <svg class="craft-ring-svg" viewBox="0 0 96 96">
+                <circle class="craft-ring-bg" cx="48" cy="48" r="40" />
+                <circle class="craft-ring-fg" id="craft-ring-fg" cx="48" cy="48" r="40"
+                  stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${circ.toFixed(1)}" />
+              </svg>
+              <div class="craft-ring-pct" id="craft-ring-pct">0%</div>
+            </div>
+          </div>
+
+          <div class="craft-stage-steps">
+            ${food.craftStages
+              .map(
+                (st, idx) => `
+              <div class="craft-stage-pill" data-cstage="${idx}">
+                <span class="cstage-dot">${idx + 1}</span>
+                <span>${st}</span>
+              </div>`
+              )
+              .join('')}
+          </div>
+
+          <button type="button" class="btn-warm full-w" id="craft-skip-now">⚡ 跳过剩余动画，直接端起成品</button>
         </div>
       `;
 
-    this.card.className = 'modal-card';
+      this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+      this.card.querySelector('#craft-skip-now')!.addEventListener('click', () => {
+        this.craftSkipRequested = true;
+      });
+
+      this.runCraftAnimationLoop(food, circ);
+      return;
+    }
+
+    // 3. Three-Category 16-Item Culinary Menu Catalog
+    const drinksCount = getFoodsByCategory('drinks').length;
+    const dessertsCount = getFoodsByCategory('desserts').length;
+    const mealsCount = getFoodsByCategory('meals').length;
+    const activeItems = getFoodsByCategory(this.craftCategory);
+
+    this.card.className = 'modal-card modal-wide';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>${title}</h3>
+        <h3>🍳 1F 暖木厨房料理台 · 16款治愈美食与特调</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
-      ${tabsHtml}
-      <div class="craft-steps">
-        <div class="craft-step-card ${this.craftStep >= 1 ? 'done' : 'active'}">
-          <div class="craft-step-head">
-            <span class="craft-badge">${this.craftStep >= 1 ? '✓' : '1'}</span>
-            <strong>${recipeSpec.s1.title}</strong>
-          </div>
-          <p>${recipeSpec.s1.desc}</p>
-          ${
-            this.craftStep === 0
-              ? `<button type="button" class="btn-primary full-w" id="craft-do-1" ${this.craftBusy ? 'disabled' : ''}>${recipeSpec.s1.btn}</button>`
-              : '<div class="craft-done-tag">✅ 已完成第一步</div>'
-          }
-        </div>
-
-        <div class="craft-step-card ${this.craftStep >= 2 ? 'done' : this.craftStep === 1 ? 'active' : 'locked'}">
-          <div class="craft-step-head">
-            <span class="craft-badge">${this.craftStep >= 2 ? '✓' : '2'}</span>
-            <strong>${recipeSpec.s2.title}</strong>
-          </div>
-          <p>${recipeSpec.s2.desc}</p>
-          ${
-            this.craftStep === 1
-              ? `<button type="button" class="btn-warm full-w" id="craft-do-2" ${this.craftBusy ? 'disabled' : ''}>${recipeSpec.s2.btn}</button>`
-              : this.craftStep >= 2
-                ? '<div class="craft-done-tag">✅ 装饰完成，香气扑鼻！</div>'
-                : '<div class="craft-lock-tag">请先完成步骤 1</div>'
-          }
-        </div>
-
-        ${
-          this.craftBusy
-            ? `
-          <div class="craft-progress-box">
-            <div class="craft-progress-label">${progressNote} (${Math.round(progressPct)}%)</div>
-            <div class="craft-progress-track">
-              <div class="craft-progress-fill" style="width:${progressPct}%"></div>
+      <p class="modal-desc" style="margin-bottom:10px;">
+        每道食物都支持「<strong>✨ 精细制作</strong>（台面动画 + 进度环与音效）」或「<strong>⚡ 一键取用</strong>（直接端起）」，放到餐桌后坐下可品尝并切换<strong>面对面餐桌视角</strong>！
+      </p>
+      <div class="culinary-tabs">
+        <button type="button" class="tab-btn ${this.craftCategory === 'drinks' ? 'active' : ''}" data-fcat="drinks">☕ 精品咖啡热饮 (${drinksCount})</button>
+        <button type="button" class="tab-btn ${this.craftCategory === 'desserts' ? 'active' : ''}" data-fcat="desserts">🍰 手作甜点烘焙 (${dessertsCount})</button>
+        <button type="button" class="tab-btn ${this.craftCategory === 'meals' ? 'active' : ''}" data-fcat="meals">🍝 暖心简餐主食 (${mealsCount})</button>
+      </div>
+      <div class="culinary-grid">
+        ${activeItems
+          .map(
+            (f) => `
+          <div class="culinary-card">
+            <div class="culinary-card-top">
+              <div class="culinary-thumb-box">
+                <canvas class="culinary-thumb" data-food-preview="${f.id}" width="64" height="52"></canvas>
+              </div>
+              <div class="culinary-info">
+                <div class="culinary-title-row">
+                  <strong>${f.name}</strong>
+                  ${f.seasonalTag ? `<span class="culinary-badge">${f.seasonalTag}</span>` : ''}
+                </div>
+                <p class="culinary-desc">${f.desc}</p>
+              </div>
+            </div>
+            <div class="culinary-actions">
+              <button type="button" class="btn-warm culinary-btn" data-craft-anim="${f.id}">✨ 精细制作</button>
+              <button type="button" class="btn-primary culinary-btn" data-craft-quick="${f.id}">⚡ 一键取用</button>
             </div>
           </div>
         `
-            : ''
-        }
-
-        ${
-          this.craftStep === 2
-            ? `
-          <div class="craft-finish-box">
-            <div class="craft-finish-icon">${recipeSpec.icon}</div>
-            <div class="craft-finish-text">${recipeSpec.doneText}</div>
-            <button type="button" class="btn-primary full-w" id="craft-pickup">${recipeSpec.pickupBtn}</button>
-          </div>
-        `
-            : ''
-        }
+          )
+          .join('')}
       </div>
     `;
 
+    // Render crisp Hi-Bit pixel food thumbnails on every card
+    this.card.querySelectorAll<HTMLCanvasElement>('[data-food-preview]').forEach((cv) => {
+      const fid = cv.dataset.foodPreview as FoodId;
+      const c = cv.getContext('2d');
+      if (!c) return;
+      c.imageSmoothingEnabled = false;
+      c.clearRect(0, 0, cv.width, cv.height);
+      drawPixelFood(c, fid, 32, 31, 0, { bitesLeft: 3, scale: 1.42, showPlaceSetting: false });
+    });
+
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
-    this.card.querySelectorAll<HTMLButtonElement>('[data-recipe]').forEach((b) => {
-      b.addEventListener('click', () => {
-        if (this.craftBusy) return;
-        this.craftRecipe = b.dataset.recipe as Exclude<HeldItem, 'none'>;
-        this.craftStep = 0;
+    this.card.querySelectorAll<HTMLButtonElement>('[data-fcat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.craftCategory = btn.dataset.fcat as FoodCategory;
         this.renderCraftModal();
       });
     });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-craft-anim]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.craftAnim as FoodId;
+        this.craftingFood = getFoodDef(fid);
+        this.craftSkipRequested = false;
+        this.renderCraftModal();
+      });
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-craft-quick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.craftQuick as FoodId;
+        this.close();
+        this.hooks.onCraftComplete(fid);
+      });
+    });
+  }
 
-    const runStep = (targetStep: 1 | 2, note: string, sfx: 'grind' | 'steam' | 'mix' | 'bake') => {
-      if (this.craftBusy) return;
-      this.craftBusy = true;
-      this.hooks.onCraftStepSfx(sfx);
-      const start = performance.now();
-      const durationMs = 1200;
-      this.renderCraftModal(5, note);
+  private runCraftAnimationLoop(food: FoodDef, circ: number): void {
+    const canvas = this.card.querySelector<HTMLCanvasElement>('#craft-anim-canvas');
+    const ringFg = this.card.querySelector<SVGCircleElement>('#craft-ring-fg');
+    const pctEl = this.card.querySelector<HTMLDivElement>('#craft-ring-pct');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
 
-      this.craftTimer = window.setInterval(() => {
-        const pct = Math.min(100, ((performance.now() - start) / durationMs) * 100);
-        const fill = this.card.querySelector<HTMLDivElement>('.craft-progress-fill');
-        const label = this.card.querySelector<HTMLDivElement>('.craft-progress-label');
-        if (fill) fill.style.width = `${pct}%`;
-        if (label) label.textContent = `${note} (${Math.round(pct)}%)`;
+    const totalMs = 3400;
+    const startMs = performance.now();
+    let lastStageIdx = -1;
 
-        if (pct >= 100) {
-          if (this.craftTimer !== null) {
-            clearInterval(this.craftTimer);
-            this.craftTimer = null;
-          }
-          this.craftBusy = false;
-          this.craftStep = targetStep;
-          this.renderCraftModal();
-        }
-      }, 45);
+    const triggerStageSfx = (stageIdx: number) => {
+      if (food.craftSfx === 'drink') {
+        this.hooks.onCraftStepSfx(stageIdx === 0 ? 'grind' : 'steam');
+      } else if (food.craftSfx === 'bake') {
+        this.hooks.onCraftStepSfx(stageIdx === 1 ? 'bake' : 'mix');
+      } else {
+        this.hooks.onCraftStepSfx(stageIdx === 2 ? 'steam' : 'bake');
+      }
     };
 
-    this.card.querySelector('#craft-do-1')?.addEventListener('click', () => runStep(1, recipeSpec.s1.doing, recipeSpec.s1.sfx));
-    this.card.querySelector('#craft-do-2')?.addEventListener('click', () => runStep(2, recipeSpec.s2.doing, recipeSpec.s2.sfx));
-    this.card.querySelector('#craft-pickup')?.addEventListener('click', () => {
-      const item = this.craftRecipe;
-      this.close();
-      this.hooks.onCraftComplete(item);
-    });
+    const tick = (nowMs: number) => {
+      if (this.currentModal !== 'craft' || !this.craftingFood) return;
+
+      if (this.craftSkipRequested) {
+        const id = food.id;
+        this.close();
+        this.hooks.onCraftComplete(id);
+        return;
+      }
+
+      const elapsed = nowMs - startMs;
+      const frac = Math.min(1, elapsed / totalMs);
+      const tSec = nowMs / 1000;
+      const stageIdx = frac < 0.34 ? 0 : frac < 0.68 ? 1 : 2;
+
+      if (stageIdx !== lastStageIdx) {
+        lastStageIdx = stageIdx;
+        triggerStageSfx(stageIdx);
+        this.card.querySelectorAll<HTMLDivElement>('[data-cstage]').forEach((el) => {
+          const i = Number(el.dataset.cstage);
+          el.classList.toggle('active', i === stageIdx);
+          el.classList.toggle('done', i < stageIdx);
+        });
+      }
+
+      if (ringFg) {
+        ringFg.style.strokeDashoffset = `${(circ * (1 - frac)).toFixed(1)}`;
+      }
+      if (pctEl) {
+        pctEl.textContent = `${Math.round(frac * 100)}%`;
+      }
+
+      this.drawCraftSceneCanvas(ctx, canvas.width, canvas.height, food, frac, stageIdx, tSec);
+
+      if (frac >= 1) {
+        this.craftRafId = null;
+        this.craftingFood = null;
+        this.craftCompletedFood = food;
+        this.renderCraftModal();
+        return;
+      }
+      this.craftRafId = requestAnimationFrame(tick);
+    };
+
+    this.craftRafId = requestAnimationFrame(tick);
+  }
+
+  private drawCraftSceneCanvas(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    food: FoodDef,
+    frac: number,
+    stageIdx: number,
+    tSec: number
+  ): void {
+    // Cozy warm kitchen tiled backsplash + oak counter
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+    bgGrad.addColorStop(0, '#f5e7ce');
+    bgGrad.addColorStop(0.68, '#e8d2ae');
+    bgGrad.addColorStop(0.68, '#b57b47');
+    bgGrad.addColorStop(1, '#8c5a30');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle kitchen tiles
+    ctx.strokeStyle = 'rgba(138, 96, 56, 0.16)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += 28) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h * 0.68);
+      ctx.stroke();
+    }
+    for (let y = 0; y < h * 0.68; y += 22) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // Countertop lip
+    ctx.fillStyle = '#5e3920';
+    ctx.fillRect(0, Math.round(h * 0.68), w, 4);
+
+    const cx = Math.round(w * 0.5);
+    const cy = Math.round(h * 0.68);
+
+    if (food.craftSfx === 'drink') {
+      // Vintage brass espresso machine on left-center with live vibration during stage 0
+      const shake = stageIdx === 0 ? Math.sin(tSec * 55) * 2.2 : 0;
+      const mx = cx - 42 + shake;
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(mx - 34, cy - 92, 68, 92);
+      ctx.fillStyle = '#c88c4b';
+      ctx.fillRect(mx - 31, cy - 89, 62, 86);
+      ctx.fillStyle = '#f2d39c';
+      ctx.fillRect(mx - 26, cy - 83, 52, 22);
+      // Pressure gauge
+      ctx.fillStyle = '#fff9ee';
+      ctx.beginPath();
+      ctx.arc(mx, cy - 72, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c43e3b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(mx, cy - 72);
+      ctx.lineTo(mx + Math.cos(tSec * 5) * 5, cy - 72 + Math.sin(tSec * 5) * 5);
+      ctx.stroke();
+      // Portafilter recess
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(mx - 24, cy - 55, 48, 44);
+      // Dripping golden espresso stream in stage 1
+      if (stageIdx >= 1) {
+        ctx.fillStyle = '#733f1e';
+        ctx.fillRect(mx - 2, cy - 50, 4, 24);
+        ctx.fillStyle = '#d69755';
+        ctx.fillRect(mx - 1, cy - 48 + Math.round((tSec * 36) % 18), 2, 5);
+      }
+      // Rising steam puffs & pitcher pour in stage 2
+      if (stageIdx === 2) {
+        for (let i = 0; i < 4; i++) {
+          const sy = cy - 42 - ((tSec * 32 + i * 16) % 44);
+          ctx.fillStyle = 'rgba(255, 250, 240, 0.72)';
+          ctx.beginPath();
+          ctx.arc(cx + 38 + Math.sin(tSec * 5 + i) * 7, sy, 5 + i, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Preview finished mug emerging on right side of counter
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, 0.35 + frac * 0.75);
+      drawPixelFood(ctx, food.id, cx + 44, cy - 12, tSec, { bitesLeft: 3, scale: 2.35, showPlaceSetting: true });
+      ctx.restore();
+    } else if (food.craftSfx === 'bake') {
+      // Cozy brick baking oven / mixing bowl animation
+      if (stageIdx === 0) {
+        // Mixing bowl with spinning whisk!
+        ctx.fillStyle = '#3a241b';
+        ctx.beginPath();
+        ctx.ellipse(cx - 32, cy - 16, 36, 22, 0, 0, Math.PI);
+        ctx.fill();
+        ctx.fillStyle = '#e8dfd2';
+        ctx.beginPath();
+        ctx.ellipse(cx - 32, cy - 18, 32, 18, 0, 0, Math.PI);
+        ctx.fill();
+        ctx.fillStyle = '#f8e3ae';
+        ctx.beginPath();
+        ctx.ellipse(cx - 32, cy - 18, 28, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Animated whisk
+        const wx = cx - 32 + Math.sin(tSec * 18) * 14;
+        ctx.strokeStyle = '#5c4b41';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(wx, cy - 58);
+        ctx.lineTo(wx, cy - 18);
+        ctx.stroke();
+      } else {
+        // Warm glowing tabletop oven window!
+        const glow = 0.65 + 0.3 * Math.sin(tSec * 8);
+        ctx.fillStyle = '#3a241b';
+        ctx.fillRect(cx - 78, cy - 82, 86, 78);
+        ctx.fillStyle = '#9c5a37';
+        ctx.fillRect(cx - 75, cy - 79, 80, 72);
+        ctx.fillStyle = `rgba(255, 186, 82, ${glow})`;
+        ctx.fillRect(cx - 65, cy - 64, 60, 40);
+        // Tiny rising pastry silhouette inside oven
+        ctx.fillStyle = '#d48540';
+        const rise = Math.round(frac * 8);
+        ctx.fillRect(cx - 48, cy - 36 - rise, 26, 12 + rise);
+      }
+
+      // Emerging dessert plate on right with sparkling frosting dust
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, 0.3 + frac * 0.8);
+      drawPixelFood(ctx, food.id, cx + 48, cy - 10, tSec, { bitesLeft: 3, scale: 2.3, showPlaceSetting: true });
+      ctx.restore();
+    } else {
+      // Sizzling cast-iron skillet over warm golden flame
+      const sizzle = Math.sin(tSec * 28) * 1.5;
+      // Flame glow under pan
+      ctx.fillStyle = 'rgba(255, 140, 44, 0.72)';
+      for (let i = -2; i <= 2; i++) {
+        const fh = 8 + Math.sin(tSec * 22 + i) * 3;
+        ctx.fillRect(cx - 42 + i * 10, cy - fh, 6, fh);
+      }
+      // Cast-iron skillet
+      ctx.fillStyle = '#2d2825';
+      ctx.fillRect(cx - 74, cy - 22 + sizzle, 66, 14);
+      ctx.fillRect(cx - 10, cy - 20 + sizzle, 24, 6);
+      // Rising sizzle sparkles
+      for (let i = 0; i < 6; i++) {
+        const sy = cy - 28 - ((tSec * 42 + i * 12) % 36);
+        const sx = cx - 64 + ((i * 17) % 48);
+        ctx.fillStyle = i % 2 === 0 ? '#ffe794' : 'rgba(255,250,240,0.75)';
+        ctx.fillRect(sx, sy, 3, 3);
+      }
+      // Plated warm meal on right
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, 0.35 + frac * 0.75);
+      drawPixelFood(ctx, food.id, cx + 52, cy - 10, tSec, { bitesLeft: 3, scale: 2.35, showPlaceSetting: true });
+      ctx.restore();
+    }
+
+    // Golden sparkle burst near completion
+    if (frac > 0.72) {
+      for (let i = 0; i < 6; i++) {
+        const a = tSec * 3.2 + (i * Math.PI) / 3;
+        const px = cx + 48 + Math.cos(a) * 42;
+        const py = cy - 20 + Math.sin(a) * 26;
+        ctx.fillStyle = '#fff2a6';
+        ctx.fillRect(Math.round(px), Math.round(py), 4, 4);
+      }
+    }
   }
 
   // === D. 3F Stargazing Telescope Modal ===

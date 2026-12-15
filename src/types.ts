@@ -1,3 +1,5 @@
+import type { FoodId } from './data/foodCatalog';
+
 /** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F */
 export type FloorId = 0 | 1 | 2 | 3;
 
@@ -22,7 +24,7 @@ export type Dir8 = 'S' | 'SW' | 'W' | 'NW' | 'N' | 'NE' | 'E' | 'SE';
 export type PoseState = 'idle' | 'walk' | 'sit' | 'sleep';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 export type WeatherType = 'clear' | 'rain' | 'snow';
-export type HeldItem = 'none' | 'coffee' | 'cake' | 'mulled_cocoa' | 'gingerbread';
+export type HeldItem = 'none' | FoodId;
 export type EmoteId = 'heart' | 'happy' | 'coffee' | 'sleepy' | 'music';
 
 export interface Vec2 {
@@ -80,8 +82,9 @@ export interface CalendarEvent {
 }
 
 export interface TableItem {
-  slotIndex: number;
-  item: Exclude<HeldItem, 'none'>;
+  slotIndex: number; // 0 = NW seat, 1 = Center shared, 2 = SE seat
+  item: FoodId;
+  bitesLeft: number; // 3 = full, 2 = half, 1 = last bite, 0 = empty plate
   placedBy: string;
   placedAt: number;
 }

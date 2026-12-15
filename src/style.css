@@ -2146,3 +2146,375 @@ textarea:focus {
     padding: 6px 10px;
   }
 }
+
+/* === 16-Item Culinary Menu & Dual-Mode Animated Crafting === */
+.culinary-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.culinary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.culinary-card {
+  background: #fffcf6;
+  border: 1.5px solid rgba(111, 72, 40, 0.28);
+  border-radius: 13px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 9px;
+  box-shadow: 0 3px 10px rgba(58, 36, 27, 0.08);
+}
+
+.culinary-card-top {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.culinary-thumb-box {
+  flex: 0 0 68px;
+  height: 56px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 60%, #f8ebd2 0%, #e4cca4 100%);
+  border: 1.5px solid rgba(111, 72, 40, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.culinary-thumb {
+  image-rendering: pixelated;
+}
+
+.culinary-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.culinary-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.culinary-title-row strong {
+  font-size: 13.5px;
+  color: var(--wood-dark);
+}
+
+.culinary-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #c84b44;
+  color: #fffaf0;
+}
+
+.culinary-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.culinary-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.culinary-btn {
+  padding: 6px 8px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+}
+
+/* Animated Crafting Stage + Circular Progress Ring */
+.craft-anim-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.craft-stage-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.craft-anim-canvas {
+  border-radius: 14px;
+  border: 2.5px solid #8a5b34;
+  box-shadow: 0 6px 18px rgba(48, 28, 14, 0.2);
+  image-rendering: pixelated;
+  max-width: 100%;
+}
+
+.craft-ring-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+}
+
+.craft-ring-svg {
+  width: 96px;
+  height: 96px;
+  transform: rotate(-90deg);
+}
+
+.craft-ring-bg {
+  fill: none;
+  stroke: #e7d5b8;
+  stroke-width: 8;
+}
+
+.craft-ring-fg {
+  fill: none;
+  stroke: #d48238;
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.08s linear;
+}
+
+.craft-ring-pct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--wood-dark);
+}
+
+.craft-stage-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.craft-stage-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: #faf3e5;
+  border: 1.5px solid rgba(111, 72, 40, 0.2);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.craft-stage-pill.active {
+  background: #fff2d6;
+  border-color: #d48238;
+  color: var(--wood-dark);
+  font-weight: 700;
+}
+
+.craft-stage-pill.done {
+  background: #ebf6e8;
+  border-color: #77a471;
+  color: #3a6336;
+}
+
+.cstage-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #cbb696;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.craft-stage-pill.active .cstage-dot {
+  background: #d48238;
+}
+
+.craft-stage-pill.done .cstage-dot {
+  background: #5b8e55;
+}
+
+.craft-finish-rich {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 14px;
+}
+
+.craft-done-canvas {
+  image-rendering: pixelated;
+  margin-bottom: 6px;
+}
+
+.craft-finish-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--wood-dark);
+  margin-bottom: 4px;
+}
+
+/* === Seated Dining Action Dock === */
+.dining-dock-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.dining-action-btn {
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 232, 184, 0.72);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(38, 20, 8, 0.3);
+  transition: transform 0.12s ease;
+}
+
+.dining-action-btn:hover {
+  transform: translateY(-1px);
+}
+
+.dining-action-btn.eat {
+  background: linear-gradient(135deg, #d87a3b, #b75a26);
+  color: #fff9ed;
+}
+
+.dining-action-btn.clear {
+  background: linear-gradient(135deg, #758e6b, #566e4e);
+  color: #fff9ed;
+}
+
+.dining-action-btn.view {
+  background: linear-gradient(135deg, #5d3d24, #3d2414);
+  color: #ffe8b0;
+  border-color: #e6b868;
+}
+
+/* === Immersive 1st-Person Face-to-Face Dining View Overlay === */
+.dining-fp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  display: flex;
+  flex-direction: column;
+  background: #23140b;
+  height: var(--vvh, 100dvh);
+}
+
+.dining-fp-overlay.hidden {
+  display: none;
+}
+
+.dining-fp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: rgba(44, 26, 15, 0.94);
+  border-bottom: 2px solid rgba(224, 182, 108, 0.5);
+  color: #fff5df;
+}
+
+.dining-fp-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.dining-fp-top-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dining-fp-btn {
+  padding: 6px 12px !important;
+  font-size: 12.5px !important;
+}
+
+.dining-fp-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+#dining-fp-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.dining-fp-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: rgba(42, 24, 14, 0.95);
+  border-top: 2px solid rgba(224, 182, 108, 0.45);
+}
+
+.dining-fp-emotes {
+  display: flex;
+  gap: 6px;
+}
+
+.dining-fp-chat-form {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  max-width: 520px;
+  min-width: 220px;
+}
+
+.dining-fp-chat-form input {
+  flex: 1;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(224, 182, 108, 0.55);
+  background: #fff9ee;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .culinary-tabs {
+    grid-template-columns: 1fr;
+  }
+  .dining-fp-top {
+    padding: 8px 10px;
+  }
+  .dining-fp-title {
+    font-size: 12.5px;
+  }
+}

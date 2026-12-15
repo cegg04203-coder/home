@@ -13,11 +13,21 @@ import { ROOM_PREFIX } from '../systems/network';
 import { getCostumeDef } from '../engine/costumeBaker';
 import { formatLocalClock, getTimeOfDayMeta } from '../systems/timeOfDay';
 import { formatShortDate } from '../systems/calendar';
+import { getFoodDef } from '../data/foodCatalog';
+
+export interface DiningHudContext {
+  seatedAtDining: boolean;
+  hasEatableFood: boolean;
+  hasEmptyPlate: boolean;
+}
 
 export interface HudCallbacks {
   onSendChat: (text: string) => void;
   onEmote: (emote: EmoteId) => void;
   onPrimaryAction: () => void;
+  onEatAtTable: () => void;
+  onClearEmptyPlates: () => void;
+  onOpenDiningView: () => void;
   onOpenWardrobe: () => void;
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
@@ -48,6 +58,10 @@ export class VillaHud {
   private chatListEl!: HTMLDivElement;
   private chatInputEl!: HTMLInputElement;
   private actionBtnEl!: HTMLButtonElement;
+  private diningDockEl!: HTMLDivElement;
+  private eatBtnEl!: HTMLButtonElement;
+  private clearPlatesBtnEl!: HTMLButtonElement;
+  private fpDiningBtnEl!: HTMLButtonElement;
   private heldBadgeEl!: HTMLDivElement;
   private restoreHudBtn!: HTMLButtonElement;
   private roomModalOverlay!: HTMLDivElement;
@@ -136,6 +150,11 @@ export class VillaHud {
 
       <div class="action-dock">
         <div class="held-badge hidden" id="held-badge"></div>
+        <div class="dining-dock-row hidden" id="dining-dock-row">
+          <button type="button" class="dining-action-btn eat" id="dining-eat-btn">🍽️ 品尝面前美食</button>
+          <button type="button" class="dining-action-btn clear hidden" id="dining-clear-btn">🧹 收拾空盘</button>
+          <button type="button" class="dining-action-btn view" id="dining-fp-btn">👁️ 面对面餐桌视角</button>
+        </div>
         <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
         <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
       </div>
@@ -150,6 +169,10 @@ export class VillaHud {
     this.chatListEl = this.root.querySelector('#chat-messages')!;
     this.chatInputEl = this.root.querySelector('#chat-input')!;
     this.actionBtnEl = this.root.querySelector('#primary-action-btn')!;
+    this.diningDockEl = this.root.querySelector('#dining-dock-row')!;
+    this.eatBtnEl = this.root.querySelector('#dining-eat-btn')!;
+    this.clearPlatesBtnEl = this.root.querySelector('#dining-clear-btn')!;
+    this.fpDiningBtnEl = this.root.querySelector('#dining-fp-btn')!;
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
     this.joyZone = this.root.querySelector('#joystick-zone')!;
@@ -163,6 +186,9 @@ export class VillaHud {
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
     this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
     this.actionBtnEl.addEventListener('click', () => this.cb.onPrimaryAction());
+    this.eatBtnEl.addEventListener('click', () => this.cb.onEatAtTable());
+    this.clearPlatesBtnEl.addEventListener('click', () => this.cb.onClearEmptyPlates());
+    this.fpDiningBtnEl.addEventListener('click', () => this.cb.onOpenDiningView());
 
     // Chat collapse toggle
     this.root.querySelector('#chat-toggle')!.addEventListener('click', () => {
@@ -333,22 +359,22 @@ export class VillaHud {
     }
   }
 
-  public updateActionButton(label: string, heldItem: HeldItem): void {
+  public updateActionButton(label: string, heldItem: HeldItem, dining?: DiningHudContext): void {
     this.actionBtnEl.textContent = label;
-    if (heldItem === 'coffee') {
-      this.heldBadgeEl.textContent = '☕ 手持：热拿铁（走到餐桌按 E 放下）';
-      this.heldBadgeEl.classList.remove('hidden');
-    } else if (heldItem === 'cake') {
-      this.heldBadgeEl.textContent = '🍰 手持：草莓蛋糕（走到餐桌按 E 放下）';
-      this.heldBadgeEl.classList.remove('hidden');
-    } else if (heldItem === 'mulled_cocoa') {
-      this.heldBadgeEl.textContent = '🎄 手持：圣诞肉桂热可可（走到餐桌按 E 放下）';
-      this.heldBadgeEl.classList.remove('hidden');
-    } else if (heldItem === 'gingerbread') {
-      this.heldBadgeEl.textContent = '🎄 手持：圣诞姜饼树桩蛋糕（走到餐桌按 E 放下）';
+    if (heldItem !== 'none') {
+      const def = getFoodDef(heldItem);
+      this.heldBadgeEl.textContent = `${def.icon} 手持：${def.name}（走到餐桌按 E 摆盘）`;
       this.heldBadgeEl.classList.remove('hidden');
     } else {
       this.heldBadgeEl.classList.add('hidden');
+    }
+
+    if (dining?.seatedAtDining) {
+      this.diningDockEl.classList.remove('hidden');
+      this.eatBtnEl.classList.toggle('hidden', !dining.hasEatableFood);
+      this.clearPlatesBtnEl.classList.toggle('hidden', !dining.hasEmptyPlate);
+    } else {
+      this.diningDockEl.classList.add('hidden');
     }
   }
 

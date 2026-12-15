@@ -16,6 +16,7 @@ import {
 } from '../types';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
+import { drawPixelFood } from './foodRenderer';
 import { getFloorMap, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { isChristmasActive } from '../systems/calendar';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
@@ -192,6 +193,10 @@ export class VillaRenderer {
   public getPreviewSpriteCanvas(character: CharacterId, costume: CostumeId): HTMLCanvasElement {
     const raw = this.assets.charWalk[character];
     return this.costumeBaker.getSheet(character, costume, 'walk', raw);
+  }
+
+  public getCatSpriteImage(): HTMLImageElement | null {
+    return this.assets.furniture['cat'] ?? null;
   }
 
   public spawnBurst(tx: number, ty: number, kind: Particle['kind'], count = 7): void {
@@ -385,6 +390,8 @@ export class VillaRenderer {
             box = this.drawCollectionCabinet(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'xmas_tree') {
             box = this.drawChristmasTree(ctx, iso, isHighlighted, timeSec, world.timeOfDay);
+          } else if (furn.spriteKey === 'chair_nw_base') {
+            box = this.drawDiningChairNwBase(ctx, iso, isHighlighted, timeSec);
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
             // Subtle festive pine garland on 1F living room fireplace mantel when Christmas is active!
@@ -398,13 +405,17 @@ export class VillaRenderer {
         },
       });
 
-      // Separate foreground quilt layer for 2F Double Bed
+      // Separate foreground layer (2F Double Bed quilt OR 1F Front-Facing Dining Chair wooden backrest!)
       if (furn.foregroundSpriteKey) {
         const fgKey = furn.foregroundSpriteKey;
         const fgFootY = iso.y + (furn.foregroundFootYBoost ?? 48);
         drawQueue.push({
           footY: fgFootY,
           draw: () => {
+            if (fgKey === 'chair_nw_back') {
+              this.drawDiningChairNwBackrest(ctx, iso);
+              return;
+            }
             const img = this.assets.furniture[fgKey];
             const meta = this.assets.manifest.furniture[fgKey];
             if (!img || !meta) return;
@@ -419,15 +430,21 @@ export class VillaRenderer {
       }
     }
 
-    // Food items placed on 1F dining table
+    // Food items placed on 1F dining table (3 zones: NW seat, Center shared, SE seat) with place settings & portions!
     if (floor === 1 && map.diningTableSlots) {
+      const tableIsoY = tileToIso(8.8, 18.8).y;
       for (const ti of world.tableItems) {
         const slot = map.diningTableSlots[ti.slotIndex % map.diningTableSlots.length];
         if (!slot) continue;
         const iso = tileToIso(slot.x, slot.y);
         drawQueue.push({
-          footY: iso.y + 18,
-          draw: () => this.drawTableItem(ctx, ti.item, iso.x, iso.y - 34, timeSec),
+          footY: tableIsoY + 14,
+          draw: () =>
+            drawPixelFood(ctx, ti.item, iso.x, iso.y - 36, timeSec, {
+              bitesLeft: ti.bitesLeft ?? 3,
+              scale: 1.0,
+              showPlaceSetting: true,
+            }),
         });
       }
     }
@@ -1803,7 +1820,11 @@ export class VillaRenderer {
 
       if (player.heldItem !== 'none' && player.pose !== 'sleep') {
         const handOffX = player.dir.includes('W') ? -18 : 18;
-        this.drawTableItem(targetCtx, player.heldItem, iso.x + handOffX, iso.y - 30, timeSec);
+        drawPixelFood(ctx, player.heldItem, iso.x + handOffX, iso.y - 30, timeSec, {
+          bitesLeft: 3,
+          scale: 0.95,
+          showPlaceSetting: false,
+        });
       }
     };
 
@@ -1827,6 +1848,108 @@ export class VillaRenderer {
       },
       drawSprite: drawSpriteFn,
     };
+  }
+
+  /**
+   * Front-side (SE) Warm-Oak Dining Chair facing NW:
+   * Base + cream cushion renders BEHIND seated player; wooden backrest renders IN FRONT
+   * of seated player's legs/lower torso so there is ZERO leg clipping!
+   */
+  private drawDiningChairNwBase(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 2, 22, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 2, 26, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Back-left wooden legs (under cushion)
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 17, cy - 22, 5, 20);
+    ctx.fillRect(cx - 3, cy - 28, 5, 20);
+    ctx.fillStyle = '#8b5b34';
+    ctx.fillRect(cx - 16, cy - 21, 3, 18);
+    ctx.fillRect(cx - 2, cy - 27, 3, 18);
+
+    // Isometric diamond seat frame & plush cream cushion
+    ctx.fillStyle = '#3a241b';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 30);
+    ctx.lineTo(cx + 21, cy - 19);
+    ctx.lineTo(cx, cy - 8);
+    ctx.lineTo(cx - 21, cy - 19);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#a46f41';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 28);
+    ctx.lineTo(cx + 19, cy - 19);
+    ctx.lineTo(cx, cy - 10);
+    ctx.lineTo(cx - 19, cy - 19);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cream linen seat cushion
+    ctx.fillStyle = '#f4ead7';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 26);
+    ctx.lineTo(cx + 15, cy - 19);
+    ctx.lineTo(cx, cy - 12);
+    ctx.lineTo(cx - 15, cy - 19);
+    ctx.closePath();
+    ctx.fill();
+
+    return { x: cx - 22, y: cy - 58, w: 44, h: 62, footY: cy };
+  }
+
+  private drawDiningChairNwBackrest(ctx: CanvasRenderingContext2D, iso: Vec2): void {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+
+    // Front-right wooden legs + vertical backrest posts rising along the SE side (in front of seated player!)
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 2, cy - 12, 5, 16);
+    ctx.fillRect(cx + 14, cy - 21, 5, 18);
+    ctx.fillStyle = '#9a663b';
+    ctx.fillRect(cx - 1, cy - 11, 3, 14);
+    ctx.fillRect(cx + 15, cy - 20, 3, 16);
+
+    // Slanted wooden backrest posts rising up along SE edge
+    ctx.save();
+    ctx.translate(cx + 8, cy - 15);
+    ctx.transform(1, -0.5, 0, 1, 0, 0);
+    // Left & right backrest stiles
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(-11, -36, 5, 38);
+    ctx.fillRect(7, -36, 5, 38);
+    // Top rail & middle slat (graceful open ladder-back so seated character's back stays visible!)
+    ctx.fillRect(-11, -36, 23, 8);
+    ctx.fillRect(-9, -22, 19, 6);
+
+    ctx.fillStyle = '#a87243';
+    ctx.fillRect(-10, -35, 3, 36);
+    ctx.fillRect(8, -35, 3, 36);
+    ctx.fillStyle = '#c48d5a';
+    ctx.fillRect(-10, -35, 21, 6);
+    ctx.fillStyle = '#b17b4b';
+    ctx.fillRect(-8, -21, 17, 4);
+    ctx.restore();
   }
 
   private drawFestiveSantaHat(ctx: CanvasRenderingContext2D, cx: number, topY: number): void {

@@ -1,0 +1,240 @@
+export type FoodCategory = 'drinks' | 'desserts' | 'meals';
+
+export type FoodId =
+  // 精品咖啡与特调热饮 (5)
+  | 'coffee'
+  | 'caramel_macchiato'
+  | 'matcha_latte'
+  | 'mulled_cocoa'
+  | 'mulled_wine'
+  // 手作甜点与烘焙 (6)
+  | 'cake'
+  | 'gingerbread'
+  | 'caramel_pudding'
+  | 'blueberry_pancake'
+  | 'butter_croissant'
+  | 'gingerbread_box'
+  // 暖心简餐与主食 (5)
+  | 'steak_pasta'
+  | 'club_sandwich'
+  | 'mushroom_soup'
+  | 'teriyaki_rice'
+  | 'french_toast';
+
+export interface FoodDef {
+  id: FoodId;
+  category: FoodCategory;
+  name: string;
+  icon: string;
+  desc: string;
+  seasonalTag?: string;
+  isHot: boolean;
+  /** Preferred table zone: drinks/meals prefer player seat; shared desserts prefer center */
+  preferCenter?: boolean;
+  craftStages: [string, string, string];
+  craftSfx: 'drink' | 'bake' | 'cook';
+  eatReactions: string[];
+}
+
+export const FOOD_CATALOG: FoodDef[] = [
+  // === 1. 精品咖啡与特调热饮 ===
+  {
+    id: 'coffee',
+    category: 'drinks',
+    name: '意式热拿铁',
+    icon: '☕',
+    desc: '双份浓缩配丝滑微泡鲜奶，表面点缀温热心形拉花',
+    isHot: true,
+    craftStages: ['研磨深烘意式咖啡豆...', '9Bar 萃取金色浓缩油脂...', '蒸汽打发鲜奶倾倒心形拉花...'],
+    craftSfx: 'drink',
+    eatReactions: ['奶泡好绵密，拉花都舍不得破坏 ☕', '暖呼呼的意式拿铁太治愈了～', '咖啡香气萦绕在舌尖 ✨'],
+  },
+  {
+    id: 'caramel_macchiato',
+    category: 'drinks',
+    name: '焦糖玛奇朵',
+    icon: '🧋',
+    desc: '香草鲜奶、浓缩分层与琥珀色海盐焦糖网格淋酱',
+    isHot: true,
+    craftStages: ['加热香草鲜奶打发云朵奶泡...', '缓缓注入意式浓缩形成分层...', '淋上琥珀色焦糖网格酱...'],
+    craftSfx: 'drink',
+    eatReactions: ['甜甜的焦糖配浓缩刚刚好！', '每一口都是温柔的焦糖奶香 💛', '像午后阳光一样暖融融的～'],
+  },
+  {
+    id: 'matcha_latte',
+    category: 'drinks',
+    name: '宇治抹茶拿铁',
+    icon: '🍵',
+    desc: '清香现刷宇治抹茶与温柔热牛乳交织出的治愈奶绿',
+    isHot: true,
+    craftStages: ['茶筅细刷宇治抹茶出细腻茶沫...', '温热鲜奶打发丝绒奶泡...', '温柔融合出清雅奶绿分层...'],
+    craftSfx: 'drink',
+    eatReactions: ['微苦回甘的宇治抹茶太舒服了 🍵', '满口都是淡淡的茶香与奶香～', '喝一口整个人都静下来了 ✨'],
+  },
+  {
+    id: 'mulled_cocoa',
+    category: 'drinks',
+    name: '棉花糖热可可',
+    icon: '🍫',
+    desc: '70%黑巧肉桂慢煮，铺满微焦棉花糖与红白拐杖糖',
+    seasonalTag: '冬日热推',
+    isHot: true,
+    craftStages: ['慢火融化 70% 黑巧与热牛乳...', '投入肉桂棒轻柔搅拌出香...', '放上烤棉花糖与圣诞拐杖糖...'],
+    craftSfx: 'drink',
+    eatReactions: ['棉花糖在热可可里融化啦！🍫', '冬日里捧着这杯幸福感爆棚～', '浓郁丝滑的可可香太迷人了 ♡'],
+  },
+  {
+    id: 'mulled_wine',
+    category: 'drinks',
+    name: '肉桂苹果热红酒',
+    icon: '🍷',
+    desc: '鲜切苹果、香橙片、肉桂八角小火慢炖的圣诞热饮',
+    seasonalTag: '圣诞限定',
+    isHot: true,
+    craftStages: ['切好脆甜苹果与新鲜甜橙片...', '加入肉桂棒与八角小火慢炖...', '滤入暖杯点缀香橙片与迷迭香...'],
+    craftSfx: 'drink',
+    eatReactions: ['满屋子都是圣诞热红酒的果香 🎄', '微微暖意从手心一直传到心里～', '节日仪式感直接拉满！🍷'],
+  },
+
+  // === 2. 手作甜点与烘焙 ===
+  {
+    id: 'cake',
+    category: 'desserts',
+    name: '经典草莓奶油蛋糕',
+    icon: '🍰',
+    desc: '松软戚风胚夹心鲜甜草莓，厚涂轻盈动物淡奶油',
+    isHot: false,
+    preferCenter: true,
+    craftStages: ['打发海绵蛋糕面糊并鲜切草莓...', '暖炉烘烤出蓬松金黄蛋糕胚...', '厚抹动物淡奶油点缀整颗草莓...'],
+    craftSfx: 'bake',
+    eatReactions: ['草莓酸甜多汁，奶油一点都不腻 🍓', '入口即化的幸福味道！', '和你一起分享蛋糕最甜啦 ♡'],
+  },
+  {
+    id: 'gingerbread',
+    category: 'desserts',
+    name: '树桩巧克力蛋糕',
+    icon: '🪵',
+    desc: '法式圣诞可可蛋糕卷，轻撒糖霜白雪与冬青浆果',
+    seasonalTag: '圣诞限定',
+    isHot: false,
+    preferCenter: true,
+    craftStages: ['烘烤浓郁可可戚风卷入奶油...', '勾勒树皮纹路涂抹黑巧甘纳许...', '轻筛糖霜白雪点缀冬青小红果...'],
+    craftSfx: 'bake',
+    eatReactions: ['巧克力甘纳许超浓郁！🎄', '糖霜白雪像圣诞夜的初雪一样美 ❄️', '咬一口满嘴圣诞冬日甜香～'],
+  },
+  {
+    id: 'caramel_pudding',
+    category: 'desserts',
+    name: '焦糖布丁',
+    icon: '🍮',
+    desc: '入口即化的嫩滑蛋奶布丁，淋上微苦回甘琥珀焦糖',
+    isHot: false,
+    craftStages: ['熬煮琥珀色微苦焦糖铺底...', '过滤细腻蛋奶液低温水浴烘烤...', '冰镇脱模缀上一片新鲜薄荷叶...'],
+    craftSfx: 'bake',
+    eatReactions: ['duang~ duang~ 超级嫩滑！🍮', '微苦焦糖配奶香布丁绝配～', '勺子轻轻一舀就化在嘴里啦 ✨'],
+  },
+  {
+    id: 'blueberry_pancake',
+    category: 'desserts',
+    name: '蓝莓松饼',
+    icon: '🥞',
+    desc: '三层厚实舒芙蕾松饼，叠放黄油块、新鲜蓝莓与枫糖浆',
+    isHot: true,
+    preferCenter: true,
+    craftStages: ['打发蓬松蛋白霜拌入松饼糊...', '平底锅小火煎出三层金黄厚松饼...', '摆上黄油块、蓝莓并淋满枫糖浆...'],
+    craftSfx: 'bake',
+    eatReactions: ['热松饼融化了咸黄油块，太香啦 🥞', '蓝莓爆汁配上枫糖浆超满足！', '软乎乎像吃了一口云朵 ☁️'],
+  },
+  {
+    id: 'butter_croissant',
+    category: 'desserts',
+    name: '黄油可颂',
+    icon: '🥐',
+    desc: '现烤金黄蜂窝酥皮，撕开瞬间散发浓郁发酵黄油香',
+    isHot: true,
+    craftStages: ['整理层层起酥面团刷上全蛋液...', '送入暖炉 200℃ 烘烤至金黄酥脆...', '出炉散发浓郁法式黄油香气...'],
+    craftSfx: 'bake',
+    eatReactions: ['咔嚓！外皮酥到掉渣啦 🥐', '现烤黄油香简直无法抗拒～', '配拿铁简直是完美下午茶！'],
+  },
+  {
+    id: 'gingerbread_box',
+    category: 'desserts',
+    name: '姜饼人饼干礼盒',
+    icon: '🍪',
+    desc: '暖木丝带盒里装满微笑姜饼人、糖霜星星与肉桂小饼',
+    seasonalTag: '圣诞限定',
+    isHot: false,
+    preferCenter: true,
+    craftStages: ['姜粉蜂蜜揉面压出姜饼人造型...', '低温慢烤出焦香酥脆圣诞饼干...', '细心画上糖霜笑脸装进丝带礼盒...'],
+    craftSfx: 'bake',
+    eatReactions: ['姜饼人的糖霜笑脸太可爱了 🍪', '肉桂与蜂蜜脆饼越嚼越香～', '一人一块刚刚好 🎄'],
+  },
+
+  // === 3. 暖心简餐与主食 ===
+  {
+    id: 'steak_pasta',
+    category: 'meals',
+    name: '温泉蛋牛排意面',
+    icon: '🍝',
+    desc: '嫩煎原切牛排、黑椒番茄意面与一戳就流心的温泉蛋',
+    isHot: true,
+    craftStages: ['黄油迷迭香煎香多汁牛排切条...', '弹牙意面与慢熬黑椒酱汁翻炒...', '摆盘放上流心温泉蛋撒欧芹碎...'],
+    craftSfx: 'cook',
+    eatReactions: ['戳破温泉蛋裹满每一根意面！🍝', '牛排鲜嫩多汁，黑椒香绝了～', '今天的大厨手艺满分！⭐'],
+  },
+  {
+    id: 'club_sandwich',
+    category: 'meals',
+    name: '厚切三明治拼盘',
+    icon: '🥪',
+    desc: '焦脆烤吐司夹厚玉子烧、烟熏火腿、脆生菜与小番茄',
+    isHot: false,
+    preferCenter: true,
+    craftStages: ['烤香厚吐司并煎出嫩滑厚玉子烧...', '层层叠放火腿、芝士与清脆生菜...', '对角切开搭配蜂蜜芥末与小番茄...'],
+    craftSfx: 'cook',
+    eatReactions: ['厚切截面超有食欲！🥪', '吐司酥脆，玉子烧嫩嫩的～', '清爽又管饱的治愈拼盘 ✨'],
+  },
+  {
+    id: 'mushroom_soup',
+    category: 'meals',
+    name: '奶油蘑菇浓汤',
+    icon: '🍲',
+    desc: '口蘑与牛肝菌黄油炒香熬制浓汤，搭配烤蒜香法棍片',
+    isHot: true,
+    craftStages: ['黄油慢炒新鲜口蘑与洋葱出香...', '倒入淡奶油与高汤细火熬出浓稠...', '盛入暖瓷碗点缀欧芹与烤法棍片...'],
+    craftSfx: 'cook',
+    eatReactions: ['热腾腾的蘑菇浓汤好暖胃 🍲', '法棍片蘸浓汤香到停不下来！', '雨雪天喝这一碗太幸福了～'],
+  },
+  {
+    id: 'teriyaki_rice',
+    category: 'meals',
+    name: '日式照烧鸡排饭',
+    icon: '🍛',
+    desc: '外焦里嫩的蜜汁照烧鸡腿排，配软糯米饭、溏心蛋与西兰花',
+    isHot: true,
+    craftStages: ['小火煎出脆皮多汁无骨鸡腿排...', '淋入秘制照烧汁大火收汁挂亮...', '铺在热米饭上搭配溏心蛋与时蔬...'],
+    craftSfx: 'cook',
+    eatReactions: ['照烧酱汁拌米饭太绝了！🍛', '鸡皮焦香里肉嫩滑多汁～', '每一口都超有家的烟火气 💛'],
+  },
+  {
+    id: 'french_toast',
+    category: 'meals',
+    name: '法式吐司早午餐',
+    icon: '🧇',
+    desc: '蛋奶浸透厚吐司煎至焦糖金黄，配培根、莓果与暖枫糖',
+    isHot: true,
+    craftStages: ['厚切布里欧修浸满肉桂蛋奶液...', '黄油慢煎两面金黄鼓起柔软内芯...', '摆盘放上脆培根、莓果与糖粉...'],
+    craftSfx: 'cook',
+    eatReactions: ['外焦里嫩像布丁一样的吐司！✨', '咸甜交织的早午餐太惬意了～', '慢悠悠吃顿早午餐最治愈啦 ☀️'],
+  },
+];
+
+const FOOD_MAP = new Map<FoodId, FoodDef>(FOOD_CATALOG.map((f) => [f.id, f]));
+
+export function getFoodDef(id: FoodId): FoodDef {
+  return FOOD_MAP.get(id) ?? FOOD_CATALOG[0];
+}
+
+export function getFoodsByCategory(category: FoodCategory): FoodDef[] {
+  return FOOD_CATALOG.filter((f) => f.category === category);
+}

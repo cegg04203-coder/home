@@ -37,6 +37,8 @@ import {
   createMemoryGame,
 } from './ui/minigames';
 import { VillaFeatureModals } from './ui/modals';
+import { DiningFirstPersonView } from './ui/diningView';
+import { getFoodDef } from './data/foodCatalog';
 import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './systems/pictionaryJudge';
 
 const PLAYER_SPEED = 4.6;
@@ -54,6 +56,7 @@ class VillaApp {
   private hud!: VillaHud;
   private miniGames!: MiniGamesModal;
   private featureModals!: VillaFeatureModals;
+  private diningView!: DiningFirstPersonView;
 
   private localPlayer: PlayerState;
   private remotePlayer: PlayerState | null = null;
@@ -249,6 +252,7 @@ class VillaApp {
           };
         }
         this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+        this.diningView?.syncTopControls();
         // Only refresh elevator modal when partner actually changes floor (never disrupt open text inputs!)
         if (floorChanged) {
           this.featureModals.refreshElevatorOnly();
@@ -265,6 +269,10 @@ class VillaApp {
       case 'WORLD_SNAPSHOT': {
         this.world = {
           ...packet.world,
+          tableItems: (packet.world.tableItems ?? []).map((t) => ({
+            ...t,
+            bitesLeft: t.bitesLeft ?? 3,
+          })),
           autoTimeOfDay: packet.world.autoTimeOfDay ?? true,
           calendarEvents: packet.world.calendarEvents ?? this.world.calendarEvents,
           christmasMode: packet.world.christmasMode ?? 'auto',
@@ -276,6 +284,7 @@ class VillaApp {
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
         this.miniGames.refresh();
         this.featureModals.refreshIfOpen();
+        this.diningView?.syncTopControls();
         this.toast('✨ 已无缝同步全量房间快照（昼夜、小游戏、日历与餐桌状态已对齐）');
         break;
       }
@@ -312,7 +321,11 @@ class VillaApp {
         break;
       }
       case 'TABLE_ITEMS': {
-        this.world.tableItems = packet.tableItems;
+        this.world.tableItems = packet.tableItems.map((t) => ({
+          ...t,
+          bitesLeft: t.bitesLeft ?? 3,
+        }));
+        this.diningView?.syncTopControls();
         break;
       }
       case 'NOTES_UPDATE': {
@@ -415,6 +428,11 @@ class VillaApp {
       onSendChat: (text) => this.sendChat(text),
       onEmote: (emote) => this.triggerEmote(emote),
       onPrimaryAction: () => this.triggerPrimaryAction(),
+      onEatAtTable: () => {
+        this.takeBiteAtTable();
+      },
+      onClearEmptyPlates: () => this.clearEmptyPlates(),
+      onOpenDiningView: () => this.openDiningView(),
       onOpenWardrobe: () => this.featureModals.openWardrobe(),
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
@@ -598,13 +616,8 @@ class VillaApp {
         this.audio.playCelebration();
         this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 8);
         this.syncPlayerNow(true);
-        const labelMap: Record<Exclude<HeldItem, 'none'>, string> = {
-          coffee: '☕ 热拿铁制作完成并已端起！走到餐桌按 E 放下供伙伴享用～',
-          cake: '🍰 草莓蛋糕制作完成并已端起！走到餐桌按 E 放下供伙伴享用～',
-          mulled_cocoa: '🎄 圣诞肉桂热可可制作完成并已端起！快端到餐桌一起暖手吧～',
-          gingerbread: '🎄 圣诞姜饼树桩蛋糕完成并已端起！快端到餐桌与伙伴分享吧～',
-        };
-        this.toast(labelMap[item]);
+        const def = getFoodDef(item);
+        this.toast(`${def.icon} 「${def.name}」已端起！走到 1F 餐桌按 E 即可精致摆盘～`);
       },
       onAddCalendarEvent: (dateKey: string, title: string, tag: CalendarEvent['tag']) => {
         const ev: CalendarEvent = {
@@ -761,6 +774,20 @@ class VillaApp {
       onToast: (msg) => this.toast(msg),
     });
 
+    this.diningView = new DiningFirstPersonView({
+      getLocalPlayer: () => this.localPlayer,
+      getRemotePlayer: () => this.remotePlayer,
+      getWorld: () => this.world,
+      getPreviewSpriteCanvas: (character, costume) => this.renderer.getPreviewSpriteCanvas(character, costume),
+      getCatSpriteImage: () => this.renderer.getCatSpriteImage(),
+      onTakeBite: (preferredSlot) => this.takeBiteAtTable(preferredSlot),
+      onClearEmptyPlates: () => this.clearEmptyPlates(),
+      onPetCat: () => this.petCatAction(19.3, 4.3),
+      onSendChat: (text) => this.sendChat(text),
+      onEmote: (emote) => this.triggerEmote(emote),
+      onClose: () => {},
+    });
+
     this.hud.updateConnection(this.network.status, this.localPlayer.floor);
   }
 
@@ -770,7 +797,8 @@ class VillaApp {
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
 
       if (e.key === 'Escape') {
-        if (this.miniGames.openState) this.miniGames.close();
+        if (this.diningView?.openState) this.diningView.close();
+        else if (this.miniGames.openState) this.miniGames.close();
         else if (this.featureModals.openState) this.featureModals.close();
         else if (this.hud.roomModalOpen) this.hud.closeRoomModal();
         else if (this.hud.isChatFocused()) (document.activeElement as HTMLElement)?.blur();
@@ -870,7 +898,12 @@ class VillaApp {
   }
 
   private anyModalOpen(): boolean {
-    return this.miniGames.openState || this.featureModals.openState || this.hud.roomModalOpen;
+    return (
+      this.miniGames.openState ||
+      this.featureModals.openState ||
+      this.hud.roomModalOpen ||
+      Boolean(this.diningView?.openState)
+    );
   }
 
   private isElevatorBusy(): boolean {
@@ -938,6 +971,9 @@ class VillaApp {
 
   private standUpIfSeated(): boolean {
     if (!this.localPlayer.seatId) return false;
+    if (this.diningView?.openState) {
+      this.diningView.close();
+    }
     const found = findSeatById(this.localPlayer.seatId);
     if (found) {
       this.localPlayer.x = found.seat.exitPos.x;
@@ -945,8 +981,120 @@ class VillaApp {
     }
     this.localPlayer.seatId = null;
     this.localPlayer.pose = 'idle';
-    this.syncPlayerNow();
+    this.clickTarget = null;
+    this.syncPlayerNow(true);
     return true;
+  }
+
+  private isSeatedAtDiningChair(): boolean {
+    return (
+      this.localPlayer.floor === 1 &&
+      (this.localPlayer.seatId === 'f1_chair_nw' || this.localPlayer.seatId === 'f1_chair_se')
+    );
+  }
+
+  private openDiningView(): void {
+    if (!this.isSeatedAtDiningChair()) {
+      this.toast('请先坐到 1F 餐厅任意一把木餐椅上，再切换面对面餐桌视角哦～');
+      return;
+    }
+    this.audio.playPop(640);
+    this.diningView.open();
+  }
+
+  private petCatAction(fxX: number, fxY: number): void {
+    this.world.catLastPetAt = Date.now();
+    this.audio.playCatPurr();
+    this.renderer.spawnBurst(fxX, fxY, 'heart', 8);
+    this.localPlayer.bubbleText = '乖橘猫，摸摸头～ 🧡';
+    this.localPlayer.bubbleUntil = Date.now() + 3400;
+    this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: this.world.catLastPetAt });
+    this.syncPlayerNow();
+    this.toast('🐱 橘猫眯起眼睛蹭了蹭你的手心，冒出一串爱心！');
+  }
+
+  private takeBiteAtTable(
+    preferredSlot?: number
+  ): { ate: boolean; reactionText?: string; slotIndex?: number } {
+    const items = this.world.tableItems;
+    const findEatable = (slot: number) => items.find((t) => t.slotIndex === slot && (t.bitesLeft ?? 3) > 0);
+
+    let target =
+      preferredSlot !== undefined ? findEatable(preferredSlot) : undefined;
+    if (!target) {
+      const order =
+        this.localPlayer.seatId === 'f1_chair_nw'
+          ? [0, 1, 2]
+          : this.localPlayer.seatId === 'f1_chair_se'
+            ? [2, 1, 0]
+            : [1, 0, 2];
+      for (const s of order) {
+        const hit = findEatable(s);
+        if (hit) {
+          target = hit;
+          break;
+        }
+      }
+    }
+
+    if (!target) {
+      this.toast('餐桌上的美食已经光盘啦，可以点「🧹 收拾空盘」或去厨房端份新的～');
+      return { ate: false };
+    }
+
+    const def = getFoodDef(target.item);
+    const prevBites = target.bitesLeft ?? 3;
+    const nextBites = Math.max(0, prevBites - 1);
+    const nextItems = items.map((t) =>
+      t.slotIndex === target!.slotIndex ? { ...t, bitesLeft: nextBites } : t
+    );
+    this.world.tableItems = nextItems;
+
+    const reactionIdx = Math.min(def.eatReactions.length - 1, Math.max(0, 3 - prevBites));
+    const reactionText = def.eatReactions[reactionIdx] ?? `好美味的${def.name}！`;
+    this.localPlayer.bubbleText = reactionText;
+    this.localPlayer.bubbleUntil = Date.now() + 4400;
+    this.localPlayer.emote = nextBites === 0 ? 'heart' : 'happy';
+    this.localPlayer.emoteUntil = Date.now() + 2600;
+
+    this.renderer.spawnBurst(8.8, 18.8, 'heart', nextBites === 0 ? 8 : 4);
+    if (nextBites === 0) {
+      this.audio.playCelebration();
+      const msg = `🍽️ ${this.localPlayer.name} 吃光了 ${target.placedBy} 准备的「${def.name}」，幸福感满满！`;
+      this.pushSystemChat(msg);
+      this.network.send({
+        type: 'CHAT',
+        message: {
+          id: `sys-${Date.now()}`,
+          senderId: 'sys',
+          senderName: '系统',
+          text: msg,
+          timestamp: Date.now(),
+          system: true,
+        },
+      });
+    } else {
+      this.audio.playPop(680);
+    }
+
+    this.network.send({ type: 'TABLE_ITEMS', tableItems: nextItems }, { reliable: true });
+    this.syncPlayerNow(true);
+    this.diningView?.syncTopControls();
+
+    const remainLabel =
+      nextBites === 2 ? '还剩大半份' : nextBites === 1 ? '还剩最后一口' : '已光盘 ✨';
+    this.toast(`${def.icon} 品尝了一口「${def.name}」（${remainLabel}）`);
+    return { ate: true, reactionText, slotIndex: target.slotIndex };
+  }
+
+  private clearEmptyPlates(): void {
+    const remaining = this.world.tableItems.filter((t) => (t.bitesLeft ?? 3) > 0);
+    if (remaining.length === this.world.tableItems.length) return;
+    this.world.tableItems = remaining;
+    this.audio.playPop(540);
+    this.network.send({ type: 'TABLE_ITEMS', tableItems: remaining }, { reliable: true });
+    this.diningView?.syncTopControls();
+    this.toast('🧹 已将空盘与空杯收拾干净，可以端上新美食啦！');
   }
 
   private triggerPrimaryAction(): void {
@@ -1013,71 +1161,46 @@ class VillaApp {
         this.featureModals.openCraft('cake');
         break;
       case 'cat': {
-        this.world.catLastPetAt = Date.now();
-        this.audio.playCatPurr();
-        this.renderer.spawnBurst(furn.x, furn.y, 'heart', 8);
-        this.localPlayer.bubbleText = '乖橘猫，摸摸头～ 🧡';
-        this.localPlayer.bubbleUntil = Date.now() + 3400;
-        this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: this.world.catLastPetAt });
-        this.syncPlayerNow();
-        this.toast('🐱 橘猫眯起眼睛蹭了蹭你的手心，冒出一串爱心！');
+        this.petCatAction(furn.x, furn.y);
         break;
       }
       case 'dining_table': {
         if (this.localPlayer.heldItem !== 'none') {
           const item = this.localPlayer.heldItem;
-          const usedSlots = new Set(this.world.tableItems.map((t) => t.slotIndex));
-          let slotIndex = 0;
-          for (let i = 0; i < 3; i++) {
-            if (!usedSlots.has(i)) {
-              slotIndex = i;
-              break;
-            }
-          }
+          const def = getFoodDef(item);
+          const preferredOrder = def.preferCenter
+            ? [1, 0, 2]
+            : this.localPlayer.x < 8.8
+              ? [0, 2, 1]
+              : [2, 0, 1];
+          const usedActive = new Set(
+            this.world.tableItems.filter((t) => (t.bitesLeft ?? 3) > 0).map((t) => t.slotIndex)
+          );
+          const usedAny = new Set(this.world.tableItems.map((t) => t.slotIndex));
+          let slotIndex = preferredOrder[0];
+          const freeSlot = preferredOrder.find((s) => !usedAny.has(s));
+          const emptyPlateSlot = preferredOrder.find((s) => !usedActive.has(s));
+          if (freeSlot !== undefined) slotIndex = freeSlot;
+          else if (emptyPlateSlot !== undefined) slotIndex = emptyPlateSlot;
+
           const nextItems = [
             ...this.world.tableItems.filter((t) => t.slotIndex !== slotIndex),
-            { slotIndex, item, placedBy: this.localPlayer.name, placedAt: Date.now() },
+            { slotIndex, item, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: Date.now() },
           ];
           this.world.tableItems = nextItems;
           this.localPlayer.heldItem = 'none';
-          this.audio.playPop(560);
-          this.network.send({ type: 'TABLE_ITEMS', tableItems: nextItems });
-          this.syncPlayerNow();
-          const placedToast: Record<Exclude<HeldItem, 'none'>, string> = {
-            coffee: '☕ 已把热拿铁端上餐桌！',
-            cake: '🍰 已把草莓蛋糕放到餐桌上！',
-            mulled_cocoa: '🎄 已把圣诞肉桂热可可端上餐桌！',
-            gingerbread: '🎄 已把圣诞姜饼树桩蛋糕端上餐桌！',
-          };
-          this.toast(placedToast[item]);
+          this.audio.playPop(580);
+          this.network.send({ type: 'TABLE_ITEMS', tableItems: nextItems }, { reliable: true });
+          this.syncPlayerNow(true);
+          this.diningView?.syncTopControls();
+          const zoneLabel = slotIndex === 1 ? '中央共享区' : slotIndex === 0 ? '左上餐位' : '右下餐位';
+          this.toast(`${def.icon} 已将「${def.name}」精致摆上餐桌（${zoneLabel}）！坐到餐椅可品尝或切换面对面视角～`);
+        } else if (this.world.tableItems.some((t) => (t.bitesLeft ?? 3) > 0)) {
+          this.takeBiteAtTable();
         } else if (this.world.tableItems.length > 0) {
-          const enjoyed = this.world.tableItems[this.world.tableItems.length - 1];
-          this.world.tableItems = this.world.tableItems.slice(0, -1);
-          this.audio.playCelebration();
-          this.renderer.spawnBurst(furn.x, furn.y, 'heart', 6);
-          this.network.send({ type: 'TABLE_ITEMS', tableItems: this.world.tableItems });
-          const itemNames: Record<Exclude<HeldItem, 'none'>, string> = {
-            coffee: '热拿铁 ☕',
-            cake: '草莓蛋糕 🍰',
-            mulled_cocoa: '圣诞肉桂热可可 🎄☕',
-            gingerbread: '圣诞姜饼树桩蛋糕 🎄🍰',
-          };
-          const itemText = itemNames[enjoyed.item];
-          const msg = `${this.localPlayer.name} 享用了 ${enjoyed.placedBy} 亲手制作的${itemText}，好幸福！`;
-          this.pushSystemChat(msg);
-          this.network.send({
-            type: 'CHAT',
-            message: {
-              id: `sys-${Date.now()}`,
-              senderId: 'sys',
-              senderName: '系统',
-              text: msg,
-              timestamp: Date.now(),
-              system: true,
-            },
-          });
+          this.clearEmptyPlates();
         } else {
-          this.toast('餐桌空空的，去旁边咖啡岛台或烘焙台亲手制作一份拿铁或草莓蛋糕吧 ☕🍰');
+          this.toast('餐桌空空的，去旁边咖啡岛台或烘焙台挑选 16 款美食与特调端上来吧 ☕🍰');
         }
         break;
       }
@@ -1122,11 +1245,14 @@ class VillaApp {
         this.localPlayer.dir = chosen.dir;
         this.localPlayer.pose = chosen.kind === 'sleep' ? 'sleep' : 'sit';
         this.audio.playPop(520);
-        this.syncPlayerNow();
+        this.syncPlayerNow(true);
+        const isDiningChair = chosen.id === 'f1_chair_nw' || chosen.id === 'f1_chair_se';
         this.toast(
           chosen.kind === 'sleep'
             ? `🛏️ 已钻进被窝（${chosen.label}），按任意方向键或 E 安全起身`
-            : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
+            : isDiningChair
+              ? `🍽️ 已在餐椅面对面落座（${chosen.label}）！右下角可「品尝美食」或切换「面对面餐桌视角」～`
+              : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
         );
         break;
       }
@@ -1523,14 +1649,20 @@ class VillaApp {
     }
     this.nearestFurniture = nearest;
 
+    const diningCtx = {
+      seatedAtDining: this.isSeatedAtDiningChair(),
+      hasEatableFood: this.world.tableItems.some((t) => (t.bitesLeft ?? 3) > 0),
+      hasEmptyPlate: this.world.tableItems.some((t) => (t.bitesLeft ?? 3) === 0),
+    };
+
     if (this.localPlayer.seatId) {
       const label = this.localPlayer.pose === 'sleep' ? '🛏️ 起床 (E)' : '🛋️ 起身 (E)';
-      this.hud.updateActionButton(label, this.localPlayer.heldItem);
+      this.hud.updateActionButton(label, this.localPlayer.heldItem, diningCtx);
     } else if (nearest) {
       const short = nearest.label.split('（')[0];
-      this.hud.updateActionButton(`✨ ${short} (E)`, this.localPlayer.heldItem);
+      this.hud.updateActionButton(`✨ ${short} (E)`, this.localPlayer.heldItem, diningCtx);
     } else {
-      this.hud.updateActionButton('✨ 交互 (E)', this.localPlayer.heldItem);
+      this.hud.updateActionButton('✨ 交互 (E)', this.localPlayer.heldItem, diningCtx);
     }
 
     this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
