@@ -35,6 +35,7 @@ export interface HudCallbacks {
   onOpenWardrobe: () => void;
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
+  onOpenFeedback: () => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
   onCreateRoom: (customCode?: string) => void;
@@ -622,7 +623,7 @@ export class VillaHud {
         }
       </div>
 
-      <div class="room-section" style="margin-bottom:0;">
+      <div class="room-section" style="margin-bottom:10px;">
         <h4>💾 小屋存档（本地自动兜底 + 云端暗号同步）</h4>
         <div class="cloud-save-box">
           <div class="inline-row" style="margin-bottom:6px;">
@@ -663,6 +664,11 @@ export class VillaHud {
             <input type="file" accept=".json,application/json" id="rm-import-file" hidden />
           </label>
         </div>
+      </div>
+
+      <div class="room-feedback-bar">
+        <span class="rfb-desc">有新玩法脑洞或发现小 Bug？</span>
+        <button type="button" class="btn-warm" id="rm-open-feedback" style="padding:6px 12px; font-size:12.5px;">📮 意见反馈 / 建议箱</button>
       </div>
     `;
 
@@ -789,6 +795,11 @@ export class VillaHud {
       this.cb.onImportSaveCode(raw);
       pasteInp.value = '';
       pasteBox.classList.add('hidden');
+    });
+
+    this.roomModalCard.querySelector('#rm-open-feedback')!.addEventListener('click', () => {
+      this.closeRoomModal();
+      this.cb.onOpenFeedback();
     });
   }
 

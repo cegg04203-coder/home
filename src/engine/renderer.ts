@@ -745,6 +745,7 @@ export class VillaRenderer {
       } else {
         this.drawBackWallsStatic(sctx, map, world);
         this.drawInteriorFloors(sctx, map, world, 0);
+        this.drawElevatorStaticShaft(sctx, map);
         this.drawWindowLightShafts(sctx, map, world);
       }
 
@@ -1262,6 +1263,113 @@ export class VillaRenderer {
   /**
    * Custom 2.5D Hi-Bit Warm-Oak & Brass Villa Elevator with animated sliding doors & glowing floor dial!
    */
+  /**
+   * Static architectural walnut & brushed-brass elevator shaft casing,
+   * pre-baked into the per-floor offscreen static cache for zero per-frame cost!
+   */
+  private drawElevatorStaticShaft(
+    ctx: CanvasRenderingContext2D,
+    map: FloorMapConfig
+  ): void {
+    const elev = map.furniture.find((f) => f.spriteKey === 'elevator');
+    if (!elev) return;
+    const iso = tileToIso(elev.x, elev.y);
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+
+    // Subtle recessed floor mat & contact shadow baked on floor
+    ctx.fillStyle = 'rgba(34, 20, 11, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 5, 62, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Isometric skewed facade aligned with Top-Right wall (+1x, +0.5y slope)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.transform(1, 0.5, 0, 1, 0, 0);
+
+    // 3D deep American walnut left-return shaft housing
+    ctx.fillStyle = '#331c10';
+    ctx.fillRect(-56, -142, 13, 134);
+    ctx.fillStyle = '#53301b';
+    ctx.fillRect(-54, -140, 10, 130);
+    ctx.fillStyle = '#6b4024';
+    ctx.fillRect(-52, -138, 3, 126);
+    // Horizontal brass reveal bands on shaft side
+    ctx.fillStyle = '#ba8b40';
+    ctx.fillRect(-54, -136, 10, 2);
+    ctx.fillRect(-54, -112, 10, 2);
+    ctx.fillRect(-54, -14, 10, 2);
+
+    // Outer stepped walnut cornice crown at top
+    ctx.fillStyle = '#2d180e';
+    ctx.fillRect(-48, -145, 104, 8);
+    ctx.fillStyle = '#6c4124';
+    ctx.fillRect(-46, -143, 100, 4);
+    ctx.fillStyle = '#ddb15e';
+    ctx.fillRect(-46, -139, 100, 2);
+
+    // Main outer walnut portal surround with dark pixel frame
+    ctx.fillStyle = '#2e1a10';
+    ctx.fillRect(-45, -138, 98, 134);
+    ctx.fillStyle = '#5d371f';
+    ctx.fillRect(-43, -136, 94, 130);
+
+    // Recessed walnut grain side pilasters (left & right)
+    ctx.fillStyle = '#734729';
+    ctx.fillRect(-41, -112, 6, 102);
+    ctx.fillRect(35, -112, 14, 102);
+    ctx.fillStyle = '#482916';
+    ctx.fillRect(-39, -108, 2, 94);
+
+    // Brushed brass stepped architrave frame around doorway
+    ctx.fillStyle = '#9c6e2c';
+    ctx.fillRect(-36, -114, 72, 106);
+    ctx.fillStyle = '#deb462'; // Bright brushed brass highlight
+    ctx.fillRect(-35, -113, 70, 104);
+    ctx.fillStyle = '#f5d792'; // Top/left metallic specular edge
+    ctx.fillRect(-35, -113, 70, 2);
+    ctx.fillRect(-35, -113, 2, 104);
+    ctx.fillStyle = '#7a521d'; // Inner shadow bevel
+    ctx.fillRect(-33, -111, 66, 101);
+
+    // Corner brass decorative studs
+    ctx.fillStyle = '#fff0b8';
+    ctx.fillRect(-40, -132, 2, 2);
+    ctx.fillRect(46, -132, 2, 2);
+    ctx.fillRect(-40, -14, 2, 2);
+    ctx.fillRect(46, -14, 2, 2);
+
+    // Lintel walnut transom panel around LED housing
+    ctx.fillStyle = '#4e2d19';
+    ctx.fillRect(-35, -134, 70, 19);
+    ctx.fillStyle = '#c89848';
+    ctx.fillRect(-35, -116, 70, 1);
+
+    // Right-side brushed brass call-button backing plate (static plate; lights animate dynamically)
+    ctx.fillStyle = '#3b2213';
+    ctx.fillRect(38, -74, 11, 24);
+    ctx.fillStyle = '#c99a4a';
+    ctx.fillRect(39, -73, 9, 22);
+    ctx.fillStyle = '#efd08a';
+    ctx.fillRect(39, -73, 9, 1);
+    ctx.fillRect(39, -73, 1, 22);
+    ctx.fillStyle = '#8b6123';
+    ctx.fillRect(40, -72, 7, 20);
+
+    // Brushed brass grooved threshold sill plate
+    ctx.fillStyle = '#402616';
+    ctx.fillRect(-37, -10, 74, 6);
+    ctx.fillStyle = '#d9ac59';
+    ctx.fillRect(-36, -9, 72, 4);
+    ctx.fillStyle = '#f5dc9b';
+    ctx.fillRect(-36, -9, 72, 1);
+    ctx.fillStyle = '#8f6524';
+    ctx.fillRect(-34, -7, 68, 1);
+
+    ctx.restore();
+  }
+
   private drawVillaElevator(
     ctx: CanvasRenderingContext2D,
     iso: Vec2,
@@ -1271,111 +1379,243 @@ export class VillaRenderer {
   ): ScreenBox {
     const cx = Math.round(iso.x);
     const cy = Math.round(iso.y);
-    const open = this.elevatorVis.doorOpen; // 0..1
-
-    // Ground shadow & interactive pulse ring
-    ctx.fillStyle = 'rgba(42, 24, 12, 0.24)';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 4, 58, 22, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const rawOpen = Math.max(0, Math.min(1, this.elevatorVis.doorOpen));
+    // Smooth ease-in-out cubic curve for velvet sliding glass doors
+    const open = rawOpen < 0.5
+      ? 4 * rawOpen * rawOpen * rawOpen
+      : 1 - Math.pow(-2 * rawOpen + 2, 3) / 2;
 
     if (highlighted) {
-      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      const pulse = 0.52 + 0.36 * Math.sin(timeSec * 5);
       ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 4, 64, 26, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + 5, 65, 26, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Isometric skewed elevator facade aligned with Top-Right wall (+1x, +0.5y slope)
+    // Isometric skewed dynamic cabin interior, translucent glass sliding doors, LED dial & breathing buttons
     ctx.save();
     ctx.translate(cx, cy);
     ctx.transform(1, 0.5, 0, 1, 0, 0);
 
-    // Side mahogany shaft return (3D depth on left)
-    ctx.fillStyle = '#5d3921';
-    ctx.fillRect(-52, -132, 10, 126);
-    ctx.fillStyle = '#3a2214';
-    ctx.fillRect(-52, -132, 2, 126);
-
-    // Main outer brass & oak portal surround
-    ctx.fillStyle = '#3a241b';
-    ctx.fillRect(-44, -136, 94, 132);
-    ctx.fillStyle = '#8b5b34';
-    ctx.fillRect(-42, -134, 90, 128);
-    ctx.fillStyle = '#cfa052'; // Brushed brass inner molding
-    ctx.fillRect(-36, -112, 72, 104);
-
-    // Warm sunlit mahogany elevator cabin interior (visible when doors open!)
-    const cabGrad = ctx.createLinearGradient(0, -108, 0, -8);
-    cabGrad.addColorStop(0, '#ffe8b0');
-    cabGrad.addColorStop(0.5, '#d79e5e');
-    cabGrad.addColorStop(1, '#8c5a32');
-    ctx.fillStyle = cabGrad;
-    ctx.fillRect(-32, -108, 64, 98);
-
-    // Interior wooden rail & brass mirror panel
-    ctx.fillStyle = 'rgba(255, 245, 220, 0.35)';
-    ctx.fillRect(-20, -96, 40, 42);
-    ctx.fillStyle = '#cfa052';
-    ctx.fillRect(-30, -48, 60, 4);
-
-    // Animated sliding brass-trimmed double doors (clip cleanly inside doorway!)
+    // 1. Warm interior cabin (always rendered behind semi-transparent glass so interior lamp glows through!)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(-32, -108, 64, 98);
+    ctx.rect(-32, -109, 64, 99);
     ctx.clip();
 
-    const slidePx = Math.round(open * 28);
-    // Left door
-    ctx.fillStyle = '#734a2b';
-    ctx.fillRect(-32 - slidePx, -108, 32, 98);
-    ctx.fillStyle = '#99673e';
-    ctx.fillRect(-28 - slidePx, -100, 24, 38);
-    ctx.fillRect(-28 - slidePx, -56, 24, 40);
-    ctx.fillStyle = '#d4a657';
-    ctx.fillRect(-2 - slidePx, -108, 2, 98);
+    const cabGrad = ctx.createLinearGradient(0, -109, 0, -10);
+    cabGrad.addColorStop(0, '#ffeab0');
+    cabGrad.addColorStop(0.32, '#e3ad68');
+    cabGrad.addColorStop(0.72, '#a36a3a');
+    cabGrad.addColorStop(1, '#6d4121');
+    ctx.fillStyle = cabGrad;
+    ctx.fillRect(-32, -109, 64, 99);
 
-    // Right door
-    ctx.fillStyle = '#6b4326';
-    ctx.fillRect(0 + slidePx, -108, 32, 98);
-    ctx.fillStyle = '#8f5e37';
-    ctx.fillRect(4 + slidePx, -100, 24, 38);
-    ctx.fillRect(4 + slidePx, -56, 24, 40);
-    ctx.fillStyle = '#d4a657';
-    ctx.fillRect(0 + slidePx, -108, 2, 98);
+    // Interior walnut vertical wainscoting slats
+    ctx.fillStyle = 'rgba(72, 40, 18, 0.32)';
+    for (let sx = -26; sx <= 26; sx += 8) {
+      ctx.fillRect(sx, -56, 2, 46);
+    }
+
+    // Interior recessed mirror & warm brass wall sconce lamp
+    ctx.fillStyle = 'rgba(255, 248, 224, 0.36)';
+    ctx.fillRect(-19, -92, 38, 34);
+    ctx.strokeStyle = 'rgba(224, 180, 96, 0.75)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-19, -92, 38, 34);
+
+    // Warm yellow sconce lamps (left & right inside cab + overhead glow)
+    const lampPulse = 0.88 + 0.12 * Math.sin(timeSec * 2.4);
+    const overheadGlow = ctx.createRadialGradient(0, -103, 2, 0, -92, 36);
+    overheadGlow.addColorStop(0, `rgba(255, 244, 190, ${0.75 * lampPulse})`);
+    overheadGlow.addColorStop(1, 'rgba(255, 210, 120, 0)');
+    ctx.fillStyle = overheadGlow;
+    ctx.fillRect(-32, -109, 64, 54);
+
+    // Left & right tiny wall sconces
+    ctx.fillStyle = '#fff3b8';
+    ctx.fillRect(-26, -86, 4, 6);
+    ctx.fillRect(22, -86, 4, 6);
+    ctx.fillStyle = '#d4a24d';
+    ctx.fillRect(-26, -80, 4, 2);
+    ctx.fillRect(22, -80, 4, 2);
+
+    // Brass interior handrail
+    ctx.fillStyle = '#e5bd6c';
+    ctx.fillRect(-30, -50, 60, 3);
+    ctx.fillStyle = '#996a2a';
+    ctx.fillRect(-30, -47, 60, 1);
+
+    // 2. Animated Semi-Transparent Sightseeing Glass Double Doors with Diagonal Specular Highlights!
+    const slidePx = Math.round(open * 30);
+
+    const drawGlassDoorLeaf = (x0: number, isLeft: boolean) => {
+      // Hollow outer walnut stile & rail door frame around the (x0+4, -104, 24x62) glass aperture
+      // so the warm amber interior wall sconces & walnut cabin truly shine through the glass!
+      ctx.fillStyle = '#5c361d';
+      ctx.fillRect(x0, -109, 32, 5);      // Top rail
+      ctx.fillRect(x0, -104, 4, 64);      // Left stile
+      ctx.fillRect(x0 + 28, -104, 4, 64); // Right stile
+      ctx.fillRect(x0, -40, 32, 30);      // Lower solid walnut panel base
+      ctx.fillStyle = '#754728';
+      ctx.fillRect(x0 + 1, -108, 30, 3);
+      ctx.fillRect(x0 + 1, -104, 2, 64);
+      ctx.fillRect(x0 + 29, -104, 2, 64);
+      ctx.fillRect(x0 + 1, -39, 30, 28);
+
+      // Lower solid walnut kick panel with brass molding
+      ctx.fillStyle = '#4a2a15';
+      ctx.fillRect(x0 + 4, -38, 24, 25);
+      ctx.fillStyle = '#6c4023';
+      ctx.fillRect(x0 + 6, -36, 20, 21);
+      ctx.fillStyle = '#cfa052';
+      ctx.fillRect(x0 + 4, -40, 24, 2);
+
+      // Upper sightseeing glass pane (semi-transparent so interior lamp & walnut panels show through!)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0 + 4, -104, 24, 62);
+      ctx.clip();
+
+      const glassTint = ctx.createLinearGradient(x0 + 4, -104, x0 + 28, -42);
+      glassTint.addColorStop(0, 'rgba(196, 232, 246, 0.34)');
+      glassTint.addColorStop(0.55, 'rgba(154, 198, 218, 0.24)');
+      glassTint.addColorStop(1, 'rgba(255, 224, 152, 0.16)');
+      ctx.fillStyle = glassTint;
+      ctx.fillRect(x0 + 4, -104, 24, 62);
+
+      // Crisp diagonal specular gloss streaks across the glass!
+      ctx.fillStyle = 'rgba(255, 253, 245, 0.44)';
+      ctx.beginPath();
+      ctx.moveTo(x0 + 2, -82);
+      ctx.lineTo(x0 + 20, -106);
+      ctx.lineTo(x0 + 26, -106);
+      ctx.lineTo(x0 + 4, -74);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 253, 245, 0.24)';
+      ctx.beginPath();
+      ctx.moveTo(x0 + 8, -44);
+      ctx.lineTo(x0 + 30, -76);
+      ctx.lineTo(x0 + 30, -70);
+      ctx.lineTo(x0 + 13, -44);
+      ctx.closePath();
+      ctx.fill();
+
+      // Delicate brass horizontal mullion transom bar
+      ctx.fillStyle = '#cfa052';
+      ctx.fillRect(x0 + 4, -74, 24, 2);
+      ctx.restore();
+
+      // Brushed brass inner window frame trim
+      ctx.strokeStyle = '#d8aa58';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x0 + 4.5, -103.5, 23, 61);
+
+      // Center meeting brass vertical edge + recessed pull handle
+      const edgeX = isLeft ? x0 + 30 : x0;
+      ctx.fillStyle = '#e2b866';
+      ctx.fillRect(edgeX, -109, 2, 99);
+      const handleX = isLeft ? x0 + 26 : x0 + 4;
+      ctx.fillStyle = '#f5d996';
+      ctx.fillRect(handleX, -66, 2, 14);
+      ctx.fillStyle = '#7e551f';
+      ctx.fillRect(handleX + 1, -66, 1, 14);
+    };
+
+    drawGlassDoorLeaf(-32 - slidePx, true);
+    drawGlassDoorLeaf(0 + slidePx, false);
+
+    // Subtle interior shadow along top & sides of doorway
+    ctx.fillStyle = 'rgba(30, 16, 8, 0.24)';
+    ctx.fillRect(-32, -109, 64, 4);
     ctx.restore();
 
-    // Vintage semicircular floor dial above the doors showing live floor (1F / 2F / 3F)
-    ctx.fillStyle = '#2b1a12';
-    ctx.fillRect(-22, -130, 44, 15);
+    // 3. Glowing Pixel LED Floor Indicator Display above the doors (live floor + up/down arrows!)
+    const ledFloor = this.elevatorVis.moving ? this.elevatorVis.displayFloor : floor;
+    const ledCode = formatFloorCode(ledFloor);
+    const movingUp =
+      this.elevatorVis.moving &&
+      getFloorOrder(this.elevatorVis.toFloor) > getFloorOrder(this.elevatorVis.fromFloor);
+    const movingDown =
+      this.elevatorVis.moving &&
+      getFloorOrder(this.elevatorVis.toFloor) < getFloorOrder(this.elevatorVis.fromFloor);
+
+    // Dark recessed LED glass bezel
+    ctx.fillStyle = '#1b110c';
+    ctx.fillRect(-25, -132, 50, 15);
     ctx.strokeStyle = '#e0b768';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(-22, -130, 44, 15);
-    ctx.fillStyle = '#ffe599';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(-25, -132, 50, 15);
+
+    // Subtle warm LED amber glow inside display
+    const ledGlow = 0.24 + 0.1 * Math.sin(timeSec * 3.5);
+    ctx.fillStyle = `rgba(255, 198, 92, ${ledGlow})`;
+    ctx.fillRect(-23, -130, 46, 11);
+
+    // Up arrow (left of floor code)
+    const upLit = movingUp || (!this.elevatorVis.moving && floor !== 3 && highlighted);
+    ctx.fillStyle = upLit ? '#ffe588' : 'rgba(180, 130, 74, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(-17, -128);
+    ctx.lineTo(-14, -122);
+    ctx.lineTo(-20, -122);
+    ctx.closePath();
+    ctx.fill();
+
+    // Down arrow (right of floor code)
+    const downLit = movingDown || (!this.elevatorVis.moving && floor !== 0 && highlighted);
+    ctx.fillStyle = downLit ? '#ffe588' : 'rgba(180, 130, 74, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(17, -121);
+    ctx.lineTo(14, -127);
+    ctx.lineTo(20, -127);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp glowing LED floor digits
+    ctx.fillStyle = '#ffebb0';
     ctx.font = 'bold 10px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(formatFloorCode(this.elevatorVis.moving ? this.elevatorVis.displayFloor : floor), 0, -119);
+    ctx.fillText(ledCode, 0, -121);
 
-    // Brass call-button plate on right frame
-    ctx.fillStyle = '#cfa052';
-    ctx.fillRect(39, -68, 7, 16);
-    ctx.fillStyle = highlighted ? '#fff29c' : '#e89b44';
-    ctx.fillRect(41, -64, 3, 3);
-    ctx.fillRect(41, -58, 3, 3);
+    // 4. Breathing Brushed-Brass Up/Down Call Button Panel on Right Frame
+    const breathe = 0.52 + 0.48 * Math.sin(timeSec * 3.2);
+    const activeGlow = highlighted || this.elevatorVis.moving || open > 0.05;
+    const btnAlpha = activeGlow ? 0.95 : 0.48 + 0.32 * breathe;
 
-    // Threshold brass floor plate
-    ctx.fillStyle = '#d4a657';
-    ctx.fillRect(-36, -10, 72, 4);
+    // Upper call button glow + micro triangle
+    if (floor !== 3) {
+      ctx.fillStyle = `rgba(255, 224, 128, ${btnAlpha * 0.45})`;
+      ctx.fillRect(40, -70, 7, 7);
+      ctx.fillStyle = `rgba(255, 242, 176, ${btnAlpha})`;
+      ctx.fillRect(42, -68, 3, 3);
+    } else {
+      ctx.fillStyle = '#5c4120';
+      ctx.fillRect(42, -68, 3, 3);
+    }
+
+    // Lower call button glow + micro triangle
+    if (floor !== 0) {
+      ctx.fillStyle = `rgba(255, 224, 128, ${btnAlpha * 0.45})`;
+      ctx.fillRect(40, -60, 7, 7);
+      ctx.fillStyle = `rgba(255, 242, 176, ${btnAlpha})`;
+      ctx.fillRect(42, -58, 3, 3);
+    } else {
+      ctx.fillStyle = '#5c4120';
+      ctx.fillRect(42, -58, 3, 3);
+    }
 
     ctx.restore();
 
     return {
-      x: cx - 54,
-      y: cy - 140,
-      w: 108,
-      h: 148,
+      x: cx - 56,
+      y: cy - 146,
+      w: 112,
+      h: 154,
       footY: cy,
     };
   }

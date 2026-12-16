@@ -257,21 +257,70 @@ export class CozyAudioEngine {
     const ctx = this.ensureContext();
     if (this.state.masterMute) return;
     const now = ctx.currentTime;
-    const freqs = arrived ? [880, 1174.66] : [659.25];
-    freqs.forEach((f, idx) => {
+    // Warm vintage brass mechanical chime (two-tone ding-dong on arrival, soft call bell on open)
+    const notes = arrived
+      ? [
+          { f: 783.99, delay: 0, dur: 0.42, vol: 0.14 },
+          { f: 1046.5, delay: 0.15, dur: 0.62, vol: 0.16 },
+        ]
+      : [
+          { f: 659.25, delay: 0, dur: 0.36, vol: 0.11 },
+          { f: 880.0, delay: 0.11, dur: 0.42, vol: 0.12 },
+        ];
+    notes.forEach(({ f, delay, dur, vol }) => {
+      const t0 = now + delay;
       const osc = ctx.createOscillator();
       osc.type = 'sine';
       osc.frequency.value = f;
+      const overtone = ctx.createOscillator();
+      overtone.type = 'triangle';
+      overtone.frequency.value = f * 2;
       const g = ctx.createGain();
-      const t0 = now + idx * 0.14;
+      const og = ctx.createGain();
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.16, t0 + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      og.gain.setValueAtTime(0.001, t0);
+      og.gain.linearRampToValueAtTime(vol * 0.24, t0 + 0.008);
+      og.gain.exponentialRampToValueAtTime(0.0008, t0 + dur * 0.55);
       osc.connect(g);
+      overtone.connect(og);
       g.connect(this.masterGain!);
+      og.connect(this.masterGain!);
       osc.start(t0);
-      osc.stop(t0 + 0.56);
+      overtone.start(t0);
+      osc.stop(t0 + dur + 0.02);
+      overtone.stop(t0 + dur * 0.6);
     });
+  }
+
+  public playElevatorDoorSlide(opening = true): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const dur = 0.32;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      ch[i] = (Math.random() * 2 - 1) * env * 0.65;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(opening ? 480 : 720, now);
+    filter.frequency.exponentialRampToValueAtTime(opening ? 760 : 420, now + dur);
+    filter.Q.value = 2.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.045, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain!);
+    src.start(now);
   }
 
   public playCraftStep(kind: 'grind' | 'steam' | 'mix' | 'bake'): void {

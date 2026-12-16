@@ -33,6 +33,7 @@ import {
   savePersistedState,
 } from './systems/storage';
 import { VillaCloudSave } from './systems/cloudSave';
+import { VillaFeedbackBox, buildGitHubIssueUrl } from './systems/feedback';
 import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { isChristmasActive } from './systems/calendar';
 import { CozyAudioEngine } from './systems/audio';
@@ -60,7 +61,14 @@ const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
 const EMOTE_KEYS: EmoteId[] = ['heart', 'happy', 'coffee', 'sleepy', 'music'];
 
-type ElevatorAnimPhase = 'idle' | 'closing' | 'fade_out' | 'travel_hold' | 'fade_in' | 'arrived_open';
+type ElevatorAnimPhase =
+  | 'idle'
+  | 'opening_enter'
+  | 'closing'
+  | 'fade_out'
+  | 'travel_hold'
+  | 'fade_in'
+  | 'arrived_open';
 
 class VillaApp {
   private canvas: HTMLCanvasElement;
@@ -69,6 +77,7 @@ class VillaApp {
   private audio = new CozyAudioEngine();
   private network!: VillaNetwork;
   private cloudSave!: VillaCloudSave;
+  private feedbackBox!: VillaFeedbackBox;
   private hud!: VillaHud;
   private miniGames!: MiniGamesModal;
   private featureModals!: VillaFeatureModals;
@@ -181,6 +190,7 @@ class VillaApp {
 
     this.setupNetwork();
     this.setupCloudSave();
+    this.setupFeedbackBox();
     this.setupModalsAndHud();
     this.setupInputListeners();
     this.setupMobileViewportGuard();
@@ -261,6 +271,15 @@ class VillaApp {
       },
       onStatusChange: (status) => {
         this.hud?.updateCloudStatus(status);
+      },
+      onToast: (msg) => this.toast(msg),
+    });
+  }
+
+  private setupFeedbackBox(): void {
+    this.feedbackBox = new VillaFeedbackBox({
+      onUpdate: () => {
+        this.featureModals?.refreshFeedbackWallOnly();
       },
       onToast: (msg) => this.toast(msg),
     });
@@ -566,6 +585,7 @@ class VillaApp {
       onOpenWardrobe: () => this.featureModals.openWardrobe(),
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
+      onOpenFeedback: () => this.featureModals.openFeedback(),
       onChangeNickname: (name) => {
         this.localPlayer.name = name;
         this.persistLocalSave();
@@ -812,6 +832,16 @@ class VillaApp {
           fishCaught: this.world.fishCaught,
         });
       },
+      getFeedbackState: () => this.feedbackBox.getSnapshot(),
+      onOpenFeedbackChannel: () => this.feedbackBox.ensureConnected(),
+      onSubmitFeedback: (tag, content, author, contact) =>
+        this.feedbackBox.submit(tag, content, author, contact, formatFloorCode(this.localPlayer.floor)),
+      onExportFeedbackJson: () => this.feedbackBox.exportJson(),
+      onCopyAllFeedback: () => {
+        void this.feedbackBox.copyAllAsText();
+      },
+      buildFeedbackIssueUrl: (tag, content, author, contact) =>
+        buildGitHubIssueUrl(tag, content, author, contact, formatFloorCode(this.localPlayer.floor)),
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
         this.persistLocalSave();
@@ -1414,6 +1444,7 @@ class VillaApp {
       case 'elevator':
         this.elevatorAnim.doorTarget = 1;
         this.audio.playElevatorDing(false);
+        this.audio.playElevatorDoorSlide(true);
         this.featureModals.openElevator();
         break;
       case 'portal_to_yard':
@@ -1802,19 +1833,31 @@ class VillaApp {
     if (this.isElevatorBusy() || this.localPlayer.floor === targetFloor) return;
     this.standUpIfSeated();
     this.clickTarget = null;
-    this.audio.playPop(520);
+    const isOutdoorTrip =
+      viaYardPortal ||
+      targetFloor === 'yard' ||
+      targetFloor === 'lake' ||
+      this.localPlayer.floor === 'yard' ||
+      this.localPlayer.floor === 'lake';
+
+    // When switching indoor floors while doors are closed, smoothly slide the glass doors open (~0.35s) first!
+    const needOpenFirst = !isOutdoorTrip && this.renderer.elevatorVis.doorOpen < 0.72;
+    if (needOpenFirst) {
+      this.audio.playElevatorDing(false);
+      this.audio.playElevatorDoorSlide(true);
+    } else if (!isOutdoorTrip) {
+      this.audio.playElevatorDoorSlide(false);
+    } else {
+      this.audio.playPop(520);
+    }
+
     this.elevatorAnim = {
-      phase: 'closing',
+      phase: needOpenFirst ? 'opening_enter' : 'closing',
       fromFloor: this.localPlayer.floor,
       targetFloor,
       timer: 0,
-      doorTarget: 0,
-      viaYardPortal:
-        viaYardPortal ||
-        targetFloor === 'yard' ||
-        targetFloor === 'lake' ||
-        this.localPlayer.floor === 'yard' ||
-        this.localPlayer.floor === 'lake',
+      doorTarget: needOpenFirst ? 1 : 0,
+      viaYardPortal: isOutdoorTrip,
     };
     this.renderer.elevatorVis = {
       doorOpen: this.renderer.elevatorVis.doorOpen,
@@ -1828,19 +1871,33 @@ class VillaApp {
   private updateElevatorAnim(dt: number): void {
     const ev = this.elevatorAnim;
     const vis = this.renderer.elevatorVis;
+    const doorSpeed = 1 / 0.35; // Crisp 0.35s sliding glass door open/close duration!
 
     if (ev.phase === 'idle') {
-      const speed = 3.2;
       if (vis.doorOpen < ev.doorTarget) {
-        vis.doorOpen = Math.min(ev.doorTarget, vis.doorOpen + dt * speed);
+        vis.doorOpen = Math.min(ev.doorTarget, vis.doorOpen + dt * doorSpeed);
       } else if (vis.doorOpen > ev.doorTarget) {
-        vis.doorOpen = Math.max(ev.doorTarget, vis.doorOpen - dt * speed);
+        vis.doorOpen = Math.max(ev.doorTarget, vis.doorOpen - dt * doorSpeed);
+      }
+      return;
+    }
+
+    if (ev.phase === 'opening_enter') {
+      vis.doorOpen = Math.min(1, vis.doorOpen + dt * doorSpeed);
+      if (vis.doorOpen >= 0.99) {
+        vis.doorOpen = 1;
+        ev.timer += dt;
+        if (ev.timer >= 0.12) {
+          ev.phase = 'closing';
+          ev.timer = 0;
+          this.audio.playElevatorDoorSlide(false);
+        }
       }
       return;
     }
 
     if (ev.phase === 'closing') {
-      vis.doorOpen = Math.max(0, vis.doorOpen - dt * 3.4);
+      vis.doorOpen = Math.max(0, vis.doorOpen - dt * doorSpeed);
       if (vis.doorOpen <= 0.01) {
         vis.doorOpen = 0;
         ev.phase = 'fade_out';
@@ -1909,7 +1966,7 @@ class VillaApp {
 
     if (ev.phase === 'fade_in') {
       this.renderer.fadeAlpha = Math.max(0, this.renderer.fadeAlpha - dt * 3.4);
-      vis.doorOpen = Math.min(1, vis.doorOpen + dt * 2.8);
+      vis.doorOpen = Math.min(1, vis.doorOpen + dt * doorSpeed);
       if (this.renderer.fadeAlpha <= 0.01 && vis.doorOpen >= 0.99) {
         this.renderer.fadeAlpha = 0;
         vis.doorOpen = 1;
@@ -1922,9 +1979,12 @@ class VillaApp {
 
     if (ev.phase === 'arrived_open') {
       ev.timer += dt;
-      if (ev.timer > 1.2) {
+      if (ev.timer > 1.0) {
         ev.phase = 'idle';
         ev.doorTarget = 0;
+        if (this.localPlayer.floor !== 'yard' && this.localPlayer.floor !== 'lake') {
+          this.audio.playElevatorDoorSlide(false);
+        }
       }
     }
   }

@@ -37,6 +37,12 @@ import {
   type FoodId,
 } from '../data/foodCatalog';
 import { drawPixelFood } from '../engine/foodRenderer';
+import {
+  FEEDBACK_TAG_META,
+  type FeedbackItem,
+  type FeedbackSnapshot,
+  type FeedbackTag,
+} from '../systems/feedback';
 
 interface CellarCurio {
   id: string;
@@ -161,6 +167,12 @@ export interface FeatureModalsHooks {
   onGenerateBottleLetter: () => Promise<{ text: string; fromAi: boolean }>;
   onSaveBottleLetter: (text: string, fromAi: boolean) => void;
   onDeleteBottleLetter: (id: string) => void;
+  getFeedbackState: () => FeedbackSnapshot;
+  onOpenFeedbackChannel: () => void;
+  onSubmitFeedback: (tag: FeedbackTag, content: string, author: string, contact: string) => boolean;
+  onExportFeedbackJson: () => void;
+  onCopyAllFeedback: () => void;
+  buildFeedbackIssueUrl: (tag: FeedbackTag, content: string, author: string, contact: string) => string;
   onSelectCharacter: (character: CharacterId) => void;
   onSelectCostume: (costume: CostumeId) => void;
   onToggleFestiveHat: (enabled: boolean) => void;
@@ -206,12 +218,14 @@ export class VillaFeatureModals {
     | 'garden'
     | 'campfire'
     | 'fishing'
-    | 'bottles' = 'none';
+    | 'bottles'
+    | 'feedback' = 'none';
   private activeGalleryIdx = 0;
   private activePlotIdx = 0;
   private currentQuoteIdx = 0;
   private currentConstellationIdx = 0;
   private activeCurioId = CELLAR_CURIOS[0].id;
+  private feedbackTag: FeedbackTag = 'idea';
   private lastRadioFortune = '';
   private radioFortuneBusy = false;
   private calViewYear = new Date().getFullYear();
@@ -322,6 +336,38 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'calendar') this.openCalendar();
     else if (this.currentModal === 'garden') this.openGardenPlot(this.activePlotIdx);
     else if (this.currentModal === 'bottles') this.openBottleAlbum();
+    else if (this.currentModal === 'feedback') this.refreshFeedbackWallOnly();
+  }
+
+  public refreshFeedbackWallOnly(): void {
+    if (this.currentModal !== 'feedback') return;
+    const snap = this.hooks.getFeedbackState();
+    const statusEl = this.card.querySelector('#fb-status-pill');
+    if (statusEl) statusEl.textContent = snap.statusText;
+    const wallEl = this.card.querySelector('#fb-wall-list');
+    if (wallEl) wallEl.innerHTML = this.renderFeedbackWallHtml(snap.items);
+  }
+
+  private renderFeedbackWallHtml(items: FeedbackItem[]): string {
+    if (items.length === 0) {
+      return '<div class="empty-tip" style="padding:14px 8px; text-align:center; color:#755844;">建议墙还没有留言，来做第一个写下灵感的小伙伴吧 ✨</div>';
+    }
+    return items
+      .map((item) => {
+        const meta = FEEDBACK_TAG_META[item.tag] ?? FEEDBACK_TAG_META.idea;
+        const dt = new Date(item.createdAt);
+        const dateStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+        return `
+          <div class="fb-wall-item">
+            <div class="fb-wall-head">
+              <span class="fb-tag-chip ${item.tag}">${meta.icon} ${meta.label}</span>
+              <span class="fb-wall-meta">${this.escape(item.author)}${item.contact ? ` · ${this.escape(item.contact)}` : ''} · ${dateStr}</span>
+            </div>
+            <div class="fb-wall-body">${this.escape(item.content)}</div>
+          </div>
+        `;
+      })
+      .join('');
   }
 
   public refreshElevatorOnly(): void {
@@ -1081,6 +1127,117 @@ export class VillaFeatureModals {
         this.hooks.onDeleteBottleLetter(btn.dataset.delBottle!);
         this.openBottleAlbum();
       });
+    });
+  }
+
+  // === A1e. Dual-Channel Player Feedback & Live Suggestion Wall ===
+  public openFeedback(): void {
+    this.currentModal = 'feedback';
+    this.overlay.classList.remove('hidden');
+    this.hooks.onOpenFeedbackChannel();
+
+    const snap = this.hooks.getFeedbackState();
+    const localName = this.hooks.getLocalName();
+    const tags: FeedbackTag[] = ['idea', 'bug', 'ux'];
+
+    this.card.className = 'modal-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>📮 意见反馈 / 玩家建议箱</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <p class="modal-desc">提交后将实时同步至全服建议墙（保留最近 50 条），作者在任意设备打开建议箱即可直接查看并采纳！</p>
+
+      <div class="fb-form-box">
+        <div class="fb-tag-row" id="fb-tag-row">
+          ${tags
+            .map((t) => {
+              const m = FEEDBACK_TAG_META[t];
+              return `<button type="button" class="fb-tag-btn ${this.feedbackTag === t ? 'active' : ''}" data-fb-tag="${t}">${m.icon} ${m.label}</button>`;
+            })
+            .join('')}
+        </div>
+
+        <textarea id="fb-content" class="fb-textarea" rows="3" maxlength="400" placeholder="写下你想增加的玩法脑洞、遇到的 Bug 或画面/操作体验建议..."></textarea>
+
+        <div class="fb-meta-row">
+          <input type="text" id="fb-author" value="${this.escape(localName)}" maxlength="24" placeholder="昵称（可选）" />
+          <input type="text" id="fb-contact" maxlength="48" placeholder="联系方式（可选，如微信/邮箱）" />
+        </div>
+
+        <div class="fb-submit-row">
+          <button type="button" class="btn-primary" id="fb-submit-btn" style="flex:1;">📮 发送建议到建议墙</button>
+          <a class="btn-secondary fb-issue-link" id="fb-gh-issue" href="${this.escape(this.hooks.buildFeedbackIssueUrl(this.feedbackTag, '', localName, ''))}" target="_blank" rel="noopener noreferrer">🐙 前往 GitHub 提 Issue</a>
+        </div>
+      </div>
+
+      <div class="fb-wall-section">
+        <div class="fb-wall-toolbar">
+          <div>
+            <strong>💬 玩家留言与开发计划墙</strong>
+            <div id="fb-status-pill" class="fb-status-pill">${this.escape(snap.statusText)}</div>
+          </div>
+          <div class="fb-author-tools">
+            <button type="button" class="fb-mini-btn" id="fb-copy-all" title="复制全部建议文本">📋 复制全部</button>
+            <button type="button" class="fb-mini-btn" id="fb-export-json" title="导出全部建议为 JSON 文件">⬇️ 导出 JSON</button>
+          </div>
+        </div>
+        <div id="fb-wall-list" class="fb-wall-list">
+          ${this.renderFeedbackWallHtml(snap.items)}
+        </div>
+      </div>
+    `;
+
+    const contentEl = this.card.querySelector<HTMLTextAreaElement>('#fb-content')!;
+    const authorEl = this.card.querySelector<HTMLInputElement>('#fb-author')!;
+    const contactEl = this.card.querySelector<HTMLInputElement>('#fb-contact')!;
+    const ghLinkEl = this.card.querySelector<HTMLAnchorElement>('#fb-gh-issue')!;
+
+    const syncIssueHref = () => {
+      ghLinkEl.href = this.hooks.buildFeedbackIssueUrl(
+        this.feedbackTag,
+        contentEl.value,
+        authorEl.value,
+        contactEl.value
+      );
+    };
+
+    contentEl.addEventListener('input', syncIssueHref);
+    authorEl.addEventListener('input', syncIssueHref);
+    contactEl.addEventListener('input', syncIssueHref);
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-fb-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.feedbackTag = btn.dataset.fbTag as FeedbackTag;
+        this.card.querySelectorAll<HTMLButtonElement>('[data-fb-tag]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.fbTag === this.feedbackTag);
+        });
+        syncIssueHref();
+      });
+    });
+
+    this.card.querySelector('#fb-submit-btn')!.addEventListener('click', () => {
+      const ok = this.hooks.onSubmitFeedback(
+        this.feedbackTag,
+        contentEl.value,
+        authorEl.value,
+        contactEl.value
+      );
+      if (ok) {
+        contentEl.value = '';
+        syncIssueHref();
+        this.refreshFeedbackWallOnly();
+      }
+    });
+
+    this.card.querySelector('#fb-copy-all')!.addEventListener('click', () => {
+      this.hooks.onCopyAllFeedback();
+    });
+
+    this.card.querySelector('#fb-export-json')!.addEventListener('click', () => {
+      this.hooks.onExportFeedbackJson();
     });
   }
 
