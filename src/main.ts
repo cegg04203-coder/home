@@ -115,6 +115,12 @@ class VillaApp {
   private clickTarget: { x: number; y: number; autoInteractId?: string } | null = null;
   private nearestFurniture: FurnitureInstance | null = null;
   private followingPartner = false;
+  private toastTimer: number | null = null;
+  private lastCatPetActionAt = 0;
+  private lastPigPetActionAt = 0;
+  private lakeLuckBoost = 0;
+  private localFishingSession = { count: 0, maxCm: 0, lastFishName: '' };
+  private partnerFishingSession: { name: string; count: number; maxCm: number; lastFishName: string } | null = null;
 
   // Elevator animated door & multi-floor transition state machine
   private elevatorAnim: {
@@ -206,6 +212,7 @@ class VillaApp {
       harvestedBouquets: { ...save.harvestedBouquets },
       bottleLetters: save.bottleLetters,
       fishCaught: { ...save.fishCaught },
+      fishRecords: { ...(save.fishRecords ?? {}) },
       wishCards: save.wishCards ?? [],
       christmasGiftClaimedBy: save.unlockedChristmasGift ? [save.nickname] : [],
       xmasTreeMusicPlaying: false,
@@ -358,6 +365,7 @@ class VillaApp {
     this.world.harvestedBouquets = { ...(imported.harvestedBouquets ?? createDefaultBouquets()) };
     this.world.bottleLetters = imported.bottleLetters ?? [];
     this.world.fishCaught = { ...(imported.fishCaught ?? {}) };
+    this.world.fishRecords = { ...(imported.fishRecords ?? {}) };
     this.world.wishCards = imported.wishCards ?? [];
     if (imported.treeConfig) {
       this.world.treeConfig = sanitizeTreeConfig(imported.treeConfig);
@@ -442,6 +450,7 @@ class VillaApp {
           harvestedBouquets: packet.world.harvestedBouquets ?? this.world.harvestedBouquets,
           bottleLetters: packet.world.bottleLetters ?? this.world.bottleLetters,
           fishCaught: packet.world.fishCaught ?? this.world.fishCaught,
+          fishRecords: packet.world.fishRecords ?? this.world.fishRecords,
           wishCards: packet.world.wishCards ?? this.world.wishCards,
           christmasGiftClaimedBy: packet.world.christmasGiftClaimedBy ?? this.world.christmasGiftClaimedBy,
           xmasTreeMusicPlaying: Boolean(packet.world.xmasTreeMusicPlaying),
@@ -512,6 +521,9 @@ class VillaApp {
       case 'BOTTLE_LETTERS_UPDATE': {
         this.world.bottleLetters = packet.bottleLetters;
         this.world.fishCaught = { ...packet.fishCaught };
+        if (packet.fishRecords) {
+          this.world.fishRecords = { ...packet.fishRecords };
+        }
         this.persistLocalSave();
         this.featureModals.refreshIfOpen();
         break;
@@ -521,7 +533,17 @@ class VillaApp {
           this.renderer.spawnBurst(19.6, 11.0, 'sparkle', 10);
           this.renderer.spawnBurst(19.6, 11.0, 'star', 5);
         }
-        this.toast(`🎣 ${packet.byName} 在湖畔栈桥钓起了 ${packet.catchIcon} ${packet.catchName}！`);
+        if (typeof packet.sessionCount === 'number') {
+          this.partnerFishingSession = {
+            name: packet.byName,
+            count: packet.sessionCount,
+            maxCm: packet.sessionMaxCm ?? 0,
+            lastFishName: packet.catchName,
+          };
+          this.featureModals.refreshIfOpen();
+        }
+        const sizeNote = packet.sizeCm ? ` (${packet.sizeCm.toFixed(1)}cm)` : '';
+        this.toast(`🎣 ${packet.byName} 在湖畔栈桥钓起了 ${packet.catchIcon} ${packet.catchName}${sizeNote}！`);
         break;
       }
       case 'NOTES_UPDATE': {
@@ -946,6 +968,10 @@ class VillaApp {
       getLakeState: () => ({
         bottleLetters: this.world.bottleLetters,
         fishCaught: this.world.fishCaught,
+        fishRecords: this.world.fishRecords,
+        luckBoost: this.lakeLuckBoost,
+        localSession: this.localFishingSession,
+        partnerSession: this.partnerFishingSession,
       }),
       getEnv: () => ({
         timeOfDay: this.world.timeOfDay,
@@ -1074,14 +1100,29 @@ class VillaApp {
               : '已取下节日头饰'
         );
       },
-      onFishCaught: (catchId, catchName, catchIcon) => {
+      onFishCaught: (catchId, catchName, catchIcon, sizeCm = 0, rarity = 1) => {
         this.world.fishCaught = {
           ...this.world.fishCaught,
           [catchId]: (this.world.fishCaught[catchId] ?? 0) + 1,
         };
+        const prevRec = this.world.fishRecords[catchId] ?? { count: 0, maxCm: 0 };
+        const nextMaxCm = Math.max(prevRec.maxCm, Math.round(sizeCm * 10) / 10);
+        this.world.fishRecords = {
+          ...this.world.fishRecords,
+          [catchId]: { count: prevRec.count + 1, maxCm: nextMaxCm },
+        };
+        if (catchId !== 'bottle') {
+          this.lakeLuckBoost = 0;
+          this.localFishingSession = {
+            count: this.localFishingSession.count + 1,
+            maxCm: Math.max(this.localFishingSession.maxCm, Math.round(sizeCm * 10) / 10),
+            lastFishName: catchName,
+          };
+        }
         this.audio.playCelebration();
         this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 10);
-        this.localPlayer.bubbleText = `钓起了 ${catchIcon} ${catchName}！`;
+        this.localPlayer.bubbleText =
+          sizeCm > 0 ? `钓起了 ${catchIcon} ${catchName} (${sizeCm.toFixed(1)}cm)！` : `钓起了 ${catchIcon} ${catchName}！`;
         this.localPlayer.bubbleUntil = Date.now() + 4200;
         this.persistLocalSave();
         this.network.send({
@@ -1089,13 +1130,50 @@ class VillaApp {
           byName: this.localPlayer.name,
           catchName,
           catchIcon,
+          sizeCm,
+          rarity,
+          sessionCount: this.localFishingSession.count,
+          sessionMaxCm: this.localFishingSession.maxCm,
         });
         this.network.send({
           type: 'BOTTLE_LETTERS_UPDATE',
           bottleLetters: this.world.bottleLetters,
           fishCaught: this.world.fishCaught,
+          fishRecords: this.world.fishRecords,
         });
         this.syncPlayerNow(true);
+      },
+      onFeedPetWithFish: (fishName, fishIcon) => {
+        const pig = this.world.piglet;
+        const nextAffection = Math.min(1000, pig.affection + 20);
+        const nextHunger = Math.min(100, pig.hunger + 25);
+        this.audio.playCatPurr();
+        this.audio.playPigOink(true);
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 8);
+        this.localPlayer.bubbleText = `把 ${fishIcon} ${fishName} 投喂给橘猫和小猪啦 (+20 亲密度) 💕`;
+        this.localPlayer.bubbleUntil = Date.now() + 4200;
+        this.updatePigletState(
+          {
+            affection: nextAffection,
+            hunger: nextHunger,
+            pose: 'roll',
+            poseUntil: Date.now() + 2600,
+            bubbleText: `吃到了鲜美 ${fishIcon} ${fishName}，好幸福哼哼～ 💕`,
+            bubbleUntil: Date.now() + 3800,
+          },
+          true
+        );
+        this.syncPlayerNow(true);
+        this.toast(`🐾 已把 ${fishIcon} ${fishName} 投喂给橘猫与「${pig.name}」，亲密度 +20！`);
+      },
+      onReleaseFishForLuck: () => {
+        this.lakeLuckBoost = Math.min(2, this.lakeLuckBoost + 1);
+        this.audio.playPop(780);
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 8);
+        this.localPlayer.bubbleText = '放生鱼儿积攒了湖畔好运，下一竿更容易遇见稀客 ✨';
+        this.localPlayer.bubbleUntil = Date.now() + 3800;
+        this.syncPlayerNow(true);
+        this.toast(`🌊 已放生小鱼！湖畔好运提升（当前加成 +${this.lakeLuckBoost} 档）`);
       },
       onGenerateBottleLetter: () =>
         generateDriftBottleLetter({
@@ -1876,6 +1954,8 @@ class VillaApp {
 
   private petCatAction(fxX: number, fxY: number): void {
     const petAt = Date.now();
+    if (petAt - this.lastCatPetActionAt < 1200) return;
+    this.lastCatPetActionAt = petAt;
     this.world.catLastPetAt = petAt;
     this.audio.playCatPurr();
     this.renderer.spawnBurst(fxX, fxY, 'heart', 8);
@@ -1883,7 +1963,6 @@ class VillaApp {
     this.localPlayer.bubbleUntil = Date.now() + 3400;
     this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: petAt });
     this.syncPlayerNow();
-    this.toast('🐱 橘猫眯起眼睛蹭了蹭你的手心，冒出一串爱心！');
 
     // Non-blocking built-in DeepSeek (or contextual local fallback) cozy cat reply!
     void generateCatCozyLine({
@@ -1896,7 +1975,6 @@ class VillaApp {
       if (this.world.catLastPetAt !== petAt) return;
       this.localPlayer.bubbleText = `🐱 ${res.text}`;
       this.localPlayer.bubbleUntil = Date.now() + 5200;
-      this.toast(`🐱 小橘猫：「${res.text}」`);
       this.network.send({ type: 'CAT_PET', byName: this.localPlayer.name, at: petAt, catLine: res.text });
       this.syncPlayerNow();
     });
@@ -2736,16 +2814,23 @@ class VillaApp {
   }
 
   private toast(msg: string): void {
-    const host = document.getElementById('toast-container')!;
+    const host = document.getElementById('toast-container');
+    if (!host) return;
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    host.innerHTML = '';
     const el = document.createElement('div');
     el.className = 'toast-item';
     el.textContent = msg;
     host.appendChild(el);
-    setTimeout(() => {
+    this.toastTimer = window.setTimeout(() => {
       el.style.opacity = '0';
-      el.style.transition = 'opacity 0.25s';
-      setTimeout(() => el.remove(), 260);
-    }, 2800);
+      el.style.transition = 'opacity 0.22s';
+      window.setTimeout(() => el.remove(), 230);
+      this.toastTimer = null;
+    }, 2600);
   }
 
   private startAutoTimeSyncTimer(): void {
@@ -2795,6 +2880,7 @@ class VillaApp {
       harvestedBouquets: { ...this.world.harvestedBouquets },
       bottleLetters: this.world.bottleLetters,
       fishCaught: { ...this.world.fishCaught },
+      fishRecords: { ...this.world.fishRecords },
       wishCards: this.world.wishCards,
       mastermindBestSteps: this.mastermindBestSteps,
       turtleSoupSolvedIds: this.turtleSoupSolvedIds,
@@ -3100,6 +3186,9 @@ class VillaApp {
   }
 
   private petPiglet(): void {
+    const now = Date.now();
+    if (now - this.lastPigPetActionAt < 1200) return;
+    this.lastPigPetActionAt = now;
     const pig = this.world.piglet;
     const nextAffection = Math.min(1000, pig.affection + 10);
     this.audio.playPigOink(true);
@@ -3116,7 +3205,6 @@ class VillaApp {
       },
       true
     );
-    this.toast(`🤚 挠了挠「${pig.name}」的圆肚皮，它四脚朝天打滚冒爱心啦～`);
   }
 
   private bathePiglet(): void {

@@ -433,6 +433,18 @@ export function drawYardGate(
   return { x: cx - 42, y: cy - 100, w: 84, h: 102, footY: cy };
 }
 
+export function getYardSwingMotion(
+  occupied: boolean,
+  timeSec: number
+): { sway: number; lift: number; swingAngle: number } {
+  const phase = occupied ? Math.sin(timeSec * 2.1) : Math.sin(timeSec * 0.9) * 0.2;
+  return {
+    sway: phase * 5.5,
+    lift: occupied ? Math.abs(phase) * 2.2 : 0,
+    swingAngle: phase * 0.055,
+  };
+}
+
 export function drawYardSwing(
   ctx: CanvasRenderingContext2D,
   iso: Vec2,
@@ -443,8 +455,7 @@ export function drawYardSwing(
 ): YardBox {
   const cx = Math.round(iso.x);
   const cy = Math.round(iso.y);
-  const sway = occupied ? Math.sin(timeSec * 2.1) * 5.5 : Math.sin(timeSec * 0.9) * 1.1;
-  const lift = occupied ? Math.abs(Math.sin(timeSec * 2.1)) * 2 : 0;
+  const { sway, lift, swingAngle } = getYardSwingMotion(occupied, timeSec);
 
   ctx.fillStyle = 'rgba(34, 24, 14, 0.26)';
   ctx.beginPath();
@@ -513,17 +524,10 @@ export function drawYardSwing(
 
   const seatX = cx + sway;
   const seatY = cy - 18 - lift;
-  ctx.strokeStyle = '#d4b483';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cx - 32, cy - 92);
-  ctx.lineTo(seatX - 30, seatY + 2);
-  ctx.moveTo(cx + 32, cy - 100);
-  ctx.lineTo(seatX + 30, seatY - 10);
-  ctx.stroke();
 
   ctx.save();
   ctx.translate(Math.round(seatX), Math.round(seatY));
+  ctx.rotate(swingAngle);
   ctx.fillStyle = '#3a241b';
   ctx.beginPath();
   ctx.moveTo(-36, 4);
@@ -546,6 +550,35 @@ export function drawYardSwing(
   ctx.restore();
 
   return { x: cx - 54, y: cy - 108, w: 108, h: 118, footY: cy - 16 };
+}
+
+export function drawYardSwingRopesFront(
+  ctx: CanvasRenderingContext2D,
+  iso: Vec2,
+  occupied: boolean,
+  timeSec: number
+): void {
+  const cx = Math.round(iso.x);
+  const cy = Math.round(iso.y);
+  const { sway, lift, swingAngle } = getYardSwingMotion(occupied, timeSec);
+  const seatX = cx + sway;
+  const seatY = cy - 18 - lift;
+  const cos = Math.cos(swingAngle);
+  const sin = Math.sin(swingAngle);
+  const lx = seatX + (-30 * cos - 2 * sin);
+  const ly = seatY + (-30 * sin + 2 * cos);
+  const rx = seatX + (30 * cos + 10 * sin);
+  const ry = seatY + (30 * sin - 10 * cos);
+  ctx.save();
+  ctx.strokeStyle = '#d4b483';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(cx - 32, cy - 92);
+  ctx.lineTo(lx, ly);
+  ctx.moveTo(cx + 32, cy - 100);
+  ctx.lineTo(rx, ry);
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function drawYardCampfire(

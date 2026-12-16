@@ -351,6 +351,7 @@ export interface WorldSyncState {
   picnicItems: TableItem[];
   bottleLetters: BottleLetter[];
   fishCaught: Record<string, number>;
+  fishRecords: Record<string, { count: number; maxCm: number }>;
   wishCards: ChristmasWishCard[];
   christmasGiftClaimedBy: string[];
   xmasTreeMusicPlaying?: boolean;
@@ -381,6 +382,7 @@ export interface PersistedSave {
   harvestedBouquets: Record<SeedType, number>;
   bottleLetters: BottleLetter[];
   fishCaught: Record<string, number>;
+  fishRecords?: Record<string, { count: number; maxCm: number }>;
   wishCards?: ChristmasWishCard[];
   mastermindBestSteps?: number | null;
   turtleSoupSolvedIds?: string[];

@@ -143,6 +143,7 @@ export function getDefaultSave(): PersistedSave {
     harvestedBouquets: createDefaultBouquets(),
     bottleLetters: [],
     fishCaught: {},
+    fishRecords: {},
     wishCards: [],
     mastermindBestSteps: null,
     turtleSoupSolvedIds: [],
@@ -260,8 +261,26 @@ export function sanitizeSave(
   if (parsed.fishCaught && typeof parsed.fishCaught === 'object') {
     for (const [k, v] of Object.entries(parsed.fishCaught)) {
       if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
-        validFishCaught[k.slice(0, 20)] = Math.floor(v);
+        validFishCaught[k.slice(0, 24)] = Math.floor(v);
       }
+    }
+  }
+
+  const validFishRecords: Record<string, { count: number; maxCm: number }> = {};
+  if (parsed.fishRecords && typeof parsed.fishRecords === 'object') {
+    for (const [k, rec] of Object.entries(parsed.fishRecords)) {
+      if (rec && typeof rec === 'object') {
+        const count = typeof rec.count === 'number' && Number.isFinite(rec.count) && rec.count >= 0 ? Math.floor(rec.count) : 0;
+        const maxCm = typeof rec.maxCm === 'number' && Number.isFinite(rec.maxCm) && rec.maxCm >= 0 ? Math.round(rec.maxCm * 10) / 10 : 0;
+        if (count > 0 || maxCm > 0) {
+          validFishRecords[k.slice(0, 24)] = { count, maxCm };
+        }
+      }
+    }
+  }
+  for (const [k, cnt] of Object.entries(validFishCaught)) {
+    if (cnt > 0 && !validFishRecords[k]) {
+      validFishRecords[k] = { count: cnt, maxCm: 0 };
     }
   }
 
@@ -318,6 +337,7 @@ export function sanitizeSave(
     harvestedBouquets: validBouquets,
     bottleLetters: validBottleLetters,
     fishCaught: validFishCaught,
+    fishRecords: validFishRecords,
     wishCards: validWishCards,
     mastermindBestSteps:
       typeof parsed.mastermindBestSteps === 'number' &&

@@ -26,6 +26,8 @@ import {
   drawYardLogBench,
   drawYardStaticShell,
   drawYardSwing,
+  drawYardSwingRopesFront,
+  getYardSwingMotion,
   drawYardTree,
 } from './yardRenderer';
 import {
@@ -520,6 +522,10 @@ export class VillaRenderer {
             box = drawFishingSpotPost(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'yard_swing') {
             box = drawYardSwing(ctx, iso, isHighlighted, swingOccupied, timeSec, isSnow);
+            drawQueue.push({
+              footY: iso.y + 32,
+              draw: () => drawYardSwingRopesFront(ctx, iso, swingOccupied, timeSec),
+            });
           } else if (furn.spriteKey === 'yard_campfire') {
             box = drawYardCampfire(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'yard_log_bench') {
@@ -2329,6 +2335,11 @@ export class VillaRenderer {
 
     let offX = 0;
     let offY = 0;
+    let swingAngle = 0;
+    const isFloorPicnicSit =
+      player.pose === 'sit' &&
+      (player.seatId === 'lake_picnic_left' || player.seatId === 'lake_picnic_right');
+
     if (player.seatId) {
       for (const f of map.furniture) {
         const s = f.seats?.find((slot) => slot.id === player.seatId);
@@ -2336,8 +2347,10 @@ export class VillaRenderer {
           offX = s.drawOffsetX ?? 0;
           offY = s.drawOffsetY ?? 0;
           if (s.id === 'yard_swing_left' || s.id === 'yard_swing_right') {
-            offX += Math.sin(timeSec * 2.1) * 5.5;
-            offY -= Math.abs(Math.sin(timeSec * 2.1)) * 2;
+            const motion = getYardSwingMotion(true, timeSec);
+            offX += motion.sway;
+            offY -= motion.lift;
+            swingAngle = motion.swingAngle;
           }
           break;
         }
@@ -2345,6 +2358,15 @@ export class VillaRenderer {
     }
 
     const drawSpriteFn = (targetCtx: CanvasRenderingContext2D) => {
+      targetCtx.save();
+      if (swingAngle !== 0) {
+        const pivotX = Math.round(iso.x + offX);
+        const pivotY = Math.round(iso.y + offY - 10);
+        targetCtx.translate(pivotX, pivotY);
+        targetCtx.rotate(swingAngle);
+        targetCtx.translate(-pivotX, -pivotY);
+      }
+
       if (player.pose === 'sit' || player.pose === 'sleep') {
         let col = 0;
         if (player.pose === 'sleep') {
@@ -2362,7 +2384,28 @@ export class VillaRenderer {
         const ch = manifest.poseCellH;
         const dx = Math.round(iso.x - cw * 0.5 + offX);
         const dy = Math.round(iso.y - (player.pose === 'sleep' ? ch * 0.68 : manifest.footY) + offY);
-        targetCtx.drawImage(posesSheet, col * cw, 0, cw, ch, dx, dy, cw, ch);
+        if (isFloorPicnicSit) {
+          // Dedicated floor cross-legged / tucked-knees sitting pose on picnic blanket
+          const clipH = Math.round(ch * 0.72);
+          targetCtx.save();
+          targetCtx.beginPath();
+          targetCtx.rect(dx - 4, dy - 4, cw + 8, clipH);
+          targetCtx.clip();
+          targetCtx.drawImage(posesSheet, col * cw, 0, cw, ch, dx, dy, cw, ch);
+          targetCtx.restore();
+
+          // Tucked cross-legged knees & cozy socks resting flush on blanket
+          const kx = Math.round(iso.x + offX);
+          const ky = Math.round(iso.y + offY - 6);
+          targetCtx.fillStyle = '#3a241b';
+          targetCtx.fillRect(kx - 13, ky - 4, 26, 8);
+          targetCtx.fillStyle = player.outfit === 'lin' ? '#4a4e69' : '#3d5a80';
+          targetCtx.fillRect(kx - 12, ky - 3, 24, 6);
+          targetCtx.fillStyle = '#f5ead6';
+          targetCtx.fillRect(kx - 4, ky - 1, 8, 3);
+        } else {
+          targetCtx.drawImage(posesSheet, col * cw, 0, cw, ch, dx, dy, cw, ch);
+        }
       } else {
         const row = DIR_ROW_INDEX[player.dir] ?? 7;
         const col = player.pose === 'walk' ? Math.floor(player.walkPhase) % 4 : 0;
@@ -2396,6 +2439,7 @@ export class VillaRenderer {
           showPlaceSetting: false,
         });
       }
+      targetCtx.restore();
     };
 
     if (player.pose !== 'sleep') {

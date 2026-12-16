@@ -106,8 +106,22 @@ export type NetPacket =
   | { type: 'PIGLET_UPDATE'; piglet: PigletState }
   | { type: 'GARDEN_UPDATE'; gardenPlots: GardenPlotState[]; harvestedBouquets: Record<SeedType, number> }
   | { type: 'PICNIC_ITEMS'; picnicItems: TableItem[] }
-  | { type: 'BOTTLE_LETTERS_UPDATE'; bottleLetters: BottleLetter[]; fishCaught: Record<string, number> }
-  | { type: 'FISH_CATCH'; byName: string; catchName: string; catchIcon: string }
+  | {
+      type: 'BOTTLE_LETTERS_UPDATE';
+      bottleLetters: BottleLetter[];
+      fishCaught: Record<string, number>;
+      fishRecords?: Record<string, { count: number; maxCm: number }>;
+    }
+  | {
+      type: 'FISH_CATCH';
+      byName: string;
+      catchName: string;
+      catchIcon: string;
+      sizeCm?: number;
+      rarity?: number;
+      sessionCount?: number;
+      sessionMaxCm?: number;
+    }
   | { type: 'CAMPFIRE_ROAST'; byName: string; item: 'sweet_potato' | 'roasted_marshmallow' | 'peace_apple' | 'mulled_cocoa' | 'warm' }
   | { type: 'WISH_CARDS_UPDATE'; wishCards: ChristmasWishCard[]; christmasGiftClaimedBy: string[] }
   | { type: 'FIREWORK_BURST'; byName: string; floor: FloorId; tx: number; ty: number }

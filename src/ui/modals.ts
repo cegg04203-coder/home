@@ -32,6 +32,7 @@ import {
 import { HEALING_QUOTES } from '../data/quotes';
 import { ALL_FLOOR_MAPS } from '../data/villaMaps';
 import { COSTUME_CATALOG } from '../engine/costumeBaker';
+import { FISH_SPECIES, formatFishRarity, rollFishingCatch, type FishSpecies } from '../data/fishCatalog';
 import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../systems/timeOfDay';
 import {
   formatChineseDate,
@@ -197,7 +198,14 @@ export interface FeatureModalsHooks {
   getChristmasMode: () => ChristmasMode;
   getPaintings: () => Painting[];
   getGardenState: () => { plots: GardenPlotState[]; bouquets: Record<SeedType, number> };
-  getLakeState: () => { bottleLetters: BottleLetter[]; fishCaught: Record<string, number> };
+  getLakeState: () => {
+    bottleLetters: BottleLetter[];
+    fishCaught: Record<string, number>;
+    fishRecords: Record<string, { count: number; maxCm: number }>;
+    luckBoost: number;
+    localSession: { count: number; maxCm: number; lastFishName: string };
+    partnerSession: { name: string; count: number; maxCm: number; lastFishName: string } | null;
+  };
   getEnv: () => { timeOfDay: TimeOfDay; weather: WeatherType; autoTimeOfDay: boolean };
   onSelectFloor: (floor: FloorId) => void;
   onElevatorClose: () => void;
@@ -219,7 +227,15 @@ export interface FeatureModalsHooks {
   onClaimChristmasGift: (equipNow: boolean) => void;
   onQuickServeEveTreats: () => void;
   onSelectHeadAccessory: (acc: HeadAccessory) => void;
-  onFishCaught: (catchId: string, catchName: string, catchIcon: string) => void;
+  onFishCaught: (
+    catchId: string,
+    catchName: string,
+    catchIcon: string,
+    sizeCm?: number,
+    rarity?: number
+  ) => void;
+  onFeedPetWithFish: (fishName: string, fishIcon: string) => void;
+  onReleaseFishForLuck: () => void;
   onGenerateBottleLetter: () => Promise<{ text: string; fromAi: boolean }>;
   onSaveBottleLetter: (text: string, fromAi: boolean) => void;
   onDeleteBottleLetter: (id: string) => void;
@@ -333,14 +349,36 @@ export class VillaFeatureModals {
   private calSelectedDate = toDateKey(new Date());
 
   // Lakeside pier fishing & drift bottle state
-  private fishingPhase: 'ready' | 'waiting' | 'biting' | 'result' = 'ready';
+  private fishingPhase: 'ready' | 'charging' | 'waiting' | 'biting' | 'reeling' | 'result' = 'ready';
   private fishingTimer: number | null = null;
   private fishingMissTimer: number | null = null;
-  private fishingCatch: { id: string; icon: string; name: string; desc: string; isBottle?: boolean } | null = null;
+  private fishingChargeRaf: number | null = null;
+  private fishingReelRaf: number | null = null;
+  private fishingPower = 0;
+  private fishingPowerDir = 1;
+  private fishingCastZone: 'shallow' | 'deep' = 'shallow';
+  private fishingPendingFish: { species: FishSpecies; sizeCm: number } | null = null;
+  private fishingReelHold = false;
+  private fishingBarPos = 22;
+  private fishingFishPos = 48;
+  private fishingFishVel = 1;
+  private fishingProgress = 32;
+  private fishingCatch: {
+    id: string;
+    icon: string;
+    name: string;
+    desc: string;
+    isBottle?: boolean;
+    sizeCm?: number;
+    rarity?: 1 | 2 | 3;
+    isNewRecord?: boolean;
+  } | null = null;
+  private fishingActionDone = false;
   private fishingBottleLoading = false;
   private fishingBottleText = '';
   private fishingBottleFromAi = false;
   private fishingBottleSaved = false;
+  private albumTab: 'bottles' | 'fish' = 'bottles';
 
   // Free-draw easel state
   private easelPixels = new Array<string>(1024).fill('');
@@ -381,6 +419,14 @@ export class VillaFeatureModals {
     if (this.fishingMissTimer !== null) {
       window.clearTimeout(this.fishingMissTimer);
       this.fishingMissTimer = null;
+    }
+    if (this.fishingChargeRaf !== null) {
+      window.cancelAnimationFrame(this.fishingChargeRaf);
+      this.fishingChargeRaf = null;
+    }
+    if (this.fishingReelRaf !== null) {
+      window.cancelAnimationFrame(this.fishingReelRaf);
+      this.fishingReelRaf = null;
     }
   }
 
@@ -442,6 +488,8 @@ export class VillaFeatureModals {
         this.refreshTurtleSoupContentOnly();
       } else if (this.currentModal === 'tree_designer') {
         this.syncTreeDesignerControlsOnly();
+      } else if (this.currentModal === 'fishing') {
+        this.syncFishingCoopBarOnly();
       }
       return;
     }
@@ -462,6 +510,7 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'mastermind') this.openMastermind();
     else if (this.currentModal === 'piglet') this.openPiglet();
     else if (this.currentModal === 'tree_designer') this.syncTreeDesignerControlsOnly();
+    else if (this.currentModal === 'fishing') this.syncFishingCoopBarOnly();
   }
 
   public notifyTreeCollab(byName: string, editedSlot?: number): void {
@@ -2249,6 +2298,24 @@ export class VillaFeatureModals {
     });
   }
 
+  private syncFishingCoopBarOnly(): void {
+    const bar = this.card.querySelector('#fish-coop-bar');
+    if (!bar) return;
+    const { localSession, partnerSession } = this.hooks.getLakeState();
+    bar.innerHTML = this.renderFishingCoopBarHtml(localSession, partnerSession);
+  }
+
+  private renderFishingCoopBarHtml(
+    localSession: { count: number; maxCm: number; lastFishName: string },
+    partnerSession: { name: string; count: number; maxCm: number; lastFishName: string } | null
+  ): string {
+    const localMax = localSession.maxCm > 0 ? `${localSession.maxCm.toFixed(1)}cm` : '--';
+    const partnerHtml = partnerSession
+      ? `<span class="fc-vs">VS</span><span>💕 ${this.escape(partnerSession.name)}：<strong>${partnerSession.count}</strong> 条 (${partnerSession.maxCm > 0 ? `${partnerSession.maxCm.toFixed(1)}cm` : '--'})</span>`
+      : `<span class="fc-solo-tip">单人垂钓中 · 联机可实时比拼渔获尺寸</span>`;
+    return `<span>👤 本轮：<strong>${localSession.count}</strong> 条 (${localMax})</span>${partnerHtml}`;
+  }
+
   // === A1c. Lakeside Pier Co-op Fishing & DeepSeek Drift Bottle ===
   public openFishing(reset = true): void {
     this.currentModal = 'fishing';
@@ -2257,47 +2324,103 @@ export class VillaFeatureModals {
       this.clearFishingTimers();
       this.fishingPhase = 'ready';
       this.fishingCatch = null;
+      this.fishingPendingFish = null;
+      this.fishingActionDone = false;
       this.fishingBottleLoading = false;
       this.fishingBottleText = '';
       this.fishingBottleFromAi = false;
       this.fishingBottleSaved = false;
+      this.fishingPower = 0;
     }
 
-    const { bottleLetters, fishCaught } = this.hooks.getLakeState();
-    const totalCaught = Object.values(fishCaught).reduce((a, b) => a + b, 0);
+    const { bottleLetters, fishRecords, luckBoost, localSession, partnerSession } = this.hooks.getLakeState();
+    const discoveredCount = FISH_SPECIES.filter((s) => (fishRecords[s.id]?.count ?? 0) > 0).length;
 
     const statusBadge =
       this.fishingPhase === 'ready'
-        ? '微风轻拂湖面，点击「甩竿垂钓」抛下浮漂吧～'
-        : this.fishingPhase === 'waiting'
-          ? '浮漂静静漂在水面，仔细留意水花抖动…'
-          : this.fishingPhase === 'biting'
-            ? '⚡ 浮漂剧烈下沉咬钩啦！快点击收杆！'
-            : this.fishingCatch
-              ? `🎉 钓起了 ${this.fishingCatch.icon} ${this.fishingCatch.name}！`
-              : '🐟 鱼儿悄悄溜走了，再甩一竿试试看～';
+        ? '长按下方按钮蓄力抛竿（浅水稳妥 / 湖心深水易出传说鱼王）～'
+        : this.fishingPhase === 'charging'
+          ? `蓄力中 ${Math.round(this.fishingPower)}% · ${this.fishingPower > 55 ? '🌊 目标：湖心深水区' : '🌿 目标：近岸浅水区'}`
+          : this.fishingPhase === 'waiting'
+            ? `${this.fishingCastZone === 'deep' ? '🌊 湖心深水' : '🌿 近岸浅水'} · 浮漂静静漂在水面，留意水花抖动…`
+            : this.fishingPhase === 'biting'
+              ? '❗ 浮漂剧烈下沉咬钩啦！快点击刺鱼！'
+              : this.fishingPhase === 'reeling'
+                ? `🎣 遛鱼中！长按/松开保持浮标框套住 ${this.fishingPendingFish?.species.icon ?? '🐟'} 小鱼！`
+                : this.fishingCatch
+                  ? `🎉 钓起了 ${this.fishingCatch.icon} ${this.fishingCatch.name}${this.fishingCatch.sizeCm ? ` (${this.fishingCatch.sizeCm.toFixed(1)}cm)` : ''}！`
+                  : '🐟 鱼儿悄悄溜走了，再甩一竿试试看～';
+
+    const bobberVisualPhase =
+      this.fishingPhase === 'waiting' || this.fishingPhase === 'biting' || this.fishingPhase === 'result'
+        ? this.fishingPhase
+        : 'ready';
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🎣 湖畔栈桥 · 双人休闲垂钓</h3>
+        <h3>🎣 湖畔栈桥 · 三段式休闲垂钓</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
       <div class="fish-tally-bar">
-        <span>🪣 累计渔获：<strong>${totalCaught}</strong></span>
-        <span>🍾 漂流瓶纪念册：<strong>${bottleLetters.length}</strong> 封</span>
-        <button type="button" class="btn-secondary" id="fish-open-album" style="padding:3px 9px; font-size:11.5px;">📖 查看纪念册</button>
+        <span>🐟 图鉴：<strong>${discoveredCount}/${FISH_SPECIES.length}</strong></span>
+        <span>🍾 漂流瓶：<strong>${bottleLetters.length}</strong></span>
+        ${luckBoost > 0 ? `<span class="fish-luck-pill">✨ 好运 +${luckBoost}</span>` : ''}
+        <button type="button" class="btn-secondary" id="fish-open-album" style="padding:3px 9px; font-size:11.5px;">📖 图鉴与纪念册</button>
       </div>
 
-      <div class="fishing-stage ${this.fishingPhase}">
+      <div class="fish-coop-bar" id="fish-coop-bar">
+        ${this.renderFishingCoopBarHtml(localSession, partnerSession)}
+      </div>
+
+      <div class="fishing-stage ${this.fishingPhase === 'biting' ? 'biting' : ''}">
         <div class="bobber-water">
           <div class="bobber-ripple"></div>
-          <div class="bobber-float ${this.fishingPhase}">
-            ${this.fishingPhase === 'result' && this.fishingCatch ? this.fishingCatch.icon : '🔴'}
+          <div class="bobber-float ${bobberVisualPhase}">
+            ${
+              this.fishingPhase === 'result' && this.fishingCatch
+                ? this.fishingCatch.icon
+                : this.fishingPhase === 'biting'
+                  ? '❗'
+                  : '🔴'
+            }
           </div>
         </div>
-        <div class="fishing-status-text">${statusBadge}</div>
+        <div class="fishing-status-text" id="fish-status-text">${statusBadge}</div>
+
+        ${
+          this.fishingPhase === 'ready' || this.fishingPhase === 'charging'
+            ? `
+          <div class="fish-power-wrap">
+            <div class="fish-power-zones">
+              <span>🌿 近岸浅水</span>
+              <span>🌊 湖心深水</span>
+            </div>
+            <div class="fish-power-track">
+              <div class="fish-power-deep-bg"></div>
+              <div class="fish-power-fill" id="fish-power-fill" style="width:${this.fishingPower}%"></div>
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        ${
+          this.fishingPhase === 'reeling'
+            ? `
+          <div class="fish-reel-wrap" id="fish-reel-wrap">
+            <div class="fish-tension-track" id="fish-tension-track">
+              <div class="fish-capture-box" id="fish-capture-box" style="left:${this.fishingBarPos}%"></div>
+              <div class="fish-target-icon" id="fish-target-icon" style="left:${this.fishingFishPos}%">${this.fishingPendingFish?.species.icon ?? '🐟'}</div>
+            </div>
+            <div class="fish-progress-bar">
+              <div class="fish-progress-fill" id="fish-progress-fill" style="width:${this.fishingProgress}%"></div>
+            </div>
+          </div>
+        `
+            : ''
+        }
       </div>
 
       ${
@@ -2306,8 +2429,21 @@ export class VillaFeatureModals {
         <div class="fishing-catch-card">
           <div class="fc-head">
             <span class="fc-icon">${this.fishingCatch.icon}</span>
-            <div>
-              <strong>${this.fishingCatch.name}</strong>
+            <div style="flex:1;">
+              <div class="fc-title-row">
+                <strong>${this.fishingCatch.name}</strong>
+                ${
+                  this.fishingCatch.rarity
+                    ? `<span class="fish-rarity-badge r${this.fishingCatch.rarity}">${formatFishRarity(this.fishingCatch.rarity)}</span>`
+                    : ''
+                }
+                ${this.fishingCatch.isNewRecord ? `<span class="fish-record-badge">🏆 新纪录</span>` : ''}
+              </div>
+              ${
+                this.fishingCatch.sizeCm
+                  ? `<div class="fc-size-line">实测体长：<strong>${this.fishingCatch.sizeCm.toFixed(1)} cm</strong></div>`
+                  : ''
+              }
               <small>${this.fishingCatch.desc}</small>
             </div>
           </div>
@@ -2340,7 +2476,17 @@ export class VillaFeatureModals {
               }
             </div>
           `
-              : ''
+              : `
+            <div class="fish-eco-actions">
+              <button type="button" class="btn-secondary" id="fish-view-dex-btn">📖 鱼类图鉴</button>
+              <button type="button" class="btn-warm" id="fish-feed-pet-btn" ${this.fishingActionDone ? 'disabled' : ''}>
+                ${this.fishingActionDone ? '✓ 已处理渔获' : '🐱 投喂橘猫/小猪'}
+              </button>
+              <button type="button" class="btn-secondary" id="fish-release-btn" ${this.fishingActionDone ? 'disabled' : ''}>
+                🌊 放生增好运
+              </button>
+            </div>
+          `
           }
         </div>
       `
@@ -2349,82 +2495,117 @@ export class VillaFeatureModals {
 
       <div class="fishing-actions">
         ${
-          this.fishingPhase === 'ready' || this.fishingPhase === 'result'
-            ? `<button type="button" class="btn-primary full-w" id="fish-cast-btn">🎣 甩竿抛下浮漂</button>`
+          this.fishingPhase === 'ready' || this.fishingPhase === 'charging' || this.fishingPhase === 'result'
+            ? `<button type="button" class="btn-primary full-w" id="fish-cast-btn">🎣 长按蓄力抛竿（松开落水）</button>`
             : this.fishingPhase === 'waiting'
-              ? `<button type="button" class="btn-secondary full-w" id="fish-wait-btn">⏳ 耐心等待咬钩中（别太早收杆哦）</button>`
-              : `<button type="button" class="btn-warm full-w fish-reel-pulse" id="fish-reel-btn">⚡ 咬钩啦！立即提竿收杆！</button>`
+              ? `<button type="button" class="btn-secondary full-w" id="fish-wait-btn">⏳ 耐心等待咬钩中（别太早刺鱼哦）</button>`
+              : this.fishingPhase === 'biting'
+                ? `<button type="button" class="btn-warm full-w fish-reel-pulse" id="fish-reel-btn">⚡ 咬钩啦！立即点击刺鱼！</button>`
+                : `<button type="button" class="btn-warm full-w" id="fish-tension-hold">✊ 按住向右拉 · 松开向左放（套住小鱼！）</button>`
         }
       </div>
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
-    this.card.querySelector('#fish-open-album')?.addEventListener('click', () => this.openBottleAlbum());
+    this.card.querySelector('#fish-open-album')?.addEventListener('click', () => this.openBottleAlbum('fish'));
+    this.card.querySelector('#fish-view-dex-btn')?.addEventListener('click', () => this.openBottleAlbum('fish'));
 
-    this.card.querySelector('#fish-cast-btn')?.addEventListener('click', () => {
-      this.clearFishingTimers();
-      this.fishingPhase = 'waiting';
-      this.fishingCatch = null;
-      this.fishingBottleLoading = false;
-      this.fishingBottleText = '';
-      this.fishingBottleSaved = false;
-      this.openFishing(false);
+    const castBtn = this.card.querySelector<HTMLButtonElement>('#fish-cast-btn');
+    if (castBtn) {
+      let chargeStartedAt = 0;
+      const startCharge = (ev: Event) => {
+        ev.preventDefault();
+        if (this.fishingPhase === 'charging') return;
+        this.clearFishingTimers();
+        this.fishingPhase = 'charging';
+        this.fishingPower = 6;
+        this.fishingPowerDir = 1;
+        chargeStartedAt = Date.now();
+        this.fishingCatch = null;
+        this.fishingActionDone = false;
+        this.fishingBottleLoading = false;
+        this.fishingBottleText = '';
+        this.fishingBottleSaved = false;
 
-      const waitMs = 1500 + Math.random() * 1900;
-      this.fishingTimer = window.setTimeout(() => {
-        if (this.currentModal !== 'fishing' || this.fishingPhase !== 'waiting') return;
-        this.fishingPhase = 'biting';
+        const stepCharge = () => {
+          if (this.currentModal !== 'fishing' || this.fishingPhase !== 'charging') return;
+          this.fishingPower += this.fishingPowerDir * 1.9;
+          if (this.fishingPower >= 100) {
+            this.fishingPower = 100;
+            this.fishingPowerDir = -1;
+          } else if (this.fishingPower <= 0) {
+            this.fishingPower = 0;
+            this.fishingPowerDir = 1;
+          }
+          const fill = this.card.querySelector<HTMLElement>('#fish-power-fill');
+          if (fill) fill.style.width = `${this.fishingPower}%`;
+          const statusEl = this.card.querySelector<HTMLElement>('#fish-status-text');
+          if (statusEl) {
+            statusEl.textContent = `蓄力中 ${Math.round(this.fishingPower)}% · ${this.fishingPower > 55 ? '🌊 目标：湖心深水区' : '🌿 目标：近岸浅水区'}`;
+          }
+          this.fishingChargeRaf = window.requestAnimationFrame(stepCharge);
+        };
+        this.fishingChargeRaf = window.requestAnimationFrame(stepCharge);
+      };
+
+      const releaseCast = () => {
+        if (this.fishingPhase !== 'charging') return;
+        if (this.fishingChargeRaf !== null) {
+          window.cancelAnimationFrame(this.fishingChargeRaf);
+          this.fishingChargeRaf = null;
+        }
+        const heldMs = Date.now() - chargeStartedAt;
+        const finalPower = heldMs < 160 ? 60 : this.fishingPower;
+        this.fishingCastZone = finalPower > 55 ? 'deep' : 'shallow';
+        this.fishingPhase = 'waiting';
         this.openFishing(false);
-        this.fishingMissTimer = window.setTimeout(() => {
-          if (this.currentModal !== 'fishing' || this.fishingPhase !== 'biting') return;
-          this.fishingPhase = 'result';
-          this.fishingCatch = null;
+
+        const { luckBoost: curLuck } = this.hooks.getLakeState();
+        const baseWait = this.fishingCastZone === 'deep' ? 1450 : 1150;
+        const waitMs = Math.max(700, baseWait + Math.random() * 1450 - curLuck * 200);
+        this.fishingTimer = window.setTimeout(() => {
+          if (this.currentModal !== 'fishing' || this.fishingPhase !== 'waiting') return;
+          this.fishingPhase = 'biting';
           this.openFishing(false);
-        }, 3600);
-      }, waitMs);
-    });
+          this.fishingMissTimer = window.setTimeout(() => {
+            if (this.currentModal !== 'fishing' || this.fishingPhase !== 'biting') return;
+            this.fishingPhase = 'result';
+            this.fishingCatch = null;
+            this.openFishing(false);
+          }, 3600);
+        }, waitMs);
+      };
+
+      castBtn.addEventListener('pointerdown', startCharge);
+      castBtn.addEventListener('pointerup', releaseCast);
+      castBtn.addEventListener('pointercancel', releaseCast);
+      castBtn.addEventListener('pointerleave', releaseCast);
+    }
 
     this.card.querySelector('#fish-wait-btn')?.addEventListener('click', () => {
       this.clearFishingTimers();
       this.fishingPhase = 'result';
       this.fishingCatch = null;
-      this.hooks.onToast('收杆稍微早了一点点，等浮漂跳动再拉哦～');
+      this.hooks.onToast('刺鱼稍微早了一点点，等浮漂跳动再拉哦～');
       this.openFishing(false);
     });
 
     this.card.querySelector('#fish-reel-btn')?.addEventListener('click', () => {
       this.clearFishingTimers();
-      const pool = [
-        { id: 'koi', icon: '🐟', name: '湖畔花锦鲤', desc: '鳞片在湖光里泛着暖橙金光，幸运值满满！', weight: 20 },
-        { id: 'crucian', icon: '🐠', name: '银鳞小鲫鱼', desc: '圆滚滚的湖边常客，吐了一串小泡泡～', weight: 22 },
-        { id: 'puffer', icon: '🐡', name: '呆萌河豚', desc: '一拉上来就气鼓鼓地胀成小圆球，太可爱了！', weight: 14 },
-        { id: 'goldfish', icon: '🐠', name: '红白琉金鱼', desc: '飘逸的尾鳍像湖面上落下的晚霞。', weight: 12 },
-        { id: 'catfish', icon: '🐟', name: '胡须小鲶鱼', desc: '慢悠悠躲在木栈桥阴影下的贪吃小家伙。', weight: 10 },
-        {
+      const env = this.hooks.getEnv();
+      const { luckBoost: curLuck } = this.hooks.getLakeState();
+      const rolled = rollFishingCatch(this.fishingCastZone, env.timeOfDay, env.weather, curLuck);
+
+      if (rolled.isBottle) {
+        this.fishingPhase = 'result';
+        this.fishingCatch = {
           id: 'bottle',
           icon: '🍾',
           name: '神秘漂流瓶',
           desc: '玻璃瓶里卷着一张泛黄信纸，封着陌生旅人的悄悄话…',
-          weight: 28,
           isBottle: true,
-        },
-      ];
-      const totalW = pool.reduce((s, x) => s + x.weight, 0);
-      let roll = Math.random() * totalW;
-      let picked = pool[0];
-      for (const item of pool) {
-        roll -= item.weight;
-        if (roll <= 0) {
-          picked = item;
-          break;
-        }
-      }
-
-      this.fishingPhase = 'result';
-      this.fishingCatch = picked;
-      this.hooks.onFishCaught(picked.id, picked.name, picked.icon);
-
-      if (picked.isBottle) {
+        };
+        this.hooks.onFishCaught('bottle', '神秘漂流瓶', '🍾', 0, 2);
         this.fishingBottleLoading = true;
         this.fishingBottleText = '';
         this.fishingBottleFromAi = false;
@@ -2437,9 +2618,51 @@ export class VillaFeatureModals {
           this.fishingBottleFromAi = res.fromAi;
           this.openFishing(false);
         });
-      } else {
-        this.openFishing(false);
+        return;
       }
+
+      this.fishingPendingFish = { species: rolled.species, sizeCm: rolled.sizeCm };
+      this.fishingPhase = 'reeling';
+      this.fishingReelHold = false;
+      this.fishingBarPos = 24;
+      this.fishingFishPos = 48;
+      this.fishingFishVel = rolled.species.speed * 0.72;
+      this.fishingProgress = 34;
+      this.openFishing(false);
+      this.startReelingLoop();
+    });
+
+    const holdBtn = this.card.querySelector<HTMLButtonElement>('#fish-tension-hold');
+    const trackEl = this.card.querySelector<HTMLElement>('#fish-tension-track');
+    const setHold = (val: boolean, ev?: Event) => {
+      if (ev) ev.preventDefault();
+      this.fishingReelHold = val;
+    };
+    if (holdBtn) {
+      holdBtn.addEventListener('pointerdown', (e) => setHold(true, e));
+      holdBtn.addEventListener('pointerup', () => setHold(false));
+      holdBtn.addEventListener('pointercancel', () => setHold(false));
+      holdBtn.addEventListener('pointerleave', () => setHold(false));
+    }
+    if (trackEl) {
+      trackEl.addEventListener('pointerdown', (e) => setHold(true, e));
+      trackEl.addEventListener('pointerup', () => setHold(false));
+      trackEl.addEventListener('pointercancel', () => setHold(false));
+      trackEl.addEventListener('pointerleave', () => setHold(false));
+    }
+
+    this.card.querySelector('#fish-feed-pet-btn')?.addEventListener('click', () => {
+      if (this.fishingActionDone || !this.fishingCatch || this.fishingCatch.isBottle) return;
+      this.fishingActionDone = true;
+      this.hooks.onFeedPetWithFish(this.fishingCatch.name, this.fishingCatch.icon);
+      this.openFishing(false);
+    });
+
+    this.card.querySelector('#fish-release-btn')?.addEventListener('click', () => {
+      if (this.fishingActionDone || !this.fishingCatch || this.fishingCatch.isBottle) return;
+      this.fishingActionDone = true;
+      this.hooks.onReleaseFishForLuck();
+      this.openFishing(false);
     });
 
     this.card.querySelector('#fish-save-bottle')?.addEventListener('click', () => {
@@ -2450,79 +2673,183 @@ export class VillaFeatureModals {
     });
   }
 
-  // === A1d. Old Tree Hollow — Drift Bottle Keepsake Album ===
-  public openBottleAlbum(): void {
+  private startReelingLoop(): void {
+    if (this.fishingReelRaf !== null) {
+      window.cancelAnimationFrame(this.fishingReelRaf);
+      this.fishingReelRaf = null;
+    }
+    let lastTs = performance.now();
+    const tick = (now: number) => {
+      if (this.currentModal !== 'fishing' || this.fishingPhase !== 'reeling' || !this.fishingPendingFish) {
+        this.fishingReelRaf = null;
+        return;
+      }
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+
+      // Capture bar (width 28%) moves right while held, drifts left when released
+      this.fishingBarPos += (this.fishingReelHold ? 82 : -64) * dt;
+      this.fishingBarPos = Math.max(0, Math.min(72, this.fishingBarPos));
+
+      // Fish swims unpredictably inside 4..90%
+      const spd = this.fishingPendingFish.species.speed;
+      if (Math.random() < 0.032) {
+        this.fishingFishVel = (Math.random() > 0.5 ? 1 : -1) * spd * (38 + Math.random() * 34);
+      }
+      this.fishingFishPos += this.fishingFishVel * dt;
+      if (this.fishingFishPos <= 4) {
+        this.fishingFishPos = 4;
+        this.fishingFishVel = Math.abs(this.fishingFishVel);
+      } else if (this.fishingFishPos >= 90) {
+        this.fishingFishPos = 90;
+        this.fishingFishVel = -Math.abs(this.fishingFishVel);
+      }
+
+      const inBox = this.fishingFishPos >= this.fishingBarPos - 2 && this.fishingFishPos <= this.fishingBarPos + 30;
+      this.fishingProgress += (inBox ? 32 : -13) * dt;
+      this.fishingProgress = Math.max(0, Math.min(100, this.fishingProgress));
+
+      const boxEl = this.card.querySelector<HTMLElement>('#fish-capture-box');
+      const fishEl = this.card.querySelector<HTMLElement>('#fish-target-icon');
+      const progEl = this.card.querySelector<HTMLElement>('#fish-progress-fill');
+      if (boxEl) boxEl.style.left = `${this.fishingBarPos}%`;
+      if (fishEl) fishEl.style.left = `${this.fishingFishPos}%`;
+      if (progEl) progEl.style.width = `${this.fishingProgress}%`;
+
+      if (this.fishingProgress >= 100) {
+        this.fishingReelRaf = null;
+        const { species, sizeCm } = this.fishingPendingFish;
+        const { fishRecords } = this.hooks.getLakeState();
+        const prevMax = fishRecords[species.id]?.maxCm ?? 0;
+        const isNewRecord = sizeCm > prevMax;
+        this.fishingPhase = 'result';
+        this.fishingPendingFish = null;
+        this.fishingCatch = {
+          id: species.id,
+          icon: species.icon,
+          name: species.name,
+          desc: species.desc,
+          sizeCm,
+          rarity: species.rarity,
+          isNewRecord,
+        };
+        this.hooks.onFishCaught(species.id, species.name, species.icon, sizeCm, species.rarity);
+        this.openFishing(false);
+        return;
+      }
+
+      if (this.fishingProgress <= 0) {
+        this.fishingReelRaf = null;
+        this.fishingPhase = 'result';
+        this.fishingPendingFish = null;
+        this.fishingCatch = null;
+        this.openFishing(false);
+        return;
+      }
+
+      this.fishingReelRaf = window.requestAnimationFrame(tick);
+    };
+    this.fishingReelRaf = window.requestAnimationFrame(tick);
+  }
+
+  // === A1d. Old Tree Hollow — Drift Bottle Keepsake Album & 16-Species Fish Encyclopedia ===
+  public openBottleAlbum(tab?: 'bottles' | 'fish'): void {
     this.currentModal = 'bottles';
     this.overlay.classList.remove('hidden');
-    const { bottleLetters, fishCaught } = this.hooks.getLakeState();
-
-    const fishLabels: Array<[string, string]> = [
-      ['koi', '🐟 锦鲤'],
-      ['crucian', '🐠 小鲫鱼'],
-      ['puffer', '🐡 河豚'],
-      ['goldfish', '🐠 金鱼'],
-      ['catfish', '🐟 鲶鱼'],
-      ['bottle', '🍾 漂流瓶'],
-    ];
-    const fishChips = fishLabels
-      .filter(([k]) => (fishCaught[k] ?? 0) > 0)
-      .map(([k, lbl]) => `<span>${lbl} ×${fishCaught[k]}</span>`)
-      .join('');
+    if (tab) this.albumTab = tab;
+    const { bottleLetters, fishRecords } = this.hooks.getLakeState();
+    const discoveredCount = FISH_SPECIES.filter((s) => (fishRecords[s.id]?.count ?? 0) > 0).length;
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🌳 老树树洞 · 小屋漂流瓶纪念册</h3>
+        <h3>🌳 老树树洞 · 纪念册与鱼类图鉴</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
-      <p class="modal-desc">这里珍藏着你们在湖畔栈桥钓起的陌生旅人来信与趣味提问，双端实时同步并自动存入云存档。</p>
+
+      <div class="album-tab-row">
+        <button type="button" class="album-tab-btn ${this.albumTab === 'bottles' ? 'active' : ''}" data-album-tab="bottles">
+          🍾 漂流瓶来信 (${bottleLetters.length})
+        </button>
+        <button type="button" class="album-tab-btn ${this.albumTab === 'fish' ? 'active' : ''}" data-album-tab="fish">
+          🐟 湖畔鱼类图鉴 (${discoveredCount}/${FISH_SPECIES.length})
+        </button>
+      </div>
 
       ${
-        fishChips
-          ? `<div class="garden-bouquet-shelf" style="margin-bottom:10px;">
-              <span class="gb-title">🎣 湖畔栈桥垂钓图鉴记录</span>
-              <div class="gb-chips">${fishChips}</div>
-            </div>`
-          : ''
-      }
-
-      <div class="bottle-album-list">
-        ${
-          bottleLetters.length === 0
-            ? `<div class="empty-tip" style="padding:18px 8px; text-align:center; color:#755844;">
-                树洞里还空荡荡的～ 去东侧木栈桥前端甩竿钓鱼，就有机会钓起神秘漂流瓶哦 🍾
-                <div style="margin-top:10px;">
-                  <button type="button" class="btn-primary" id="album-go-fish">🎣 立即开始垂钓</button>
+        this.albumTab === 'fish'
+          ? `
+        <p class="modal-desc">共收录 ${FISH_SPECIES.length} 种湖畔鱼类（★ 普通 / ★★ 稀有 / ★★★ 传说鱼王），不同昼夜、天气与深水区会遇见不同稀客！</p>
+        <div class="fish-dex-grid">
+          ${FISH_SPECIES.map((sp) => {
+            const rec = fishRecords[sp.id];
+            const caught = (rec?.count ?? 0) > 0;
+            return `
+              <div class="fish-dex-card ${caught ? 'unlocked' : 'locked'} r${sp.rarity}">
+                <div class="fdx-top">
+                  <span class="fdx-icon">${caught ? sp.icon : '❓'}</span>
+                  <div class="fdx-meta">
+                    <strong>${caught ? sp.name : '未解锁鱼种'}</strong>
+                    <span class="fish-rarity-badge r${sp.rarity}">${formatFishRarity(sp.rarity)}</span>
+                  </div>
                 </div>
-              </div>`
-            : bottleLetters
-                .map((b) => {
-                  const dt = new Date(b.createdAt);
-                  const dateStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-                  return `
-                    <div class="bottle-album-item">
-                      <div class="bai-head">
-                        <span>${b.fromAi ? '🤖 AI 旅人来信' : '🍾 湖畔漂流瓶'} · 拾取人：${this.escape(b.foundBy)}</span>
-                        <span class="bai-right">
-                          <small>${dateStr}</small>
-                          <button type="button" class="note-del" data-del-bottle="${b.id}" title="移除">✕</button>
-                        </span>
+                <div class="fdx-hint">${caught ? sp.desc : `线索：${sp.conditionHint}`}</div>
+                ${
+                  caught
+                    ? `<div class="fdx-stats"><span>钓获 ×${rec.count}</span><span>最大 ${rec.maxCm > 0 ? `${rec.maxCm.toFixed(1)}cm` : '--'}</span></div>`
+                    : ''
+                }
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `
+          : `
+        <p class="modal-desc">这里珍藏着你们在湖畔栈桥钓起的陌生旅人来信与趣味提问，双端实时同步并自动存入云存档。</p>
+        <div class="bottle-album-list">
+          ${
+            bottleLetters.length === 0
+              ? `<div class="empty-tip" style="padding:18px 8px; text-align:center; color:#755844;">
+                  树洞里还空荡荡的～ 去东侧木栈桥前端甩竿钓鱼，就有机会钓起神秘漂流瓶哦 🍾
+                  <div style="margin-top:10px;">
+                    <button type="button" class="btn-primary" id="album-go-fish">🎣 立即开始垂钓</button>
+                  </div>
+                </div>`
+              : bottleLetters
+                  .map((b) => {
+                    const dt = new Date(b.createdAt);
+                    const dateStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+                    return `
+                      <div class="bottle-album-item">
+                        <div class="bai-head">
+                          <span>${b.fromAi ? '🤖 AI 旅人来信' : '🍾 湖畔漂流瓶'} · 拾取人：${this.escape(b.foundBy)}</span>
+                          <span class="bai-right">
+                            <small>${dateStr}</small>
+                            <button type="button" class="note-del" data-del-bottle="${b.id}" title="移除">✕</button>
+                          </span>
+                        </div>
+                        <div class="bai-text">${this.escape(b.text)}</div>
                       </div>
-                      <div class="bai-text">${this.escape(b.text)}</div>
-                    </div>
-                  `;
-                })
-                .join('')
-        }
-      </div>
+                    `;
+                  })
+                  .join('')
+          }
+        </div>
+      `
+      }
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-album-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.openBottleAlbum(btn.dataset.albumTab as 'bottles' | 'fish');
+      });
+    });
     this.card.querySelector('#album-go-fish')?.addEventListener('click', () => this.openFishing(true));
     this.card.querySelectorAll<HTMLButtonElement>('[data-del-bottle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.hooks.onDeleteBottleLetter(btn.dataset.delBottle!);
-        this.openBottleAlbum();
+        this.openBottleAlbum('bottles');
       });
     });
   }
