@@ -219,8 +219,10 @@ export interface FeatureModalsHooks {
     bestSteps: number | null;
     localRole: 'solo' | 'host' | 'guest';
     connected: boolean;
+    localName: string;
+    partnerName: string;
   };
-  onMastermindStartMode: (mode: 'coop' | 'versus') => void;
+  onMastermindStartMode: (mode: 'coop' | 'versus' | 'race') => void;
   onMastermindSetSecret: (secret: number[]) => void;
   onMastermindSubmitGuess: (guess: number[]) => void;
   onMastermindNewRound: () => void;
@@ -283,6 +285,7 @@ export class VillaFeatureModals {
   private turtleAsking = false;
   private mastermindDraft: Array<number | null> = [null, null, null, null];
   private mastermindSecretDraft: Array<number | null> = [null, null, null, null];
+  private mastermindRaceTimer: number | null = null;
   private lastRadioFortune = '';
   private radioFortuneBusy = false;
   private calViewYear = new Date().getFullYear();
@@ -341,9 +344,17 @@ export class VillaFeatureModals {
     }
   }
 
+  private clearMastermindRaceTimer(): void {
+    if (this.mastermindRaceTimer !== null) {
+      window.clearInterval(this.mastermindRaceTimer);
+      this.mastermindRaceTimer = null;
+    }
+  }
+
   public close(): void {
     const wasElevator = this.currentModal === 'elevator';
     this.clearFishingTimers();
+    this.clearMastermindRaceTimer();
     if (this.craftRafId !== null) {
       cancelAnimationFrame(this.craftRafId);
       this.craftRafId = null;
@@ -1392,23 +1403,51 @@ export class VillaFeatureModals {
     });
   }
 
-  // === A1h. 2F Study 4-Color Mastermind (1A2B Logic Deduction) ===
+  private formatRaceMs(ms: number): string {
+    const safe = Math.max(0, ms);
+    const totalTenths = Math.floor(safe / 100);
+    const tenths = totalTenths % 10;
+    const totalSec = Math.floor(totalTenths / 10);
+    const secs = totalSec % 60;
+    const mins = Math.floor(totalSec / 60);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+  }
+
+  // === A1h. 2F Study 4-Color Mastermind (1A2B Logic Deduction + Timed Race) ===
   public openMastermind(): void {
     this.currentModal = 'mastermind';
     this.overlay.classList.remove('hidden');
+    this.clearMastermindRaceTimer();
 
-    const { state, bestSteps, localRole, connected } = this.hooks.getMastermindState();
+    const { state, bestSteps, localRole, connected, localName, partnerName } =
+      this.hooks.getMastermindState();
+    const isRace = state.mode === 'race';
+    const mySlot: 'host' | 'guest' = localRole === 'guest' ? 'guest' : 'host';
+    const partnerSlot: 'host' | 'guest' = mySlot === 'host' ? 'guest' : 'host';
+    const myRace = isRace ? state.raceProgress?.[mySlot] : undefined;
+    const partnerRace = isRace ? state.raceProgress?.[partnerSlot] : undefined;
+
+    const activeGuesses = isRace ? myRace?.guesses ?? [] : state.guesses;
+    const myFinished = isRace ? Boolean(myRace?.finished) : state.phase === 'won' || state.phase === 'lost';
+    const raceEnded =
+      isRace &&
+      (connected
+        ? Boolean(myRace?.finished && partnerRace?.finished)
+        : Boolean(myRace?.finished));
+
     const isSetter =
       state.mode === 'versus' &&
       (localRole === 'solo' || localRole === state.setterRole);
     const canGuess =
-      state.phase === 'playing' &&
-      (state.mode === 'coop' || localRole === 'solo' || localRole !== state.setterRole);
+      isRace
+        ? !myFinished && state.phase === 'playing'
+        : state.phase === 'playing' &&
+          (state.mode === 'coop' || localRole === 'solo' || localRole !== state.setterRole);
 
     const activeDraft =
       state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
     const draftComplete = activeDraft.every((v) => v !== null);
-    const remainSteps = Math.max(0, state.maxAttempts - state.guesses.length);
+    const remainSteps = Math.max(0, state.maxAttempts - activeGuesses.length);
 
     const renderPeg = (colorId: number | null, slotIdx?: number, clickable = false) => {
       if (colorId === null) {
@@ -1417,6 +1456,41 @@ export class VillaFeatureModals {
       const c = MASTERMIND_COLORS[colorId] ?? MASTERMIND_COLORS[0];
       return `<button type="button" class="mm-peg filled" style="background:${c.hex}; border-color:${c.border};" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'} title="${c.name}">${c.short}</button>`;
     };
+
+    const raceElapsedNow =
+      isRace && state.startedAt
+        ? myRace?.finished
+          ? myRace.elapsedMs
+          : Date.now() - state.startedAt
+        : 0;
+
+    let raceWinnerLabel = '';
+    if (isRace && (myRace?.finished || partnerRace?.finished)) {
+      if (connected && partnerRace) {
+        if (myRace?.won && partnerRace.won) {
+          raceWinnerLabel =
+            myRace.elapsedMs < partnerRace.elapsedMs
+              ? `🏆 ${this.escape(localName)} 速度更快胜出！`
+              : partnerRace.elapsedMs < myRace.elapsedMs
+                ? `🏆 ${this.escape(partnerName)} 速度更快胜出！`
+                : '🤝 两人毫秒不差平手！';
+        } else if (myRace?.won && partnerRace.finished && !partnerRace.won) {
+          raceWinnerLabel = `🏆 ${this.escape(localName)} 破译成功胜出！`;
+        } else if (partnerRace.won && myRace?.finished && !myRace.won) {
+          raceWinnerLabel = `🏆 ${this.escape(partnerName)} 破译成功胜出！`;
+        } else if (myRace?.won) {
+          raceWinnerLabel = `⚡ ${this.escape(localName)} 已率先破译！等待 ${this.escape(partnerName)} 完成...`;
+        } else if (partnerRace.won) {
+          raceWinnerLabel = `⚡ ${this.escape(partnerName)} 已率先破译（${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步）！加油冲刺～`;
+        } else {
+          raceWinnerLabel = '😅 双方均未在 8 步内破译密码';
+        }
+      } else if (myRace?.finished) {
+        raceWinnerLabel = myRace.won
+          ? `🎉 竞速破译完成！用时 ${this.formatRaceMs(myRace.elapsedMs)}（${myRace.steps} 步）`
+          : '😅 8 步已用完，本次竞速未能破译～';
+      }
+    }
 
     this.card.className = 'modal-card modal-wide';
     this.card.innerHTML = `
@@ -1427,18 +1501,43 @@ export class VillaFeatureModals {
 
       <div class="mm-top-bar">
         <div class="cal-mode-pills">
-          <button type="button" class="tool-chip ${state.mode === 'coop' ? 'active' : ''}" data-mm-mode="coop">🤝 双人协力破译</button>
-          <button type="button" class="tool-chip ${state.mode === 'versus' ? 'active' : ''}" data-mm-mode="versus">⚔️ 双人互设密码对战</button>
+          <button type="button" class="tool-chip ${state.mode === 'coop' ? 'active' : ''}" data-mm-mode="coop">🤝 协力破译</button>
+          <button type="button" class="tool-chip ${state.mode === 'race' ? 'active' : ''}" data-mm-mode="race">⏱️ 双人计时竞速</button>
+          <button type="button" class="tool-chip ${state.mode === 'versus' ? 'active' : ''}" data-mm-mode="versus">⚔️ 互设密码对战</button>
         </div>
         <div class="mm-record-chip">
           🏆 最佳破译：<strong>${bestSteps !== null ? `${bestSteps} 步` : '暂无记录'}</strong>
         </div>
       </div>
 
+      ${
+        isRace
+          ? `
+        <div class="mm-race-hud">
+          <div class="mm-stopwatch-pill">
+            <span>⏱️ 用时</span>
+            <strong id="mm-race-timer">${this.formatRaceMs(raceElapsedNow)}</strong>
+          </div>
+          <div class="mm-partner-race-pill">
+            ${
+              connected
+                ? partnerRace?.finished
+                  ? partnerRace.won
+                    ? `⚡ ${this.escape(partnerName)} 已破译 · ${this.formatRaceMs(partnerRace.elapsedMs)} (${partnerRace.steps}步)`
+                    : `😅 ${this.escape(partnerName)} 已用尽 8 步`
+                  : `🧩 ${this.escape(partnerName)} 进度：已猜 <strong>${partnerRace?.steps ?? 0}</strong>/8 步（独立破译中）`
+                : '🎯 单人计时练习中（联机后互不剧透同场竞速）'
+            }
+          </div>
+        </div>
+      `
+          : ''
+      }
+
       <div class="mm-rule-tip">
         规则：破解 <strong>4 位不重复颜色密码</strong>（共 6 种颜色，最多 8 步）。每次猜测右侧反馈
         <span class="mm-badge exact">🟢 颜色与位置全对</span> 与
-        <span class="mm-badge misplaced">🟡 颜色对但位置错</span>。
+        <span class="mm-badge misplaced">🟡 颜色对但位置错</span>${isRace ? '（竞速模式下双方独立猜测互不剧透）' : ''}。
       </div>
 
       ${
@@ -1471,7 +1570,50 @@ export class VillaFeatureModals {
       }
 
       ${
-        state.phase === 'won' || state.phase === 'lost'
+        isRace && (myRace?.finished || partnerRace?.finished)
+          ? `
+        <div class="mm-race-summary-card">
+          <div class="mm-race-sum-head">
+            <strong>⚡ 竞速战绩对比卡片</strong>
+            <span>${raceWinnerLabel}</span>
+          </div>
+          <div class="mm-race-cols">
+            <div class="mm-race-col ${myRace?.won ? 'win' : ''}">
+              <div class="mrc-name">👤 ${this.escape(localName)}（我）</div>
+              <div class="mrc-stat">${myRace?.finished ? (myRace.won ? `✅ ${this.formatRaceMs(myRace.elapsedMs)} · ${myRace.steps} 步` : `❌ 未破译 · 8 步`) : `⏳ 破译中 (${myRace?.steps ?? 0}/8)`}</div>
+            </div>
+            ${
+              connected
+                ? `
+              <div class="mm-race-col ${partnerRace?.won ? 'win' : ''}">
+                <div class="mrc-name">💚 ${this.escape(partnerName)}（伙伴）</div>
+                <div class="mrc-stat">${partnerRace?.finished ? (partnerRace.won ? `✅ ${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步` : `❌ 未破译 · 8 步`) : `⏳ 破译中 (${partnerRace?.steps ?? 0}/8)`}</div>
+              </div>
+            `
+                : ''
+            }
+          </div>
+          ${
+            myFinished
+              ? `
+            <div class="inline-row" style="justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:8px;">
+              <div class="inline-row" style="gap:6px; align-items:center;">
+                <span style="font-size:12px;">本局密码：</span>
+                ${state.secret.map((c) => renderPeg(c)).join('')}
+              </div>
+              <button type="button" class="btn-primary" id="mm-new-round">🔄 再来一局竞速</button>
+            </div>
+          `
+              : ''
+          }
+          ${raceEnded && !myFinished ? '' : ''}
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        !isRace && (state.phase === 'won' || state.phase === 'lost')
           ? `
         <div class="mm-result-banner ${state.phase}">
           <div>
@@ -1494,7 +1636,7 @@ export class VillaFeatureModals {
       }
 
       ${
-        state.phase === 'playing'
+        state.phase === 'playing' && (!isRace || !myFinished)
           ? `
         <div class="mm-input-panel">
           <div class="mm-input-head">
@@ -1537,12 +1679,12 @@ export class VillaFeatureModals {
       }
 
       <div class="mm-history-section">
-        <div class="sub-section-title" style="margin-bottom:6px;">📜 历史推理记录（共 ${state.guesses.length} / ${state.maxAttempts} 步 · 双端同步）</div>
+        <div class="sub-section-title" style="margin-bottom:6px;">📜 ${isRace ? '我的竞速推理记录' : '历史推理记录'}（共 ${activeGuesses.length} / ${state.maxAttempts} 步${isRace ? ' · 仅自己可见' : ' · 双端同步'}）</div>
         <div class="mm-history-list">
           ${
-            state.guesses.length === 0
+            activeGuesses.length === 0
               ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！</div>'
-              : state.guesses
+              : activeGuesses
                   .map(
                     (g, idx) => `
                   <div class="mm-history-row ${g.exact === 4 ? 'solved' : ''}">
@@ -1564,11 +1706,25 @@ export class VillaFeatureModals {
       </div>
     `;
 
+    if (isRace && state.startedAt && !myFinished) {
+      const startMs = state.startedAt;
+      this.mastermindRaceTimer = window.setInterval(() => {
+        if (this.currentModal !== 'mastermind') {
+          this.clearMastermindRaceTimer();
+          return;
+        }
+        const timerEl = this.card.querySelector('#mm-race-timer');
+        if (timerEl) {
+          timerEl.textContent = this.formatRaceMs(Date.now() - startMs);
+        }
+      }, 100);
+    }
+
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
 
     this.card.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const mode = btn.dataset.mmMode as 'coop' | 'versus';
+        const mode = btn.dataset.mmMode as 'coop' | 'versus' | 'race';
         this.mastermindDraft = [null, null, null, null];
         this.mastermindSecretDraft = [null, null, null, null];
         this.hooks.onMastermindStartMode(mode);

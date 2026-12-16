@@ -575,19 +575,44 @@ class VillaApp {
         break;
       }
       case 'MASTERMIND_UPDATE': {
-        const prevPhase = this.world.mastermind.phase;
-        this.world.mastermind = packet.mastermind;
-        if (prevPhase !== 'won' && packet.mastermind.phase === 'won') {
-          this.audio.playCelebration();
-          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 20);
-          const steps = packet.mastermind.guesses.length;
-          if (this.mastermindBestSteps === null || steps < this.mastermindBestSteps) {
-            this.mastermindBestSteps = steps;
-            this.persistLocalSave();
+        const prevMm = this.world.mastermind;
+        const incoming = packet.mastermind;
+        if (
+          incoming.mode === 'race' &&
+          prevMm.mode === 'race' &&
+          incoming.round === prevMm.round
+        ) {
+          const mySlot: 'host' | 'guest' = this.network.getRole() === 'guest' ? 'guest' : 'host';
+          const partnerSlot: 'host' | 'guest' = mySlot === 'host' ? 'guest' : 'host';
+          const myLocal = prevMm.raceProgress?.[mySlot];
+          const partnerIncoming = incoming.raceProgress?.[partnerSlot];
+          const partnerPrev = prevMm.raceProgress?.[partnerSlot];
+          this.world.mastermind = {
+            ...incoming,
+            raceProgress: {
+              ...(incoming.raceProgress ?? {}),
+              ...(myLocal ? { [mySlot]: myLocal } : {}),
+            },
+          };
+          if (!partnerPrev?.won && partnerIncoming?.won) {
+            this.audio.playCelebration();
+            this.toast(`⚡ 伙伴已率先破译四色密码！用时 ${(partnerIncoming.elapsedMs / 1000).toFixed(1)}s（${partnerIncoming.steps} 步）`);
           }
-          this.toast(`🔐 密码破译成功！仅用 ${steps} 步破解 2F 书房密码箱！`);
         } else {
-          this.audio.playPop(560);
+          const prevPhase = prevMm.phase;
+          this.world.mastermind = incoming;
+          if (prevPhase !== 'won' && incoming.phase === 'won') {
+            this.audio.playCelebration();
+            this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 20);
+            const steps = incoming.guesses.length;
+            if (this.mastermindBestSteps === null || steps < this.mastermindBestSteps) {
+              this.mastermindBestSteps = steps;
+              this.persistLocalSave();
+            }
+            this.toast(`🔐 密码破译成功！仅用 ${steps} 步破解 2F 书房密码箱！`);
+          } else {
+            this.audio.playPop(560);
+          }
         }
         this.featureModals.refreshIfOpen();
         break;
@@ -677,6 +702,7 @@ class VillaApp {
       },
       onClearEmptyPlates: () => this.clearEmptyPlates(),
       onOpenDiningView: () => this.openDiningView(),
+      onToggleBlanket: () => this.toggleBlanketCovered(),
       onOpenWardrobe: () => this.featureModals.openWardrobe(),
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
@@ -1109,8 +1135,10 @@ class VillaApp {
         bestSteps: this.mastermindBestSteps,
         localRole: this.network.getRole(),
         connected: this.network.isConnected(),
+        localName: this.localPlayer.name,
+        partnerName: this.remotePlayer?.name || '伙伴',
       }),
-      onMastermindStartMode: (mode: 'coop' | 'versus') => {
+      onMastermindStartMode: (mode: 'coop' | 'versus' | 'race') => {
         const setterRole: 'host' | 'guest' = this.network.getRole() === 'guest' ? 'guest' : 'host';
         this.world.mastermind = createInitialMastermind(
           mode,
@@ -1136,10 +1164,61 @@ class VillaApp {
         const mm = this.world.mastermind;
         if (mm.phase !== 'playing') return;
         const { exact, misplaced } = evaluateMastermindGuess(mm.secret, guess);
-        const nextGuesses = [
-          ...mm.guesses,
-          { guess: [...guess], exact, misplaced, byName: this.localPlayer.name, createdAt: Date.now() },
-        ];
+        const now = Date.now();
+        const entry = { guess: [...guess], exact, misplaced, byName: this.localPlayer.name, createdAt: now };
+
+        if (mm.mode === 'race') {
+          const mySlot: 'host' | 'guest' = this.network.getRole() === 'guest' ? 'guest' : 'host';
+          const curEntry = mm.raceProgress?.[mySlot] ?? {
+            finished: false,
+            won: false,
+            steps: 0,
+            elapsedMs: 0,
+            guesses: [],
+          };
+          if (curEntry.finished) return;
+          const nextGuesses = [...curEntry.guesses, entry];
+          const won = exact === 4;
+          const lost = !won && nextGuesses.length >= mm.maxAttempts;
+          const elapsedMs = Math.max(100, now - (mm.startedAt ?? now));
+          const updatedRace = {
+            ...(mm.raceProgress ?? {}),
+            [mySlot]: {
+              finished: won || lost,
+              won,
+              steps: nextGuesses.length,
+              elapsedMs,
+              guesses: nextGuesses,
+              finishedAt: won || lost ? now : undefined,
+            },
+          };
+          this.world.mastermind = {
+            ...mm,
+            raceProgress: updatedRace,
+            winnerName: won && !mm.winnerName ? this.localPlayer.name : mm.winnerName,
+          };
+          if (won) {
+            this.audio.playCelebration();
+            this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 22);
+            const steps = nextGuesses.length;
+            if (this.mastermindBestSteps === null || steps < this.mastermindBestSteps) {
+              this.mastermindBestSteps = steps;
+              this.persistLocalSave();
+            }
+            const secStr = `${(elapsedMs / 1000).toFixed(1)}s`;
+            this.broadcastSystemNotice(`⚡ ${this.localPlayer.name} 在 2F 书房密码竞速中破译成功（用时 ${secStr} · ${steps} 步）！`);
+            this.toast(`⚡ 竞速破译成功！用时 ${secStr}（${steps} 步）！`);
+          } else if (lost) {
+            this.audio.playPop(360);
+            this.toast('😅 8 步已用完，本次竞速未能破译～');
+          } else {
+            this.audio.playPop(560 + exact * 60);
+          }
+          this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
+          return;
+        }
+
+        const nextGuesses = [...mm.guesses, entry];
         const won = exact === 4;
         const lost = !won && nextGuesses.length >= mm.maxAttempts;
         this.world.mastermind = {
@@ -2029,6 +2108,9 @@ class VillaApp {
         this.localPlayer.y = chosen.seatPos.y;
         this.localPlayer.dir = chosen.dir;
         this.localPlayer.pose = chosen.kind === 'sleep' ? 'sleep' : 'sit';
+        if (chosen.kind === 'sleep') {
+          this.localPlayer.blanketCovered = true;
+        }
         this.audio.playPop(520);
         this.syncPlayerNow(true);
         const isDiningChair = chosen.id === 'f1_chair_nw' || chosen.id === 'f1_chair_se';
@@ -2721,6 +2803,8 @@ class VillaApp {
       seatedAtDining: this.isSeatedAtDiningChair(),
       hasEatableFood: this.world.tableItems.some((t) => (t.bitesLeft ?? 3) > 0),
       hasEmptyPlate: this.world.tableItems.some((t) => (t.bitesLeft ?? 3) === 0),
+      sleepingInBed: this.localPlayer.pose === 'sleep',
+      blanketCovered: this.localPlayer.blanketCovered !== false,
     };
 
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;
@@ -2768,6 +2852,15 @@ class VillaApp {
     );
 
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  private toggleBlanketCovered(): void {
+    if (this.localPlayer.pose !== 'sleep') return;
+    const next = this.localPlayer.blanketCovered === false;
+    this.localPlayer.blanketCovered = next;
+    this.audio.playPop(next ? 640 : 520);
+    this.syncPlayerNow(true);
+    this.toast(next ? '🛌 已盖好暖呼呼的格子被子～' : '🛌 已掀开被子透透气～');
   }
 
   private toggleFollowPartner(): void {

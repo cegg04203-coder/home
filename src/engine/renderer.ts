@@ -534,6 +534,41 @@ export class VillaRenderer {
             const h = Math.round(meta.height * scale);
             const dx = Math.round(iso.x - w * 0.25);
             const dy = Math.round(iso.y - h * 0.62);
+
+            if (fgKey === 'bed_blanket') {
+              const allPlayers = remotePlayer && remotePlayer.floor === floor ? [localPlayer, remotePlayer] : [localPlayer];
+              const leftSleeper = allPlayers.find((p) => p.pose === 'sleep' && p.seatId === 'f2_bed_left');
+              const rightSleeper = allPlayers.find((p) => p.pose === 'sleep' && p.seatId === 'f2_bed_right');
+              const leftCovered = leftSleeper ? leftSleeper.blanketCovered !== false : true;
+              const rightCovered = rightSleeper ? rightSleeper.blanketCovered !== false : true;
+
+              if (leftSleeper || rightSleeper) {
+                if (!leftCovered && !rightCovered) {
+                  // Both sleepers pulled the blanket off -> neatly folded at the foot of the bed!
+                  ctx.save();
+                  ctx.beginPath();
+                  ctx.rect(dx, dy + Math.round(h * 0.66), w, Math.round(h * 0.36));
+                  ctx.clip();
+                  ctx.drawImage(img, dx, dy + 8, w, h);
+                  ctx.restore();
+                  return;
+                }
+                if (!leftCovered || !rightCovered) {
+                  // Only one sleeper is tucked in -> clip quilt cleanly to their side of the bed!
+                  ctx.save();
+                  ctx.beginPath();
+                  if (leftCovered) {
+                    ctx.rect(dx, dy, Math.round(w * 0.52), h);
+                  } else {
+                    ctx.rect(dx + Math.round(w * 0.48), dy, Math.round(w * 0.54), h);
+                  }
+                  ctx.clip();
+                  ctx.drawImage(img, dx, dy, w, h);
+                  ctx.restore();
+                  return;
+                }
+              }
+            }
             ctx.drawImage(img, dx, dy, w, h);
           },
         });

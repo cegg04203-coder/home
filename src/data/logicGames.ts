@@ -355,7 +355,7 @@ export function evaluateMastermindGuess(
 }
 
 export function createInitialMastermind(
-  mode: 'coop' | 'versus' = 'coop',
+  mode: 'coop' | 'versus' | 'race' = 'coop',
   setterRole: 'host' | 'guest' = 'host',
   setterName = '小屋密码箱',
   round = 1
@@ -370,6 +370,23 @@ export function createInitialMastermind(
       maxAttempts: 8,
       guesses: [],
       round,
+    };
+  }
+  if (mode === 'race') {
+    return {
+      mode: 'race',
+      phase: 'playing',
+      setterRole: 'host',
+      setterName: '双人计时竞速锁',
+      secret: generateRandomMastermindCode(),
+      maxAttempts: 8,
+      guesses: [],
+      round,
+      startedAt: Date.now(),
+      raceProgress: {
+        host: { finished: false, won: false, steps: 0, elapsedMs: 0, guesses: [] },
+        guest: { finished: false, won: false, steps: 0, elapsedMs: 0, guesses: [] },
+      },
     };
   }
   return {

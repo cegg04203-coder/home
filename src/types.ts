@@ -81,6 +81,8 @@ export interface PlayerState {
   festiveHat: boolean;
   /** Head accessory: none / Santa hat / Christmas Day unlocked reindeer antlers */
   headAccessory?: HeadAccessory;
+  /** Whether sleeping player is tucked under the 2F double bed quilt (default true) */
+  blanketCovered?: boolean;
   floor: FloorId;
   x: number;
   y: number;
@@ -240,8 +242,17 @@ export interface MastermindGuess {
   createdAt: number;
 }
 
+export interface MastermindRaceEntry {
+  finished: boolean;
+  won: boolean;
+  steps: number;
+  elapsedMs: number;
+  guesses: MastermindGuess[];
+  finishedAt?: number;
+}
+
 export interface MastermindState {
-  mode: 'coop' | 'versus';
+  mode: 'coop' | 'versus' | 'race';
   phase: 'setting_secret' | 'playing' | 'won' | 'lost';
   setterRole: 'host' | 'guest';
   setterName: string;
@@ -250,6 +261,11 @@ export interface MastermindState {
   guesses: MastermindGuess[];
   round: number;
   winnerName?: string;
+  startedAt?: number;
+  raceProgress?: {
+    host?: MastermindRaceEntry;
+    guest?: MastermindRaceEntry;
+  };
 }
 
 export interface ChatMessage {

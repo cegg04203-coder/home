@@ -20,6 +20,8 @@ export interface DiningHudContext {
   seatedAtDining: boolean;
   hasEatableFood: boolean;
   hasEmptyPlate: boolean;
+  sleepingInBed?: boolean;
+  blanketCovered?: boolean;
 }
 
 export interface HudCallbacks {
@@ -32,6 +34,7 @@ export interface HudCallbacks {
   onEatAtTable: () => void;
   onClearEmptyPlates: () => void;
   onOpenDiningView: () => void;
+  onToggleBlanket: () => void;
   onOpenWardrobe: () => void;
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
@@ -75,6 +78,7 @@ export class VillaHud {
   private eatBtnEl!: HTMLButtonElement;
   private clearPlatesBtnEl!: HTMLButtonElement;
   private fpDiningBtnEl!: HTMLButtonElement;
+  private blanketToggleBtnEl!: HTMLButtonElement;
   private heldBadgeEl!: HTMLDivElement;
   private eatHeldBtnEl!: HTMLButtonElement;
   private restoreHudBtn!: HTMLButtonElement;
@@ -176,6 +180,7 @@ export class VillaHud {
           <button type="button" class="dining-action-btn clear hidden" id="dining-clear-btn">🧹 收拾空盘</button>
           <button type="button" class="dining-action-btn view" id="dining-fp-btn">👁️ 面对面餐桌视角</button>
         </div>
+        <button type="button" class="dining-action-btn blanket hidden" id="bed-blanket-btn">🛌 掀开被子</button>
         <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
         <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
       </div>
@@ -196,6 +201,7 @@ export class VillaHud {
     this.eatBtnEl = this.root.querySelector('#dining-eat-btn')!;
     this.clearPlatesBtnEl = this.root.querySelector('#dining-clear-btn')!;
     this.fpDiningBtnEl = this.root.querySelector('#dining-fp-btn')!;
+    this.blanketToggleBtnEl = this.root.querySelector('#bed-blanket-btn')!;
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
     this.eatHeldBtnEl = this.root.querySelector('#eat-held-btn')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
@@ -217,6 +223,7 @@ export class VillaHud {
     this.eatBtnEl.addEventListener('click', () => this.cb.onEatAtTable());
     this.clearPlatesBtnEl.addEventListener('click', () => this.cb.onClearEmptyPlates());
     this.fpDiningBtnEl.addEventListener('click', () => this.cb.onOpenDiningView());
+    this.blanketToggleBtnEl.addEventListener('click', () => this.cb.onToggleBlanket());
 
     // Chat collapse toggle
     this.root.querySelector('#chat-toggle')!.addEventListener('click', () => {
@@ -487,6 +494,13 @@ export class VillaHud {
       this.clearPlatesBtnEl.classList.toggle('hidden', !dining.hasEmptyPlate);
     } else {
       this.diningDockEl.classList.add('hidden');
+    }
+
+    if (dining?.sleepingInBed) {
+      this.blanketToggleBtnEl.classList.remove('hidden');
+      this.blanketToggleBtnEl.textContent = dining.blanketCovered !== false ? '🛌 掀开被子' : '🛌 盖上被子';
+    } else {
+      this.blanketToggleBtnEl.classList.add('hidden');
     }
   }
 
