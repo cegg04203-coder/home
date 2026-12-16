@@ -28,11 +28,14 @@ export class CozyAudioEngine {
     rain: 0,
     fireplace: 0,
     pages: 0,
+    xmasMusicBox: 0,
     masterMute: false,
     trackName: null,
     trackPlaying: false,
     sharedBy: null,
   };
+  private musicBoxTimer: number | null = null;
+  private musicBoxStep = 0;
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -367,11 +370,90 @@ export class CozyAudioEngine {
     }
   }
 
+  public playFireworkBurst(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    // Soft upward whistle + shimmering pixel sparkle pop + gentle bass bloom
+    const whistle = ctx.createOscillator();
+    whistle.type = 'sine';
+    whistle.frequency.setValueAtTime(520, now);
+    whistle.frequency.exponentialRampToValueAtTime(1480, now + 0.22);
+    const wg = ctx.createGain();
+    wg.gain.setValueAtTime(0.001, now);
+    wg.gain.linearRampToValueAtTime(0.06, now + 0.05);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    whistle.connect(wg);
+    wg.connect(this.masterGain!);
+    whistle.start(now);
+    whistle.stop(now + 0.25);
+
+    const sparkleNotes = [1046.5, 1318.5, 1567.98, 2093.0];
+    sparkleNotes.forEach((f, idx) => {
+      const t0 = now + 0.22 + idx * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.36);
+    });
+  }
+
+  private ensureMusicBoxLoop(): void {
+    if (this.musicBoxTimer !== null) return;
+    // Gentle cozy music-box arrangement of "We Wish You a Merry Christmas" + "Silent Night" motif (Hz, 0 = rest)
+    const melody: Array<[number, number?]> = [
+      // We Wish You a Merry Christmas (warm gentle tempo)
+      [392.0], [523.25], [523.25, 329.63], [587.33], [523.25], [493.88], [440.0, 261.63], [440.0],
+      [440.0], [587.33], [587.33, 349.23], [659.25], [587.33], [523.25], [493.88, 293.66], [392.0],
+      [392.0], [659.25], [659.25, 392.0], [698.46], [659.25], [587.33], [523.25, 329.63], [440.0],
+      [392.0], [440.0], [587.33, 293.66], [493.88], [523.25, 261.63], [0], [0], [0],
+      // Silent Night peaceful phrase
+      [392.0, 261.63], [440.0], [392.0], [329.63], [0],
+      [392.0, 261.63], [440.0], [392.0], [329.63], [0],
+      [587.33, 293.66], [587.33], [493.88], [0],
+      [523.25, 261.63], [523.25], [392.0], [0], [0],
+    ];
+
+    this.musicBoxTimer = window.setInterval(() => {
+      const vol = this.state.xmasMusicBox ?? 0;
+      if (!this.ctx || !this.masterGain || vol <= 0.02 || this.state.masterMute) return;
+      const chord = melody[this.musicBoxStep % melody.length];
+      this.musicBoxStep = (this.musicBoxStep + 1) % melody.length;
+      const now = this.ctx.currentTime;
+      chord.forEach((freq, i) => {
+        if (!freq || !this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        osc.frequency.value = freq * (i === 0 ? 2 : 1); // Celesta music-box bell shimmer!
+        const g = this.ctx.createGain();
+        const peak = (i === 0 ? 0.095 : 0.042) * vol;
+        g.gain.setValueAtTime(0.0008, now);
+        g.gain.linearRampToValueAtTime(peak, now + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.72);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.75);
+      });
+    }, 430);
+  }
+
   public applyRadioState(next: RadioState): void {
-    this.state = { ...next };
-    const anyOn = next.rain > 0 || next.fireplace > 0 || next.pages > 0;
+    this.state = { ...next, xmasMusicBox: next.xmasMusicBox ?? 0 };
+    const anyOn =
+      next.rain > 0 || next.fireplace > 0 || next.pages > 0 || (next.xmasMusicBox ?? 0) > 0;
     if (anyOn && !this.ctx) {
       this.ensureContext();
+    }
+    if ((next.xmasMusicBox ?? 0) > 0.02) {
+      this.ensureMusicBoxLoop();
     }
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
@@ -447,6 +529,7 @@ export class CozyAudioEngine {
   public destroy(): void {
     if (this.pageTimer) clearInterval(this.pageTimer);
     if (this.crackleTimer) clearInterval(this.crackleTimer);
+    if (this.musicBoxTimer) clearInterval(this.musicBoxTimer);
     if (this.currentObjectUrl) URL.revokeObjectURL(this.currentObjectUrl);
   }
 }

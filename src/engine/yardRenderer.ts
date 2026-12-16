@@ -277,9 +277,15 @@ export function drawYardStaticShell(
         ctx.fillStyle = '#f4f9fc';
         ctx.fillRect(px - 4, py - fh - 2, 8, 5);
       }
-      if (xmasOn && i % 4 === 2) {
-        ctx.fillStyle = '#d64545';
-        ctx.fillRect(px - 2, py - 24, 4, 4);
+      if (xmasOn) {
+        // Warm golden festive string lights draped along the courtyard wooden fence (pre-baked into offscreen cache!)
+        const bulbY = py - 24 + (i % 2 === 0 ? 0 : 4);
+        ctx.fillStyle = 'rgba(255, 224, 134, 0.34)';
+        ctx.beginPath();
+        ctx.arc(px, bulbY, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = i % 3 === 0 ? '#e3554f' : '#ffe89c';
+        ctx.fillRect(px - 2, bulbY - 2, 4, 4);
       }
     }
   };
@@ -828,7 +834,8 @@ export function drawGreenhouseGlassOverlay(
   ctx: CanvasRenderingContext2D,
   tod: TimeOfDay,
   weather: WeatherType,
-  timeSec: number
+  timeSec: number,
+  xmasOn = false
 ): void {
   const ghH = 112;
   const ridgeH = 148;
@@ -888,7 +895,7 @@ export function drawGreenhouseGlassOverlay(
   ctx.lineTo(gBR.x, gBR.y);
   ctx.stroke();
 
-  const glowBoost = tod === 'night' ? 1.0 : tod === 'dusk' ? 0.8 : 0.32;
+  const glowBoost = tod === 'night' ? 1.0 : tod === 'dusk' ? 0.8 : xmasOn ? 0.65 : 0.32;
   for (let i = 1; i <= 7; i++) {
     const t = i / 8;
     const bx = gBL.x + (gBR.x - gBL.x) * t;
@@ -896,10 +903,25 @@ export function drawGreenhouseGlassOverlay(
     const tw = 0.78 + 0.22 * Math.sin(timeSec * 3.5 + i);
     ctx.fillStyle = `rgba(255, 224, 134, ${0.42 * glowBoost * tw})`;
     ctx.beginPath();
-    ctx.arc(bx, by, 9, 0, Math.PI * 2);
+    ctx.arc(bx, by, xmasOn ? 11 : 9, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#fff5c4';
+    ctx.fillStyle = xmasOn && i % 3 === 0 ? '#f0635a' : '#fff5c4';
     ctx.fillRect(Math.round(bx - 1.5), Math.round(by - 1.5), 3, 3);
+  }
+  if (xmasOn) {
+    // Festive warm-gold holiday lights along the greenhouse left roof eave too!
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 7;
+      const bx = gTL.x + (gBL.x - gTL.x) * t;
+      const by = gTL.y + (gBL.y - gTL.y) * t - ghH + Math.sin(t * Math.PI) * 4;
+      const tw = 0.72 + 0.28 * Math.sin(timeSec * 3.8 + i * 1.2);
+      ctx.fillStyle = `rgba(255, 220, 130, ${0.38 * glowBoost * tw})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i % 2 === 0 ? '#ffe89c' : '#e65b53';
+      ctx.fillRect(Math.round(bx - 1.5), Math.round(by - 1.5), 3, 3);
+    }
   }
 
   ctx.restore();

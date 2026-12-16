@@ -339,3 +339,37 @@ export async function generateDriftBottleLetter(
   }
   return { text: pickRandom(LOCAL_BOTTLE_LETTERS), fromAi: false };
 }
+
+// === Scene 5: Christmas Eve Secret Wish Card Inspiration ===
+const LOCAL_XMAS_WISHES = [
+  '愿明年的每一个雪夜和晴天，我们依然能在暖木客厅里捧着热可可，一起听壁炉噼啪响 🎄❤️',
+  '偷偷把一颗红红的平安果愿望挂在树梢：希望你新的一年平安顺遂，烦恼全被雪花融化掉 🍎✨',
+  '平安夜快乐！谢谢你陪我在小屋里画画、下五子棋、看萤火虫，愿我们一直这样慢悠悠地开心下去 ❄️💛',
+  '圣诞老人要是路过这栋四层别墅，请一定把最温柔的好运与甜甜的好梦都塞进你的圣诞袜里 🧦🎁',
+  '今夜窗外飘雪、屋里灯暖，我的秘密心愿很简单——愿我们永远有说不完的废话和吃不完的草莓蛋糕 🍰🎄',
+];
+
+export async function generateChristmasWishIdea(
+  ctx: VillaEnvContext & { partnerName?: string }
+): Promise<{ text: string; fromAi: boolean }> {
+  const envDesc = describeEnv(ctx);
+  const reply = await callDeepSeekChat(
+    [
+      {
+        role: 'system',
+        content:
+          '你是治愈系像素大别墅里帮忙写「平安夜秘密圣诞心愿卡」的温柔小助手。请替玩家给同住伙伴写一段简短、真诚、治愈的平安夜/圣诞节祝福语，适合挂在客厅圣诞树上待次日互拆。控制在48个中文字以内，可带1-2个温暖emoji，只输出正文。',
+      },
+      {
+        role: 'user',
+        content: `写信人：${ctx.playerName || '暖木旅人'}，收信伙伴：${ctx.partnerName || '亲爱的伙伴'}。当前场景：${envDesc}。请生成一段温暖的圣诞心愿卡正文：`,
+      },
+    ],
+    { maxTokens: 90, temperature: 0.92, throttleKey: 'xmas_wish', throttleMs: 2500 }
+  );
+
+  if (reply) {
+    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 96), fromAi: true };
+  }
+  return { text: pickRandom(LOCAL_XMAS_WISHES), fromAi: false };
+}

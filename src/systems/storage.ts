@@ -2,8 +2,10 @@ import type {
   BottleLetter,
   CalendarEvent,
   ChristmasMode,
+  ChristmasWishCard,
   CostumeId,
   GardenPlotState,
+  HeadAccessory,
   PersistedSave,
   SeedType,
   StickyNote,
@@ -122,6 +124,8 @@ export function getDefaultSave(): PersistedSave {
     outfit: 'milo',
     costume: 'casual_hoodie',
     festiveHat: false,
+    headAccessory: 'none',
+    unlockedChristmasGift: false,
     timeOfDay: 'day',
     autoTimeOfDay: true,
     christmasMode: 'auto',
@@ -134,6 +138,7 @@ export function getDefaultSave(): PersistedSave {
     harvestedBouquets: createDefaultBouquets(),
     bottleLetters: [],
     fishCaught: {},
+    wishCards: [],
   };
 }
 
@@ -196,7 +201,12 @@ export function sanitizeSave(
     : fallback.calendarEvents;
 
   const christmasMode: ChristmasMode =
-    parsed.christmasMode === 'on' || parsed.christmasMode === 'off' ? parsed.christmasMode : 'auto';
+    parsed.christmasMode === 'on' ||
+    parsed.christmasMode === 'off' ||
+    parsed.christmasMode === 'eve' ||
+    parsed.christmasMode === 'day'
+      ? parsed.christmasMode
+      : 'auto';
 
   const defaultPlots = createDefaultGardenPlots();
   const validGardenPlots: GardenPlotState[] = [0, 1, 2, 3].map((idx) => {
@@ -246,8 +256,31 @@ export function sanitizeSave(
     }
   }
 
+  const validWishCards: ChristmasWishCard[] = Array.isArray(parsed.wishCards)
+    ? parsed.wishCards
+        .filter((w) => w && typeof w.id === 'string' && typeof w.sealedText === 'string')
+        .slice(0, 24)
+        .map((w) => ({
+          id: w.id,
+          author: typeof w.author === 'string' ? w.author.slice(0, 24) : '暖木住客',
+          sealedText: w.sealedText.slice(0, 400),
+          createdAt: typeof w.createdAt === 'number' ? w.createdAt : Date.now(),
+          openedBy: typeof w.openedBy === 'string' ? w.openedBy.slice(0, 24) : undefined,
+          openedAt: typeof w.openedAt === 'number' ? w.openedAt : undefined,
+        }))
+    : fallback.wishCards ?? [];
+
+  const unlockedChristmasGift = Boolean(parsed.unlockedChristmasGift);
+  const rawAcc = parsed.headAccessory;
+  const headAccessory: HeadAccessory =
+    rawAcc === 'reindeer_antlers' && unlockedChristmasGift
+      ? 'reindeer_antlers'
+      : rawAcc === 'santa_hat' || parsed.festiveHat
+        ? 'santa_hat'
+        : 'none';
+
   return {
-    version: 6,
+    version: 7,
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : fallback.updatedAt ?? 0,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
@@ -258,7 +291,9 @@ export function sanitizeSave(
       parsed.costume && VALID_COSTUMES.includes(parsed.costume)
         ? parsed.costume
         : fallback.costume,
-    festiveHat: Boolean(parsed.festiveHat),
+    festiveHat: headAccessory === 'santa_hat',
+    headAccessory,
+    unlockedChristmasGift,
     timeOfDay: parsed.timeOfDay === 'dusk' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'day',
     autoTimeOfDay: typeof parsed.autoTimeOfDay === 'boolean' ? parsed.autoTimeOfDay : true,
     christmasMode,
@@ -274,6 +309,7 @@ export function sanitizeSave(
     harvestedBouquets: validBouquets,
     bottleLetters: validBottleLetters,
     fishCaught: validFishCaught,
+    wishCards: validWishCards,
   };
 }
 

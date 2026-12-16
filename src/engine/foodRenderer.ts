@@ -404,6 +404,27 @@ function drawDishItem(ctx: CanvasRenderingContext2D, item: FoodId, bites: number
       drawSteam(ctx, timeSec, -13);
       break;
     }
+    case 'peace_apple': {
+      // Glossy ruby Christmas Eve Peace Apple with golden ribbon bow & pixel leaf!
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-7, -9, 14, 11);
+      ctx.fillStyle = '#c83439';
+      ctx.fillRect(-6, -8, 12, 9);
+      ctx.fillStyle = '#e85252';
+      ctx.fillRect(-5, -7, 5, 5);
+      ctx.fillStyle = '#fff2df'; // glossy pixel highlight
+      ctx.fillRect(-4, -6, 2, 2);
+      // Stem & pine leaf
+      ctx.fillStyle = '#5e391e';
+      ctx.fillRect(-1, -12, 2, 4);
+      ctx.fillStyle = '#589c59';
+      ctx.fillRect(1, -12, 4, 2);
+      // Festive gold ribbon bow around apple waist
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-6, -3, 12, 2);
+      ctx.fillRect(-2, -4, 4, 4);
+      break;
+    }
   }
 
   ctx.restore();

@@ -45,7 +45,18 @@ export type CostumeId =
   | 'xmas_knit'
   | 'xmas_cape';
 
-export type ChristmasMode = 'auto' | 'on' | 'off';
+export type ChristmasMode = 'auto' | 'on' | 'off' | 'eve' | 'day';
+export type HeadAccessory = 'none' | 'santa_hat' | 'reindeer_antlers';
+
+export interface ChristmasWishCard {
+  id: string;
+  author: string;
+  /** Base64-sealed wish content kept folded until 12/25 Christmas Day unwrapping */
+  sealedText: string;
+  createdAt: number;
+  openedBy?: string;
+  openedAt?: number;
+}
 
 export type Dir8 = 'S' | 'SW' | 'W' | 'NW' | 'N' | 'NE' | 'E' | 'SE';
 export type PoseState = 'idle' | 'walk' | 'sit' | 'sleep';
@@ -68,6 +79,8 @@ export interface PlayerState {
   costume: CostumeId;
   /** Optional festive Santa hat accessory layered gently on top of original hair */
   festiveHat: boolean;
+  /** Head accessory: none / Santa hat / Christmas Day unlocked reindeer antlers */
+  headAccessory?: HeadAccessory;
   floor: FloorId;
   x: number;
   y: number;
@@ -120,6 +133,7 @@ export interface RadioState {
   rain: number; // 0..1
   fireplace: number; // 0..1
   pages: number; // 0..1
+  xmasMusicBox?: number; // 0..1 festive synthesized Web Audio music box
   masterMute: boolean;
   trackName: string | null;
   trackPlaying: boolean;
@@ -216,6 +230,8 @@ export interface WorldSyncState {
   picnicItems: TableItem[];
   bottleLetters: BottleLetter[];
   fishCaught: Record<string, number>;
+  wishCards: ChristmasWishCard[];
+  christmasGiftClaimedBy: string[];
   catLastPetAt: number;
   lastWishAt: number;
 }
@@ -227,6 +243,8 @@ export interface PersistedSave {
   outfit: CharacterId;
   costume: CostumeId;
   festiveHat: boolean;
+  headAccessory?: HeadAccessory;
+  unlockedChristmasGift?: boolean;
   timeOfDay: TimeOfDay;
   autoTimeOfDay: boolean;
   christmasMode: ChristmasMode;
@@ -239,6 +257,7 @@ export interface PersistedSave {
   harvestedBouquets: Record<SeedType, number>;
   bottleLetters: BottleLetter[];
   fishCaught: Record<string, number>;
+  wishCards?: ChristmasWishCard[];
 }
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
@@ -287,7 +306,8 @@ export type InteractionKind =
   | 'garden_plot'
   | 'fishing_spot'
   | 'picnic_blanket'
-  | 'tree_hollow';
+  | 'tree_hollow'
+  | 'sparklers';
 
 export interface SeatSlot {
   id: string;

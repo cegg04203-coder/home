@@ -20,9 +20,10 @@ export type FoodId =
   | 'mushroom_soup'
   | 'teriyaki_rice'
   | 'french_toast'
-  // 庭院篝火烤制小吃 (2)
+  // 庭院篝火烤制小吃 & 平安夜限定 (3)
   | 'sweet_potato'
-  | 'roasted_marshmallow';
+  | 'roasted_marshmallow'
+  | 'peace_apple';
 
 export interface FoodDef {
   id: FoodId;
@@ -255,6 +256,19 @@ export const FOOD_CATALOG: FoodDef[] = [
     craftStages: ['竹签串好软乎乎的大颗棉花糖...', '贴近篝火微火轻轻转动炙烤...', '烤出金黄酥脆焦糖外壳与拉丝夹心...'],
     craftSfx: 'bake',
     eatReactions: ['外脆里软还会拉丝！烤棉花糖太幸福了 🍡', '淡淡炭火焦糖香配晚风刚刚好 ✨', '再烤一串一起分享吧～ ♡'],
+  },
+  {
+    id: 'peace_apple',
+    category: 'desserts',
+    name: '平安夜红苹果',
+    icon: '🍎',
+    desc: '系着金色丝带的脆甜红富士平安果，平安夜限定甜蜜祝福',
+    seasonalTag: '平安夜限定',
+    isHot: false,
+    preferCenter: true,
+    craftStages: ['挑选一颗圆润红亮的平安夜苹果...', '清水轻拭擦出晶莹果皮光泽...', '系上暖金色祝福丝带装盘...'],
+    craftSfx: 'bake',
+    eatReactions: ['咔嚓好脆甜！平安夜平平安安 🍎❄️', '和你分吃一颗平安果，好运翻倍啦 ❤️❄️', '甜甜的果香伴着雪花飘落，太幸福了 ✨'],
   },
 ];
 

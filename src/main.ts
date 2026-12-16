@@ -6,10 +6,12 @@ import {
   type CharacterId,
   ChatMessage,
   ChristmasMode,
+  type ChristmasWishCard,
   CostumeId,
   EmoteId,
   FloorId,
   FurnitureInstance,
+  type HeadAccessory,
   HeldItem,
   Painting,
   PlayerState,
@@ -35,7 +37,7 @@ import {
 import { VillaCloudSave } from './systems/cloudSave';
 import { VillaFeedbackBox, buildGitHubIssueUrl } from './systems/feedback';
 import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
-import { isChristmasActive } from './systems/calendar';
+import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './systems/calendar';
 import { CozyAudioEngine } from './systems/audio';
 import { VillaNetwork, type NetPacket } from './systems/network';
 import { VillaHud } from './ui/hud';
@@ -51,6 +53,7 @@ import { getFoodDef } from './data/foodCatalog';
 import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './systems/pictionaryJudge';
 import {
   generateCatCozyLine,
+  generateChristmasWishIdea,
   generateDiningTopic,
   generateDriftBottleLetter,
   generateRadioBroadcast,
@@ -84,6 +87,7 @@ class VillaApp {
   private diningView!: DiningFirstPersonView;
 
   private localPlayer: PlayerState;
+  private unlockedChristmasGift = false;
   private remotePlayer: PlayerState | null = null;
   private remoteTarget: { x: number; y: number } | null = null;
   private world: WorldSyncState;
@@ -122,12 +126,14 @@ class VillaApp {
     const save = loadPersistedSave();
     const f1 = getFloorMap(1);
 
+    this.unlockedChristmasGift = Boolean(save.unlockedChristmasGift);
     this.localPlayer = {
       id: `p-${Math.random().toString(36).slice(2, 8)}`,
       name: save.nickname,
       outfit: save.outfit,
       costume: save.costume,
       festiveHat: save.festiveHat,
+      headAccessory: save.headAccessory ?? (save.festiveHat ? 'santa_hat' : 'none'),
       floor: 1,
       x: f1.spawnPos.x,
       y: f1.spawnPos.y,
@@ -160,6 +166,7 @@ class VillaApp {
         rain: 0,
         fireplace: 0,
         pages: 0,
+        xmasMusicBox: 0,
         masterMute: false,
         trackName: null,
         trackPlaying: false,
@@ -172,6 +179,8 @@ class VillaApp {
       harvestedBouquets: { ...save.harvestedBouquets },
       bottleLetters: save.bottleLetters,
       fishCaught: { ...save.fishCaught },
+      wishCards: save.wishCards ?? [],
+      christmasGiftClaimedBy: save.unlockedChristmasGift ? [save.nickname] : [],
       catLastPetAt: 0,
       lastWishAt: 0,
     };
@@ -201,10 +210,15 @@ class VillaApp {
     this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
     this.startAutoTimeSyncTimer();
 
+    const initPhase = getChristmasFestivalPhase(this.world.christmasMode);
     this.pushSystemChat(
-      isChristmasActive(this.world.christmasMode)
-        ? '🎄 圣诞季快乐！客厅已点亮暖光圣诞树，点击左上「📅 日历」可查看节日倒计时与双人约定，厨房新增圣诞热可可与树桩蛋糕！'
-        : '欢迎来到 150㎡ 治愈系四层暖木大别墅！搭乘上方电梯可直达 B1 地下室 / 1F / 2F / 3F，点击「📅 日历」可记下双人约定。'
+      initPhase === 'eve'
+        ? '🍎 平安夜快乐！1F 圣诞树已开启「挂秘密心愿卡」，餐桌与庭院篝火限时供应平安夜红苹果与肉桂热可可！'
+        : initPhase === 'day'
+          ? '🎁 圣诞节快乐！快去 1F 圣诞树互拆昨晚心愿卡、领限定驯鹿角发箍与雪花毛衣，或在庭院/3F露台共点仙女棒烟花！'
+          : isChristmasActive(this.world.christmasMode)
+            ? '🎄 圣诞季快乐！客厅已点亮暖光圣诞树与壁炉圣诞袜，点击左上「📅 日历」可随时切换平安夜/圣诞节双日限定庆典体验！'
+            : '欢迎来到 150㎡ 治愈系暖木大别墅！点击左上「📅 日历」可开启圣诞双日庆典体验，搭乘电梯可直达 B1 / 庭院 / 湖畔 / 1F~3F。'
     );
 
     const urlRoom = new URLSearchParams(window.location.search).get('room');
@@ -290,6 +304,9 @@ class VillaApp {
     this.localPlayer.outfit = imported.outfit;
     this.localPlayer.costume = imported.costume;
     this.localPlayer.festiveHat = imported.festiveHat;
+    this.localPlayer.headAccessory =
+      imported.headAccessory ?? (imported.festiveHat ? 'santa_hat' : 'none');
+    this.unlockedChristmasGift = Boolean(imported.unlockedChristmasGift);
     this.world.autoTimeOfDay = imported.autoTimeOfDay;
     this.world.timeOfDay = imported.autoTimeOfDay ? getSystemTimeOfDay() : imported.timeOfDay;
     this.world.christmasMode = imported.christmasMode;
@@ -302,6 +319,7 @@ class VillaApp {
     this.world.harvestedBouquets = { ...(imported.harvestedBouquets ?? createDefaultBouquets()) };
     this.world.bottleLetters = imported.bottleLetters ?? [];
     this.world.fishCaught = { ...(imported.fishCaught ?? {}) };
+    this.world.wishCards = imported.wishCards ?? [];
     savePersistedState(imported);
     this.hud?.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
     this.hud?.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -321,6 +339,8 @@ class VillaApp {
           ...packet.player,
           costume: packet.player.costume || 'casual_hoodie',
           festiveHat: Boolean(packet.player.festiveHat),
+          headAccessory:
+            packet.player.headAccessory ?? (packet.player.festiveHat ? 'santa_hat' : 'none'),
         };
         let floorChanged = false;
         if (!this.remotePlayer) {
@@ -370,6 +390,8 @@ class VillaApp {
           harvestedBouquets: packet.world.harvestedBouquets ?? this.world.harvestedBouquets,
           bottleLetters: packet.world.bottleLetters ?? this.world.bottleLetters,
           fishCaught: packet.world.fishCaught ?? this.world.fishCaught,
+          wishCards: packet.world.wishCards ?? this.world.wishCards,
+          christmasGiftClaimedBy: packet.world.christmasGiftClaimedBy ?? this.world.christmasGiftClaimedBy,
         };
         this.audio.applyRadioState(this.world.radio);
         this.persistLocalSave();
@@ -539,8 +561,30 @@ class VillaApp {
             ? '烤好了一块流蜜炭火烤红薯 🍠'
             : packet.item === 'roasted_marshmallow'
               ? '烤好了一串金黄拉丝棉花糖 🍡'
-              : '正在庭院篝火旁烤火取暖 🔥';
+              : packet.item === 'peace_apple'
+                ? '捧起了一颗平安夜红苹果 🍎'
+                : packet.item === 'mulled_cocoa'
+                  ? '煮好了一杯肉桂棉花糖热可可 🍫'
+                  : '正在庭院篝火旁烤火取暖 🔥';
         this.toast(`🔥 ${packet.byName} ${label}`);
+        break;
+      }
+      case 'WISH_CARDS_UPDATE': {
+        this.world.wishCards = packet.wishCards;
+        this.world.christmasGiftClaimedBy = packet.christmasGiftClaimedBy;
+        this.persistLocalSave();
+        this.featureModals.refreshIfOpen();
+        if (this.localPlayer.floor === 1) {
+          this.renderer.spawnBurst(16.8, 7.4, 'star', 8);
+        }
+        break;
+      }
+      case 'FIREWORK_BURST': {
+        this.audio.playFireworkBurst();
+        if (this.localPlayer.floor === packet.floor) {
+          this.renderer.spawnFireworkShow(packet.tx, packet.ty);
+        }
+        this.toast(`🎇 ${packet.byName} 在${formatFloorCode(packet.floor)}点燃了圣诞仙女棒与小烟花！`);
         break;
       }
       case 'CAT_PET': {
@@ -736,6 +780,9 @@ class VillaApp {
         character: this.localPlayer.outfit,
         costume: this.localPlayer.costume,
         festiveHat: this.localPlayer.festiveHat,
+        headAccessory:
+          this.localPlayer.headAccessory ?? (this.localPlayer.festiveHat ? 'santa_hat' : 'none'),
+        unlockedChristmasGift: this.unlockedChristmasGift,
       }),
       getPreviewSpriteCanvas: (character, costume) => this.renderer.getPreviewSpriteCanvas(character, costume),
       getRadio: () => this.world.radio,
@@ -773,6 +820,111 @@ class VillaApp {
       onGardenWater: (plotIndex) => this.waterGardenPlot(plotIndex),
       onGardenHarvest: (plotIndex) => this.harvestGardenPlot(plotIndex),
       onCampfireRoast: (kind) => this.handleCampfireAction(kind),
+      getChristmasCelebrationState: () => ({
+        mode: this.world.christmasMode,
+        wishCards: this.world.wishCards,
+        giftClaimedBy: this.world.christmasGiftClaimedBy,
+        unlockedGift: this.unlockedChristmasGift,
+      }),
+      onHangWishCard: (plainText) => {
+        const card: ChristmasWishCard = {
+          id: `wish-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          author: this.localPlayer.name,
+          sealedText: sealWishText(plainText),
+          createdAt: Date.now(),
+        };
+        this.world.wishCards = [card, ...this.world.wishCards].slice(0, 24);
+        this.audio.playCelebration();
+        this.renderer.spawnBurst(16.8, 7.4, 'star', 10);
+        this.renderer.spawnBurst(16.8, 7.4, 'heart', 5);
+        this.persistLocalSave();
+        this.network.send({
+          type: 'WISH_CARDS_UPDATE',
+          wishCards: this.world.wishCards,
+          christmasGiftClaimedBy: this.world.christmasGiftClaimedBy,
+        });
+        this.broadcastSystemNotice(`✉️ ${this.localPlayer.name} 在 1F 圣诞树上挂了一封平安夜秘密心愿卡，等圣诞节一起拆封！`);
+        this.toast('🎄 心愿卡已加密封存挂上圣诞树，明天 12/25 圣诞节即可拆封！');
+      },
+      onOpenWishCard: (cardId) => {
+        this.world.wishCards = this.world.wishCards.map((c) =>
+          c.id === cardId
+            ? { ...c, openedBy: this.localPlayer.name, openedAt: Date.now() }
+            : c
+        );
+        this.audio.playCelebration();
+        this.renderer.spawnBurst(16.8, 7.4, 'heart', 9);
+        this.renderer.spawnBurst(16.8, 7.4, 'snowflake', 8);
+        this.persistLocalSave();
+        this.network.send({
+          type: 'WISH_CARDS_UPDATE',
+          wishCards: this.world.wishCards,
+          christmasGiftClaimedBy: this.world.christmasGiftClaimedBy,
+        });
+        this.toast('💌 已拆开一封平安夜圣诞心愿卡，满满都是温柔祝福！');
+      },
+      onGenerateChristmasWish: () =>
+        generateChristmasWishIdea({
+          floor: this.localPlayer.floor,
+          timeOfDay: this.world.timeOfDay,
+          weather: this.world.weather,
+          isChristmas: true,
+          playerName: this.localPlayer.name,
+          partnerName: this.remotePlayer?.name,
+        }),
+      onClaimChristmasGift: (equipNow) => {
+        this.unlockedChristmasGift = true;
+        if (!this.world.christmasGiftClaimedBy.includes(this.localPlayer.name)) {
+          this.world.christmasGiftClaimedBy = [...this.world.christmasGiftClaimedBy, this.localPlayer.name];
+        }
+        if (equipNow) {
+          this.localPlayer.costume = 'xmas_knit';
+          this.localPlayer.headAccessory = 'reindeer_antlers';
+          this.localPlayer.festiveHat = false;
+        }
+        this.audio.playCelebration();
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 20);
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'snowflake', 8);
+        this.persistLocalSave();
+        this.network.send({
+          type: 'WISH_CARDS_UPDATE',
+          wishCards: this.world.wishCards,
+          christmasGiftClaimedBy: this.world.christmasGiftClaimedBy,
+        });
+        this.syncPlayerNow(true);
+        this.broadcastSystemNotice(`🎁 ${this.localPlayer.name} 拆开了圣诞树下的礼盒，永久解锁「🦌 驯鹿角发箍」与「🧶 圣诞红雪花毛衣」！`);
+        this.toast('🎁 圣诞礼盒已拆开！「🦌 驯鹿角发箍」与「🧶 圣诞红雪花毛衣」已永久存入衣帽间并为你换上！');
+      },
+      onQuickServeEveTreats: () => {
+        const now = Date.now();
+        const nextItems = [
+          { slotIndex: 0, item: 'mulled_cocoa' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+          { slotIndex: 1, item: 'peace_apple' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+          { slotIndex: 2, item: 'mulled_cocoa' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+        ];
+        this.world.tableItems = nextItems;
+        this.audio.playCelebration();
+        this.renderer.spawnBurst(8.8, 18.8, 'snowflake', 7);
+        this.renderer.spawnBurst(8.8, 18.8, 'heart', 6);
+        this.network.send({ type: 'TABLE_ITEMS', tableItems: nextItems }, { reliable: true });
+        this.diningView?.syncTopControls();
+        this.broadcastSystemNotice(`🍎 ${this.localPlayer.name} 在 1F 餐桌摆好了平安夜红苹果与双人肉桂热可可！`);
+        this.toast('🍎+🍫 已在 1F 餐桌摆好平安夜红苹果与双人肉桂热可可，快去面对面享用吧！');
+      },
+      onSelectHeadAccessory: (acc: HeadAccessory) => {
+        this.localPlayer.headAccessory = acc;
+        this.localPlayer.festiveHat = acc === 'santa_hat';
+        this.audio.playPop(acc === 'none' ? 480 : 740);
+        this.persistLocalSave();
+        this.syncPlayerNow(true);
+        this.toast(
+          acc === 'reindeer_antlers'
+            ? '🦌 已戴上圣诞限定「驯鹿角发箍」（保留原有发型）！'
+            : acc === 'santa_hat'
+              ? '🎅 已戴上圣诞小红帽（保留原有发型）！'
+              : '已取下节日头饰'
+        );
+      },
       onFishCaught: (catchId, catchName, catchIcon) => {
         this.world.fishCaught = {
           ...this.world.fishCaught,
@@ -912,21 +1064,26 @@ class VillaApp {
         this.audio.playPop(active ? 720 : 480);
         this.toast(
           mode === 'auto'
-            ? `✨ 圣诞氛围设为「临近自动」（当前${active ? '已点亮圣诞装饰 🎄' : '日常暖木'}）`
-            : active
-              ? '🎄 已手动开启圣诞氛围！客厅圣诞树与节日彩灯已点亮～'
-              : '🏡 已切回日常暖木风格'
+            ? `✨ 圣诞庆典设为「日期自动」（12/24 平安夜 · 12/25 圣诞节自动触发）`
+            : mode === 'eve'
+              ? '🍎 已开启「12/24 平安夜体验」！快去 1F 圣诞树挂心愿卡、品尝平安夜红苹果～'
+              : mode === 'day'
+                ? '🎁 已开启「12/25 圣诞节体验」！快去 1F 圣诞树拆礼盒，或在庭院/3F 露台点燃仙女棒烟花～'
+                : active
+                  ? '🎄 已开启圣诞氛围！客厅圣诞树与节日彩灯已点亮～'
+                  : '🏡 已切回日常暖木风格'
         );
       },
       onActivateSnowyChristmas: () => {
-        this.world.christmasMode = 'on';
+        const nextMode: ChristmasMode = this.world.christmasMode === 'eve' ? 'eve' : 'day';
+        this.world.christmasMode = nextMode;
         this.world.weather = 'snow';
         this.persistLocalSave();
         this.hud.updateCalendarBadge(true);
         this.network.send({
           type: 'CALENDAR_UPDATE',
           calendarEvents: this.world.calendarEvents,
-          christmasMode: 'on',
+          christmasMode: nextMode,
         });
         this.network.send({
           type: 'ENV_UPDATE',
@@ -1386,6 +1543,10 @@ class VillaApp {
     this.localPlayer.emoteUntil = Date.now() + 2600;
 
     this.renderer.spawnBurst(8.8, 18.8, 'heart', nextBites === 0 ? 8 : 4);
+    if (target.item === 'peace_apple' || target.item === 'mulled_cocoa') {
+      this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'snowflake', 7);
+      this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 5);
+    }
     if (nextBites === 0) {
       this.audio.playCelebration();
       const msg = `🍽️ ${this.localPlayer.name} 吃光了 ${target.placedBy} 准备的「${def.name}」，幸福感满满！`;
@@ -1560,11 +1721,28 @@ class VillaApp {
         break;
       case 'xmas_tree': {
         this.audio.playCelebration();
-        this.renderer.spawnBurst(furn.x, furn.y, 'star', 10);
+        this.renderer.spawnBurst(furn.x, furn.y, 'star', 8);
         this.renderer.spawnBurst(furn.x, furn.y, 'heart', 5);
         this.network.send({ type: 'XMAS_TREE_CHEER', byName: this.localPlayer.name });
-        this.toast('🎄 圣诞树彩灯闪烁着星光祝福～ 已为你打开节日日历！');
-        this.featureModals.openCalendar();
+        this.featureModals.openChristmasTree();
+        break;
+      }
+      case 'sparklers': {
+        this.audio.playFireworkBurst();
+        this.renderer.spawnFireworkShow(furn.x, furn.y);
+        this.localPlayer.bubbleText = '圣诞仙女棒绽放啦！Merry Christmas 🎇❄️';
+        this.localPlayer.bubbleUntil = Date.now() + 4500;
+        this.localPlayer.emote = 'happy';
+        this.localPlayer.emoteUntil = Date.now() + 3000;
+        this.network.send({
+          type: 'FIREWORK_BURST',
+          byName: this.localPlayer.name,
+          floor: this.localPlayer.floor,
+          tx: furn.x,
+          ty: furn.y,
+        });
+        this.syncPlayerNow(true);
+        this.toast('🎇 圣诞仙女棒与像素小烟花在夜空绽放啦（已同步给联机伙伴）！');
         break;
       }
       case 'coffee_maker':
@@ -1787,7 +1965,9 @@ class VillaApp {
     this.toast(`💐 已采摘「${names[seed]}」存入花束收藏（自动同步云存档）！`);
   }
 
-  private handleCampfireAction(kind: 'sweet_potato' | 'roasted_marshmallow' | 'warm'): void {
+  private handleCampfireAction(
+    kind: 'sweet_potato' | 'roasted_marshmallow' | 'peace_apple' | 'mulled_cocoa' | 'warm'
+  ): void {
     this.renderer.spawnBurst(7.4, 18.0, 'sparkle', 10);
     this.renderer.spawnBurst(7.4, 18.0, 'heart', 6);
     if (kind === 'warm') {
@@ -1806,16 +1986,23 @@ class VillaApp {
     this.audio.playCelebration();
     const def = getFoodDef(kind);
     this.localPlayer.bubbleText =
-      kind === 'sweet_potato' ? '刚出炉的流蜜烤红薯，好香呀 🍠' : '烤出焦糖金黄外壳的棉花糖 🍡';
+      kind === 'sweet_potato'
+        ? '刚出炉的流蜜烤红薯，好香呀 🍠'
+        : kind === 'roasted_marshmallow'
+          ? '烤出焦糖金黄外壳的棉花糖 🍡'
+          : kind === 'peace_apple'
+            ? '红彤彤的平安夜红苹果，平安喜乐 🍎❄️'
+            : '热气腾腾的肉桂热可可，好暖呀 🍫❄️';
     this.localPlayer.bubbleUntil = Date.now() + 4400;
     this.network.send({ type: 'CAMPFIRE_ROAST', byName: this.localPlayer.name, item: kind });
     this.syncPlayerNow(true);
-    this.toast(`${def.icon} 「${def.name}」烤好啦！点击右下角「😋 直接品尝」即可趁热享用～`);
+    this.toast(`${def.icon} 「${def.name}」准备好啦！点击右下角「😋 直接品尝」即可趁热享用～`);
   }
 
   private eatHeldItemDirectly(): void {
     if (this.localPlayer.heldItem === 'none') return;
-    const def = getFoodDef(this.localPlayer.heldItem);
+    const eatenId = this.localPlayer.heldItem;
+    const def = getFoodDef(eatenId);
     this.localPlayer.heldItem = 'none';
     const reaction = def.eatReactions[Math.floor(Math.random() * def.eatReactions.length)] ?? `好美味的${def.name}！`;
     this.localPlayer.bubbleText = reaction;
@@ -1824,7 +2011,12 @@ class VillaApp {
     this.localPlayer.emoteUntil = Date.now() + 3000;
     this.audio.playCelebration();
     this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 7);
-    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 6);
+    this.renderer.spawnBurst(
+      this.localPlayer.x,
+      this.localPlayer.y,
+      eatenId === 'peace_apple' || eatenId === 'mulled_cocoa' ? 'snowflake' : 'sparkle',
+      7
+    );
     this.syncPlayerNow(true);
     this.toast(`${def.icon} 趁热享用了「${def.name}」，幸福感满满！`);
   }
@@ -2137,12 +2329,15 @@ class VillaApp {
 
   private buildSaveObject() {
     return {
-      version: 6,
+      version: 7,
       updatedAt: Date.now(),
       nickname: this.localPlayer.name,
       outfit: this.localPlayer.outfit,
       costume: this.localPlayer.costume,
       festiveHat: this.localPlayer.festiveHat,
+      headAccessory:
+        this.localPlayer.headAccessory ?? (this.localPlayer.festiveHat ? 'santa_hat' : 'none'),
+      unlockedChristmasGift: this.unlockedChristmasGift,
       timeOfDay: this.world.timeOfDay,
       autoTimeOfDay: this.world.autoTimeOfDay,
       christmasMode: this.world.christmasMode,
@@ -2155,6 +2350,7 @@ class VillaApp {
       harvestedBouquets: { ...this.world.harvestedBouquets },
       bottleLetters: this.world.bottleLetters,
       fishCaught: { ...this.world.fishCaught },
+      wishCards: this.world.wishCards,
     };
   }
 

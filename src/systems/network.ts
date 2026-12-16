@@ -4,6 +4,7 @@ import type {
   ChannelType,
   ChatMessage,
   ChristmasMode,
+  ChristmasWishCard,
   ConnectionStatus,
   EmoteId,
   FloorId,
@@ -98,7 +99,9 @@ export type NetPacket =
   | { type: 'PICNIC_ITEMS'; picnicItems: TableItem[] }
   | { type: 'BOTTLE_LETTERS_UPDATE'; bottleLetters: BottleLetter[]; fishCaught: Record<string, number> }
   | { type: 'FISH_CATCH'; byName: string; catchName: string; catchIcon: string }
-  | { type: 'CAMPFIRE_ROAST'; byName: string; item: 'sweet_potato' | 'roasted_marshmallow' | 'warm' }
+  | { type: 'CAMPFIRE_ROAST'; byName: string; item: 'sweet_potato' | 'roasted_marshmallow' | 'peace_apple' | 'mulled_cocoa' | 'warm' }
+  | { type: 'WISH_CARDS_UPDATE'; wishCards: ChristmasWishCard[]; christmasGiftClaimedBy: string[] }
+  | { type: 'FIREWORK_BURST'; byName: string; floor: FloorId; tx: number; ty: number }
   | { type: 'CAT_PET'; byName: string; at: number; catLine?: string }
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'PING'; sentAt: number }
@@ -152,6 +155,8 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'BOTTLE_LETTERS_UPDATE',
   'FISH_CATCH',
   'CAMPFIRE_ROAST',
+  'WISH_CARDS_UPDATE',
+  'FIREWORK_BURST',
   'XMAS_TREE_CHEER',
   'STAR_WISH',
 ]);
@@ -164,6 +169,7 @@ const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
   'GARDEN_UPDATE',
   'PICNIC_ITEMS',
   'BOTTLE_LETTERS_UPDATE',
+  'WISH_CARDS_UPDATE',
   'NOTES_UPDATE',
   'CALENDAR_UPDATE',
   'PAINTINGS_UPDATE',

@@ -780,6 +780,170 @@ body {
   }
 }
 
+/* === Dual-Day Christmas Celebration (12/24 Eve & 12/25 Day) === */
+.cal-festival-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: linear-gradient(90deg, #fff2df 0%, #fde6de 100%);
+  border: 1.5px solid rgba(196, 68, 64, 0.35);
+  color: #5b2d22;
+}
+
+.campfire-card.festive {
+  border-color: rgba(196, 68, 64, 0.42);
+  background: #fff6f3;
+}
+
+.xmas-phase-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: #fbf1dc;
+  border: 1.5px solid rgba(180, 96, 52, 0.28);
+  margin-bottom: 11px;
+}
+
+.xmas-phase-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #7c4225;
+}
+
+.xmas-sub-card {
+  background: #fffcf4;
+  border: 1.5px solid rgba(188, 72, 64, 0.3);
+  border-radius: 13px;
+  padding: 11px;
+  margin-bottom: 10px;
+}
+
+.xmas-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--wood-dark);
+}
+
+.xmas-treats-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fdf3e1;
+  border: 1.5px dashed rgba(184, 92, 54, 0.38);
+  margin-bottom: 10px;
+}
+
+.xmas-gift-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff5dc 0%, #fde6df 100%);
+  border: 2px solid rgba(202, 72, 64, 0.45);
+}
+
+.xmas-gift-box.claimed {
+  background: #f4faee;
+  border-color: rgba(82, 140, 88, 0.42);
+}
+
+.xgb-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.xgb-icon {
+  font-size: 32px;
+  line-height: 1;
+}
+
+.xmas-cards-wall {
+  background: #f8f0df;
+  border: 1.5px solid rgba(111, 72, 40, 0.22);
+  border-radius: 13px;
+  padding: 10px 12px;
+  margin-top: 10px;
+}
+
+.xmas-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.xmas-wish-card {
+  background: #fffdf8;
+  border: 1.5px solid rgba(132, 86, 48, 0.26);
+  border-radius: 11px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.xmas-wish-card.sealed {
+  background: #fbf4e6;
+  border-style: dashed;
+}
+
+.xmas-wish-card.ready {
+  background: #fff7e6;
+  border-color: #d9822b;
+}
+
+.xmas-wish-card.opened {
+  background: #fffaf3;
+  border-color: rgba(196, 68, 64, 0.38);
+}
+
+.xwc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #7c5434;
+}
+
+.xwc-sealed-body {
+  font-size: 12px;
+  color: #7e6149;
+  line-height: 1.45;
+}
+
+.xwc-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #42291a;
+  white-space: pre-wrap;
+}
+
 /* Connection status LED */
 .conn-pill {
   cursor: pointer;

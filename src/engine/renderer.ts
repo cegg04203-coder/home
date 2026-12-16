@@ -41,7 +41,7 @@ import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
 import { drawPixelFood } from './foodRenderer';
 import { getFloorMap, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
-import { isChristmasActive } from '../systems/calendar';
+import { getChristmasFestivalPhase, isChristmasActive, type FestivalPhase } from '../systems/calendar';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
 
 const DIR_ROW_INDEX: Record<Dir8, number> = {
@@ -70,7 +70,7 @@ export interface Particle {
   vy: number;
   life: number;
   maxLife: number;
-  kind: 'heart' | 'sparkle' | 'confetti' | 'zzz' | 'star';
+  kind: 'heart' | 'sparkle' | 'confetti' | 'zzz' | 'star' | 'snowflake' | 'firework';
   color?: string;
 }
 
@@ -241,6 +241,35 @@ export class VillaRenderer {
     }
   }
 
+  /** Lightweight festive pixel sparkler & overhead mini-firework bursts */
+  public spawnFireworkShow(tx: number, ty: number): void {
+    const iso = tileToIso(tx, ty);
+    const bursts: Array<{ ox: number; oy: number; colors: string[] }> = [
+      { ox: 0, oy: -125, colors: ['#ffe57f', '#ff8c66', '#fff9db'] },
+      { ox: -54, oy: -152, colors: ['#ff7878', '#ffd966', '#ffffff'] },
+      { ox: 56, oy: -144, colors: ['#7de0a8', '#ffe382', '#9cd8ff'] },
+    ];
+    for (const b of bursts) {
+      const n = 18;
+      for (let i = 0; i < n; i++) {
+        const ang = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
+        const spd = 34 + Math.random() * 58;
+        this.particles.push({
+          x: iso.x + b.ox,
+          y: iso.y + b.oy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 14,
+          life: 0,
+          maxLife: 0.95 + Math.random() * 0.55,
+          kind: 'firework',
+          color: b.colors[i % b.colors.length],
+        });
+      }
+    }
+    // Sparkler fountain right above the stand
+    this.spawnBurst(tx, ty, 'star', 8);
+  }
+
   public spawnShootingStar(): void {
     const origin = tileToIso(19.5, 9.0);
     this.shootingStars.push({
@@ -321,8 +350,11 @@ export class VillaRenderer {
       p.y += p.vy * dt;
       if (p.kind === 'confetti') {
         p.vy += 120 * dt;
-      } else if (p.kind === 'heart') {
-        p.x += Math.sin(timeSec * 4 + i) * 6 * dt;
+      } else if (p.kind === 'firework') {
+        p.vx *= 1 - 1.4 * dt;
+        p.vy += 68 * dt;
+      } else if (p.kind === 'heart' || p.kind === 'snowflake') {
+        p.x += Math.sin(timeSec * 4 + i) * 7 * dt;
       }
     }
   }
@@ -361,6 +393,9 @@ export class VillaRenderer {
   ): void {
     const map = getFloorMap(floor);
     const xmasOn = isChristmasActive(world.christmasMode);
+    const festPhase = getChristmasFestivalPhase(world.christmasMode);
+    const effectiveWeather: WeatherType =
+      xmasOn && world.weather === 'clear' ? 'snow' : world.weather;
 
     // 1. Warm architectural dark-walnut backdrop (zero jarring green/blue void outside!)
     this.drawInteriorBackdrop(ctx, viewW, viewH);
@@ -398,7 +433,7 @@ export class VillaRenderer {
       ((localPlayer.seatId === 'yard_swing_left' || localPlayer.seatId === 'yard_swing_right') ||
         (remotePlayer?.floor === 'yard' &&
           (remotePlayer.seatId === 'yard_swing_left' || remotePlayer.seatId === 'yard_swing_right')));
-    const isSnow = world.weather === 'snow';
+    const isSnow = effectiveWeather === 'snow';
 
     for (const furn of map.furniture) {
       if (furn.spriteKey === 'invisible_hotspot') continue;
@@ -425,7 +460,17 @@ export class VillaRenderer {
           } else if (furn.spriteKey === 'cabinet') {
             box = this.drawCollectionCabinet(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'xmas_tree') {
-            box = this.drawChristmasTree(ctx, iso, isHighlighted, timeSec, world.timeOfDay);
+            box = this.drawChristmasTree(
+              ctx,
+              iso,
+              isHighlighted,
+              timeSec,
+              world.timeOfDay,
+              festPhase,
+              world.wishCards?.length ?? 0
+            );
+          } else if (furn.spriteKey === 'xmas_sparklers') {
+            box = this.drawSparklerStand(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'chair_nw_base') {
             box = this.drawDiningChairNwBase(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'portal_mat_out') {
@@ -576,12 +621,12 @@ export class VillaRenderer {
 
     // 8. Outdoor Greenhouse Glass Roof / Lake Fireflies / Weather / Particles
     if (floor === 'yard') {
-      drawGreenhouseGlassOverlay(ctx, world.timeOfDay, world.weather, timeSec);
+      drawGreenhouseGlassOverlay(ctx, world.timeOfDay, effectiveWeather, timeSec, xmasOn);
     } else if (floor === 'lake') {
       drawFirefliesOverlay(ctx, world.timeOfDay, timeSec);
     }
-    if (map.isOutdoor && world.weather !== 'clear') {
-      this.drawOutdoorWeatherOverlay(ctx, world.weather, timeSec);
+    if (map.isOutdoor && effectiveWeather !== 'clear') {
+      this.drawOutdoorWeatherOverlay(ctx, effectiveWeather, timeSec);
     }
     if (map.hasStringLights) {
       this.drawTerraceStringLights(ctx, timeSec, world.timeOfDay, xmasOn);
@@ -591,8 +636,8 @@ export class VillaRenderer {
     if (floor === 3 && this.shootingStars.length > 0) {
       this.drawShootingStars(ctx);
     }
-    if ((floor === 2 || floor === 3) && world.weather !== 'clear') {
-      this.drawBalconyWeatherOverlay(ctx, world.weather, timeSec, floor === 3 ? 9.0 : 15.2);
+    if ((floor === 2 || floor === 3) && effectiveWeather !== 'clear') {
+      this.drawBalconyWeatherOverlay(ctx, effectiveWeather, timeSec, floor === 3 ? 9.0 : 15.2);
     }
     this.drawParticles(ctx);
 
@@ -953,7 +998,7 @@ export class VillaRenderer {
         ctx.lineTo(rx - 5, ry + drop.len);
         ctx.stroke();
       }
-    } else if (world.weather === 'snow') {
+    } else if (world.weather === 'snow' || (isChristmasActive(world.christmasMode) && world.weather === 'clear')) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
       const winW = Math.abs(p2.x - p1.x) + 40;
       const winH = maxY - minY + 60;
@@ -1894,7 +1939,9 @@ export class VillaRenderer {
     iso: Vec2,
     highlighted: boolean,
     timeSec: number,
-    tod: TimeOfDay
+    tod: TimeOfDay,
+    festPhase: FestivalPhase = 'none',
+    wishCount = 0
   ): ScreenBox {
     const cx = Math.round(iso.x);
     const cy = Math.round(iso.y);
@@ -2002,7 +2049,28 @@ export class VillaRenderer {
       ctx.fillRect(bx - 1.5, by - 1.5, 3, 3);
     });
 
-    // Two cozy wrapped gift boxes resting under the tree
+    // Tiny golden sealed wish-card envelopes hanging on the branches!
+    if (wishCount > 0 || festPhase === 'eve') {
+      const cardOffsets: Array<[number, number]> = [
+        [-14, -46],
+        [14, -40],
+        [-7, -68],
+        [9, -64],
+      ];
+      const showN = Math.min(cardOffsets.length, Math.max(wishCount, festPhase === 'eve' ? 2 : 0));
+      for (let i = 0; i < showN; i++) {
+        const [ox, oy] = cardOffsets[i];
+        const sway = Math.round(Math.sin(timeSec * 2.6 + i * 1.3));
+        ctx.fillStyle = '#3a241b';
+        ctx.fillRect(cx + ox + sway - 4, cy + oy - 3, 8, 6);
+        ctx.fillStyle = '#fff3cf';
+        ctx.fillRect(cx + ox + sway - 3, cy + oy - 2, 6, 4);
+        ctx.fillStyle = '#d44943';
+        ctx.fillRect(cx + ox + sway - 1, cy + oy - 1, 2, 2);
+      }
+    }
+
+    // Two cozy wrapped gift boxes resting under the tree (extra sparkling center gift on 12/25 Christmas Day!)
     // Left cranberry gift with gold ribbon
     ctx.fillStyle = '#3a241b';
     ctx.fillRect(cx - 24, cy - 12, 16, 13);
@@ -2021,7 +2089,71 @@ export class VillaRenderer {
     ctx.fillRect(cx + 15, cy - 9, 2, 9);
     ctx.fillRect(cx + 10, cy - 5, 12, 2);
 
+    if (festPhase === 'day') {
+      const bob = Math.round(Math.sin(timeSec * 4) * 1);
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(cx - 7, cy - 9 + bob, 15, 12);
+      ctx.fillStyle = '#e6b84c';
+      ctx.fillRect(cx - 6, cy - 8 + bob, 13, 10);
+      ctx.fillStyle = '#c93e3e';
+      ctx.fillRect(cx - 1, cy - 8 + bob, 3, 10);
+      ctx.fillRect(cx - 6, cy - 4 + bob, 13, 2);
+      ctx.fillStyle = '#fff5c4';
+      ctx.fillRect(cx - 2, cy - 11 + bob, 5, 3);
+    }
+
     return { x: cx - 42, y: cy - 130, w: 84, h: 136, footY: cy };
+  }
+
+  private drawSparklerStand(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 2, 20, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 2, 24, 11, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Wooden sparkler bucket with red holiday ribbon
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 11, cy - 20, 22, 19);
+    ctx.fillStyle = '#8b5b34';
+    ctx.fillRect(cx - 10, cy - 19, 20, 17);
+    ctx.fillStyle = '#c94343';
+    ctx.fillRect(cx - 10, cy - 13, 20, 4);
+    ctx.fillStyle = '#f4ce6b';
+    ctx.fillRect(cx - 2, cy - 13, 4, 4);
+
+    // Three golden sparkler wands & firework cones sticking out with animated tiny sparks!
+    const sticks = [
+      { x: cx - 6, topY: cy - 35, col: '#f6d167' },
+      { x: cx, topY: cy - 40, col: '#e3554f' },
+      { x: cx + 6, topY: cy - 34, col: '#84cfa0' },
+    ];
+    sticks.forEach((st, idx) => {
+      ctx.fillStyle = '#4a2e1b';
+      ctx.fillRect(st.x - 1, st.topY, 2, cy - 19 - st.topY);
+      ctx.fillStyle = st.col;
+      ctx.fillRect(st.x - 2, st.topY, 4, 6);
+      const tw = 0.5 + 0.5 * Math.sin(timeSec * 9 + idx * 2.1);
+      ctx.fillStyle = `rgba(255, 244, 180, ${0.5 + 0.5 * tw})`;
+      ctx.fillRect(st.x - 1, st.topY - 3, 2, 2);
+    });
+
+    return { x: cx - 18, y: cy - 44, w: 36, h: 46, footY: cy };
   }
 
   private drawFireplaceHolidayGarland(ctx: CanvasRenderingContext2D, iso: Vec2, timeSec: number): void {
@@ -2034,6 +2166,23 @@ export class VillaRenderer {
     ctx.moveTo(cx - 32, my - 6);
     ctx.quadraticCurveTo(cx, my + 8, cx + 30, my + 12);
     ctx.stroke();
+
+    // Two cozy hanging pixel Christmas stockings dangling from the fireplace mantel!
+    const drawStocking = (sx: number, sy: number, bodyCol: string, toeCol: string) => {
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(sx - 4, sy, 8, 12);
+      ctx.fillRect(sx - 4, sy + 8, 11, 5);
+      // Cream fluffy cuff
+      ctx.fillStyle = '#fbf2dc';
+      ctx.fillRect(sx - 3, sy + 1, 6, 3);
+      // Body & heel/toe
+      ctx.fillStyle = bodyCol;
+      ctx.fillRect(sx - 3, sy + 4, 6, 7);
+      ctx.fillStyle = toeCol;
+      ctx.fillRect(sx + 2, sy + 9, 4, 3);
+    };
+    drawStocking(cx - 14, my + 3, '#c84240', '#f5cb66');
+    drawStocking(cx + 10, my + 10, '#3e7351', '#d94e4a');
 
     for (let i = 0; i < 5; i++) {
       const t = i / 4;
@@ -2189,12 +2338,18 @@ export class VillaRenderer {
         targetCtx.drawImage(walkSheet, col * cw, row * ch, cw, ch, dx, dy, cw, ch);
       }
 
-      // Optional festive pixel Santa hat layered cleanly on TOP of original hairstyle!
-      if (player.festiveHat && player.pose !== 'sleep') {
+      // Optional festive head accessory (Santa hat OR Reindeer Antlers headband!) layered cleanly above original hair
+      const activeAcc =
+        player.headAccessory ?? (player.festiveHat ? 'santa_hat' : 'none');
+      if (activeAcc !== 'none' && player.pose !== 'sleep') {
         const sitDrop = player.pose === 'sit' ? 7 : 0;
         const hx = Math.round(iso.x + offX);
         const hy = Math.round(iso.y - 65 + sitDrop + offY);
-        this.drawFestiveSantaHat(targetCtx, hx, hy);
+        if (activeAcc === 'reindeer_antlers') {
+          this.drawReindeerAntlers(targetCtx, hx, hy);
+        } else {
+          this.drawFestiveSantaHat(targetCtx, hx, hy);
+        }
       }
 
       if (player.heldItem !== 'none' && player.pose !== 'sleep') {
@@ -2329,6 +2484,41 @@ export class VillaRenderer {
     ctx.fillStyle = '#b17b4b';
     ctx.fillRect(-8, -21, 17, 4);
     ctx.restore();
+  }
+
+  private drawReindeerAntlers(ctx: CanvasRenderingContext2D, cx: number, topY: number): void {
+    // Festive plush headband with warm chestnut pixel antlers, holly leaves & tiny gold bell!
+    // Headband arch
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 10, topY - 1, 20, 4);
+    ctx.fillStyle = '#c84240';
+    ctx.fillRect(cx - 9, topY, 18, 2);
+
+    // Left antler branch
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 11, topY - 12, 4, 12);
+    ctx.fillRect(cx - 15, topY - 10, 5, 3);
+    ctx.fillRect(cx - 8, topY - 9, 4, 3);
+    ctx.fillStyle = '#9c6236';
+    ctx.fillRect(cx - 10, topY - 11, 2, 10);
+    ctx.fillRect(cx - 14, topY - 9, 4, 2);
+    ctx.fillRect(cx - 8, topY - 8, 3, 2);
+
+    // Right antler branch
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx + 7, topY - 12, 4, 12);
+    ctx.fillRect(cx + 10, topY - 10, 5, 3);
+    ctx.fillRect(cx + 4, topY - 9, 4, 3);
+    ctx.fillStyle = '#9c6236';
+    ctx.fillRect(cx + 8, topY - 11, 2, 10);
+    ctx.fillRect(cx + 10, topY - 9, 4, 2);
+    ctx.fillRect(cx + 5, topY - 8, 3, 2);
+
+    // Holly leaf & golden jingle bell at center
+    ctx.fillStyle = '#4c8256';
+    ctx.fillRect(cx - 4, topY - 2, 8, 3);
+    ctx.fillStyle = '#f7d15c';
+    ctx.fillRect(cx - 1, topY - 1, 3, 3);
   }
 
   private drawFestiveSantaHat(ctx: CanvasRenderingContext2D, cx: number, topY: number): void {
@@ -2629,6 +2819,14 @@ export class VillaRenderer {
         ctx.font = '14px serif';
         ctx.textAlign = 'center';
         ctx.fillText('❤️', p.x, p.y);
+      } else if (p.kind === 'snowflake') {
+        ctx.font = '13px serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('❄️', p.x, p.y);
+      } else if (p.kind === 'firework') {
+        ctx.fillStyle = p.color || '#ffe57f';
+        const sz = alpha > 0.5 ? 3 : 2;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), sz, sz);
       } else if (p.kind === 'star') {
         ctx.font = '13px serif';
         ctx.textAlign = 'center';

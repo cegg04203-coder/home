@@ -5,9 +5,11 @@ import {
   type CalendarEvent,
   type CharacterId,
   type ChristmasMode,
+  type ChristmasWishCard,
   type CostumeId,
   type FloorId,
   type GardenPlotState,
+  type HeadAccessory,
   type HeldItem,
   type Painting,
   type RadioState,
@@ -23,9 +25,11 @@ import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../syste
 import {
   formatChineseDate,
   getBuiltInHolidayLabel,
+  getChristmasFestivalPhase,
   getUpcomingHolidays,
   isChristmasActive,
   toDateKey,
+  unsealWishText,
 } from '../systems/calendar';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
 import {
@@ -147,7 +151,13 @@ export interface FeatureModalsHooks {
   getLocalName: () => string;
   getLocalFloor: () => FloorId;
   getPartnerFloorInfo: () => { connected: boolean; floor: FloorId; name: string };
-  getPlayerAppearance: () => { character: CharacterId; costume: CostumeId; festiveHat: boolean };
+  getPlayerAppearance: () => {
+    character: CharacterId;
+    costume: CostumeId;
+    festiveHat: boolean;
+    headAccessory: HeadAccessory;
+    unlockedChristmasGift: boolean;
+  };
   getPreviewSpriteCanvas: (character: CharacterId, costume: CostumeId) => HTMLCanvasElement;
   getRadio: () => RadioState;
   getNotes: () => StickyNote[];
@@ -162,7 +172,21 @@ export interface FeatureModalsHooks {
   onGardenPlant: (plotIndex: number, seed: SeedType) => void;
   onGardenWater: (plotIndex: number) => void;
   onGardenHarvest: (plotIndex: number) => void;
-  onCampfireRoast: (kind: 'sweet_potato' | 'roasted_marshmallow' | 'warm') => void;
+  onCampfireRoast: (
+    kind: 'sweet_potato' | 'roasted_marshmallow' | 'peace_apple' | 'mulled_cocoa' | 'warm'
+  ) => void;
+  getChristmasCelebrationState: () => {
+    mode: ChristmasMode;
+    wishCards: ChristmasWishCard[];
+    giftClaimedBy: string[];
+    unlockedGift: boolean;
+  };
+  onHangWishCard: (plainText: string) => void;
+  onOpenWishCard: (cardId: string) => void;
+  onGenerateChristmasWish: () => Promise<{ text: string; fromAi: boolean }>;
+  onClaimChristmasGift: (equipNow: boolean) => void;
+  onQuickServeEveTreats: () => void;
+  onSelectHeadAccessory: (acc: HeadAccessory) => void;
   onFishCaught: (catchId: string, catchName: string, catchIcon: string) => void;
   onGenerateBottleLetter: () => Promise<{ text: string; fromAi: boolean }>;
   onSaveBottleLetter: (text: string, fromAi: boolean) => void;
@@ -219,7 +243,8 @@ export class VillaFeatureModals {
     | 'campfire'
     | 'fishing'
     | 'bottles'
-    | 'feedback' = 'none';
+    | 'feedback'
+    | 'xmas_tree' = 'none';
   private activeGalleryIdx = 0;
   private activePlotIdx = 0;
   private currentQuoteIdx = 0;
@@ -337,6 +362,7 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'garden') this.openGardenPlot(this.activePlotIdx);
     else if (this.currentModal === 'bottles') this.openBottleAlbum();
     else if (this.currentModal === 'feedback') this.refreshFeedbackWallOnly();
+    else if (this.currentModal === 'xmas_tree') this.openChristmasTree();
   }
 
   public refreshFeedbackWallOnly(): void {
@@ -442,6 +468,7 @@ export class VillaFeatureModals {
     const events = this.hooks.getCalendarEvents();
     const xmasMode = this.hooks.getChristmasMode();
     const xmasActive = isChristmasActive(xmasMode, now);
+    const festPhase = getChristmasFestivalPhase(xmasMode, now);
     const holidays = getUpcomingHolidays(now);
     const primaryHoliday = holidays.find((h) => h.name === '圣诞节') ?? holidays[0];
     const nextHoliday = holidays.find((h) => h.name !== primaryHoliday.name) ?? holidays[1];
@@ -502,15 +529,33 @@ export class VillaFeatureModals {
         </div>
         <div class="cal-xmas-controls">
           <div class="cal-mode-pills">
-            <button type="button" class="tool-chip ${xmasMode === 'auto' ? 'active' : ''}" data-xmode="auto">✨ 临近自动</button>
-            <button type="button" class="tool-chip ${xmasMode === 'on' ? 'active' : ''}" data-xmode="on">🎄 开启圣诞</button>
-            <button type="button" class="tool-chip ${xmasMode === 'off' ? 'active' : ''}" data-xmode="off">🏡 日常模式</button>
+            <button type="button" class="tool-chip ${xmasMode === 'auto' ? 'active' : ''}" data-xmode="auto">✨ 日期自动</button>
+            <button type="button" class="tool-chip ${xmasMode === 'eve' ? 'active' : ''}" data-xmode="eve">🍎 12/24 平安夜</button>
+            <button type="button" class="tool-chip ${xmasMode === 'day' ? 'active' : ''}" data-xmode="day">🎁 12/25 圣诞节</button>
+            <button type="button" class="tool-chip ${xmasMode === 'off' ? 'active' : ''}" data-xmode="off">🏡 日常</button>
           </div>
           <button type="button" class="btn-warm" id="cal-snowy-xmas" style="padding:5px 10px; font-size:12px;">
             ❄️ 一键圣诞飘雪氛围
           </button>
         </div>
       </div>
+
+      ${
+        festPhase !== 'none'
+          ? `
+        <div class="cal-festival-tip ${festPhase}">
+          <span>
+            ${
+              festPhase === 'eve'
+                ? '🍎 <strong>12月24日平安夜庆典进行中</strong>：前往 1F 圣诞树挂秘密心愿卡，餐桌与篝火限时供应平安夜红苹果 & 肉桂热可可！'
+                : '🎁 <strong>12月25日圣诞节庆典进行中</strong>：前往 1F 圣诞树互拆昨晚心愿卡、领限定「驯鹿角发箍 & 红雪花毛衣」，庭院/3F 露台可共点仙女棒烟花！'
+            }
+          </span>
+          <button type="button" class="btn-primary" id="cal-open-xmas-tree" style="padding:4px 10px; font-size:12px; flex-shrink:0;">🎄 打开圣诞树活动</button>
+        </div>
+      `
+          : ''
+      }
 
       <div class="cal-body-grid">
         <div class="cal-month-col">
@@ -629,6 +674,9 @@ export class VillaFeatureModals {
     this.card.querySelector('#cal-snowy-xmas')!.addEventListener('click', () => {
       this.hooks.onActivateSnowyChristmas();
       this.openCalendar();
+    });
+    this.card.querySelector('#cal-open-xmas-tree')?.addEventListener('click', () => {
+      this.openChristmasTree();
     });
     this.card.querySelector('#cal-add-form')!.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -815,6 +863,7 @@ export class VillaFeatureModals {
   public openCampfire(): void {
     this.currentModal = 'campfire';
     this.overlay.classList.remove('hidden');
+    const xmasOn = isChristmasActive(this.hooks.getChristmasMode());
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
@@ -839,15 +888,248 @@ export class VillaFeatureModals {
           <strong>围炉烤火取暖</strong>
           <small>伸手烤暖暖，冒出幸福小气泡</small>
         </button>
+        ${
+          xmasOn
+            ? `
+          <button type="button" class="campfire-card festive" data-roast="peace_apple">
+            <div class="cf-icon">🍎</div>
+            <strong>平安夜红苹果</strong>
+            <small>平安夜限定 · 享用冒雪花与爱心</small>
+          </button>
+          <button type="button" class="campfire-card festive" data-roast="mulled_cocoa">
+            <div class="cf-icon">🍫</div>
+            <strong>肉桂热可可</strong>
+            <small>炉边现煮 · 享用冒雪花与爱心</small>
+          </button>
+        `
+            : ''
+        }
       </div>
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
     this.card.querySelectorAll<HTMLButtonElement>('[data-roast]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const kind = btn.dataset.roast as 'sweet_potato' | 'roasted_marshmallow' | 'warm';
+        const kind = btn.dataset.roast as
+          | 'sweet_potato'
+          | 'roasted_marshmallow'
+          | 'peace_apple'
+          | 'mulled_cocoa'
+          | 'warm';
         this.close();
         this.hooks.onCampfireRoast(kind);
+      });
+    });
+  }
+
+  // === A1f. Dual-Day Christmas Tree Celebration Modal (12/24 Eve & 12/25 Christmas Day) ===
+  public openChristmasTree(): void {
+    this.currentModal = 'xmas_tree';
+    this.overlay.classList.remove('hidden');
+
+    const { mode, wishCards, giftClaimedBy, unlockedGift } = this.hooks.getChristmasCelebrationState();
+    const phase = getChristmasFestivalPhase(mode);
+    const localName = this.hooks.getLocalName();
+    const effectivePhase = phase === 'none' ? 'eve' : phase;
+    const myClaimed = unlockedGift || giftClaimedBy.includes(localName);
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🎄 暖光圣诞树 · 平安夜 & 圣诞节双日限定庆典</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="xmas-phase-bar">
+        <span class="xmas-phase-label">当前庆典时段：</span>
+        <div class="cal-mode-pills">
+          <button type="button" class="tool-chip ${effectivePhase === 'eve' ? 'active' : ''}" data-tree-phase="eve">🍎 12/24 平安夜（挂心愿 & 平安果）</button>
+          <button type="button" class="tool-chip ${effectivePhase === 'day' ? 'active' : ''}" data-tree-phase="day">🎁 12/25 圣诞节（拆心愿 & 领穿搭）</button>
+        </div>
+        <button type="button" class="chip-btn" id="xmas-open-cal">📅 节日日历</button>
+      </div>
+
+      ${
+        effectivePhase === 'eve'
+          ? `
+        <div class="xmas-eve-section">
+          <div class="xmas-sub-card">
+            <div class="xmas-sub-head">
+              <strong>✉️ 树下挂「秘密圣诞心愿卡」（平安夜封存 · 12/25 互拆）</strong>
+              <button type="button" class="btn-warm" id="xmas-ai-wish-btn" style="padding:4px 10px; font-size:12px;">✨ AI 生成祝福灵感</button>
+            </div>
+            <textarea id="xmas-wish-input" class="fb-textarea" rows="3" maxlength="140" placeholder="写下想送给伙伴的秘密平安夜心愿或新年祝福（封存挂上树梢，明天圣诞节一起拆封）..."></textarea>
+            <div class="inline-row" style="justify-content:space-between; flex-wrap:wrap; margin-top:6px;">
+              <span style="font-size:11.5px; color:#7c5b40;">🔒 平安夜当天对方卡片处于加密折叠态，不可提前偷看哦～</span>
+              <button type="button" class="btn-primary" id="xmas-hang-btn">🎄 封存并挂上圣诞树</button>
+            </div>
+          </div>
+
+          <div class="xmas-treats-bar">
+            <div>
+              <strong>🍎 平安夜限时共享美味</strong>
+              <div style="font-size:12px; color:#755844;">一键将「平安夜红苹果」与「肉桂热可可」摆上 1F 餐桌，共同享用冒雪花与爱心气泡！</div>
+            </div>
+            <button type="button" class="btn-warm" id="xmas-serve-eve-btn" style="flex-shrink:0;">🍎+🍫 摆上 1F 餐桌</button>
+          </div>
+        </div>
+      `
+          : `
+        <div class="xmas-day-section">
+          <div class="xmas-gift-box ${myClaimed ? 'claimed' : ''}">
+            <div class="xgb-left">
+              <div class="xgb-icon">🎁</div>
+              <div>
+                <strong>圣诞树下限定穿搭礼盒</strong>
+                <div style="font-size:12px; color:#6d4d35;">
+                  内含：<strong>🦌 驯鹿角发箍</strong> + <strong>🧶 圣诞红雪花毛衣</strong>（拆开即永久存入衣帽间！）
+                </div>
+              </div>
+            </div>
+            <div class="inline-row" style="gap:6px; flex-wrap:wrap;">
+              ${
+                myClaimed
+                  ? `<button type="button" class="btn-warm" id="xmas-equip-gift-btn">🦌 立即穿上圣诞限定穿搭</button>`
+                  : `<button type="button" class="btn-primary" id="xmas-claim-gift-btn">🎁 拆开礼盒领取限定穿搭</button>`
+              }
+            </div>
+          </div>
+
+          <div class="xmas-treats-bar" style="margin-top:8px;">
+            <div>
+              <strong>🎇 圣诞夜户外仙女棒 & 小烟花已就位！</strong>
+              <div style="font-size:12px; color:#755844;">前往「🌿 户外庭院」或「✨ 3F 观星露台」找到烟花桶，与伙伴共点像素烟花吧！</div>
+            </div>
+          </div>
+        </div>
+      `
+      }
+
+      <div class="xmas-cards-wall">
+        <div class="sub-section-title" style="margin-bottom:6px;">
+          🎄 圣诞树上悬挂的心愿卡（共 ${wishCards.length} 封 · 同步双端与云存档）
+        </div>
+        <div class="xmas-cards-grid">
+          ${
+            wishCards.length === 0
+              ? `<div class="empty-tip" style="padding:14px 8px; text-align:center; color:#755844;">树梢上还没有心愿卡呢～ 切换到「🍎 12/24 平安夜」写下第一张送给伙伴的秘密心愿卡吧 ✨</div>`
+              : wishCards
+                  .map((card) => {
+                    const isMine = card.author === localName;
+                    const isOpened = Boolean(card.openedAt);
+                    const canReveal = effectivePhase === 'day';
+                    const dt = new Date(card.createdAt);
+                    const dStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+
+                    if (effectivePhase === 'eve') {
+                      return `
+                        <div class="xmas-wish-card sealed">
+                          <div class="xwc-head">
+                            <span>✉️ 来自 <strong>${this.escape(card.author)}</strong></span>
+                            <small>${dStr}</small>
+                          </div>
+                          <div class="xwc-sealed-body">
+                            ${
+                              isMine
+                                ? '🔒 你的心愿卡已加密封存挂上树梢，等待 12/25 圣诞节由伙伴拆封 ✨'
+                                : '🎁 伙伴留下的秘密心愿卡已封存，平安夜暂不可偷看，明天圣诞节即可拆开哦！'
+                            }
+                          </div>
+                        </div>
+                      `;
+                    }
+
+                    if (!isOpened && canReveal) {
+                      return `
+                        <div class="xmas-wish-card ready">
+                          <div class="xwc-head">
+                            <span>🎁 来自 <strong>${this.escape(card.author)}</strong> 的心愿卡</span>
+                            <small>${dStr}</small>
+                          </div>
+                          <button type="button" class="btn-warm full-w" data-open-wish="${card.id}">✨ 拆开这封圣诞心愿卡</button>
+                        </div>
+                      `;
+                    }
+
+                    const plain = unsealWishText(card.sealedText);
+                    return `
+                      <div class="xmas-wish-card opened">
+                        <div class="xwc-head">
+                          <span>💌 来自 <strong>${this.escape(card.author)}</strong></span>
+                          <small>${card.openedBy ? `由 ${this.escape(card.openedBy)} 拆封 · ` : ''}${dStr}</small>
+                        </div>
+                        <div class="xwc-text">${this.escape(plain)}</div>
+                      </div>
+                    `;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#xmas-open-cal')!.addEventListener('click', () => this.openCalendar());
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-tree-phase]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.treePhase as ChristmasMode;
+        this.hooks.onSetChristmasMode(nextMode);
+        this.openChristmasTree();
+      });
+    });
+
+    const wishInput = this.card.querySelector<HTMLTextAreaElement>('#xmas-wish-input');
+    const aiBtn = this.card.querySelector<HTMLButtonElement>('#xmas-ai-wish-btn');
+    aiBtn?.addEventListener('click', async () => {
+      if (!wishInput) return;
+      aiBtn.disabled = true;
+      aiBtn.textContent = '✨ 正在构思暖心祝福...';
+      try {
+        const res = await this.hooks.onGenerateChristmasWish();
+        if (this.currentModal === 'xmas_tree') {
+          wishInput.value = res.text;
+          this.hooks.onToast(res.fromAi ? '✨ DeepSeek 已为你生成平安夜祝福灵感！' : '✨ 已为你挑选一段暖心平安夜祝福！');
+        }
+      } finally {
+        if (aiBtn) {
+          aiBtn.disabled = false;
+          aiBtn.textContent = '✨ AI 生成祝福灵感';
+        }
+      }
+    });
+
+    this.card.querySelector('#xmas-hang-btn')?.addEventListener('click', () => {
+      if (!wishInput) return;
+      const text = wishInput.value.trim();
+      if (!text) {
+        this.hooks.onToast('先写下几句给伙伴的悄悄话，或点上方「AI 生成祝福灵感」吧～');
+        return;
+      }
+      this.hooks.onHangWishCard(text);
+      wishInput.value = '';
+      this.openChristmasTree();
+    });
+
+    this.card.querySelector('#xmas-serve-eve-btn')?.addEventListener('click', () => {
+      this.hooks.onQuickServeEveTreats();
+      this.close();
+    });
+
+    this.card.querySelector('#xmas-claim-gift-btn')?.addEventListener('click', () => {
+      this.hooks.onClaimChristmasGift(true);
+      this.openChristmasTree();
+    });
+
+    this.card.querySelector('#xmas-equip-gift-btn')?.addEventListener('click', () => {
+      this.hooks.onClaimChristmasGift(true);
+      this.close();
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-open-wish]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.hooks.onOpenWishCard(btn.dataset.openWish!);
+        this.openChristmasTree();
       });
     });
   }
@@ -1318,10 +1600,14 @@ export class VillaFeatureModals {
             </div>
           </div>
           <div class="char-switch-box">
-            <div class="sub-section-title">节日配饰（叠加在原发型上方）</div>
-            <button type="button" class="char-pill ${app.festiveHat ? 'active' : ''}" id="wardrobe-hat-toggle">
-              🎅 圣诞小红帽：${app.festiveHat ? '已佩戴 ✓' : '未佩戴'}
-            </button>
+            <div class="sub-section-title">节日头饰配饰（叠加在原发型上方）</div>
+            <div class="char-toggle-row" style="flex-wrap:wrap;">
+              <button type="button" class="char-pill ${app.headAccessory === 'none' ? 'active' : ''}" data-head-acc="none">无头饰</button>
+              <button type="button" class="char-pill ${app.headAccessory === 'santa_hat' ? 'active' : ''}" data-head-acc="santa_hat">🎅 圣诞小红帽</button>
+              <button type="button" class="char-pill ${app.headAccessory === 'reindeer_antlers' ? 'active' : ''}" data-head-acc="reindeer_antlers">
+                ${app.unlockedChristmasGift ? '🦌 驯鹿角发箍' : '🔒 🦌 驯鹿角发箍（12/25礼盒）'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1354,7 +1640,38 @@ export class VillaFeatureModals {
     pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
     const sheet = this.hooks.getPreviewSpriteCanvas(app.character, app.costume);
     pctx.drawImage(sheet, 0, 7 * 80, 64, 80, 8, 12, 128, 160);
-    if (app.festiveHat) {
+    if (app.headAccessory === 'reindeer_antlers') {
+      // Render matching 2x pixel Reindeer Antlers headband above original hair in preview!
+      const cx = 72;
+      const topY = 34;
+      pctx.fillStyle = '#3a241b';
+      pctx.fillRect(cx - 20, topY - 2, 40, 8);
+      pctx.fillStyle = '#c84240';
+      pctx.fillRect(cx - 18, topY, 36, 4);
+      // Left antler
+      pctx.fillStyle = '#3a241b';
+      pctx.fillRect(cx - 22, topY - 24, 8, 24);
+      pctx.fillRect(cx - 30, topY - 20, 10, 6);
+      pctx.fillRect(cx - 16, topY - 18, 8, 6);
+      pctx.fillStyle = '#9c6236';
+      pctx.fillRect(cx - 20, topY - 22, 4, 20);
+      pctx.fillRect(cx - 28, topY - 18, 8, 4);
+      pctx.fillRect(cx - 16, topY - 16, 6, 4);
+      // Right antler
+      pctx.fillStyle = '#3a241b';
+      pctx.fillRect(cx + 14, topY - 24, 8, 24);
+      pctx.fillRect(cx + 20, topY - 20, 10, 6);
+      pctx.fillRect(cx + 8, topY - 18, 8, 6);
+      pctx.fillStyle = '#9c6236';
+      pctx.fillRect(cx + 16, topY - 22, 4, 20);
+      pctx.fillRect(cx + 20, topY - 18, 8, 4);
+      pctx.fillRect(cx + 10, topY - 16, 6, 4);
+      // Holly & gold bell
+      pctx.fillStyle = '#4c8256';
+      pctx.fillRect(cx - 8, topY - 4, 16, 6);
+      pctx.fillStyle = '#f7d15c';
+      pctx.fillRect(cx - 2, topY - 2, 6, 6);
+    } else if (app.headAccessory === 'santa_hat' || app.festiveHat) {
       // Render matching 2x pixel Santa hat above original hair in preview!
       const cx = 72;
       const topY = 34;
@@ -1374,9 +1691,16 @@ export class VillaFeatureModals {
     }
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
-    this.card.querySelector('#wardrobe-hat-toggle')!.addEventListener('click', () => {
-      this.hooks.onToggleFestiveHat(!app.festiveHat);
-      this.openWardrobe();
+    this.card.querySelectorAll<HTMLButtonElement>('[data-head-acc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const acc = btn.dataset.headAcc as HeadAccessory;
+        if (acc === 'reindeer_antlers' && !app.unlockedChristmasGift) {
+          this.hooks.onToast('🎁 请在 12/25 圣诞节（或日历开启圣诞节体验）前往 1F 圣诞树拆礼盒永久解锁驯鹿角发箍！');
+          return;
+        }
+        this.hooks.onSelectHeadAccessory(acc);
+        this.openWardrobe();
+      });
     });
     this.card.querySelectorAll<HTMLButtonElement>('[data-char]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1968,9 +2292,15 @@ export class VillaFeatureModals {
           <input type="range" min="0" max="100" value="${Math.round(r.pages * 100)}" id="rad-pages" />
           <span>${Math.round(r.pages * 100)}%</span>
         </div>
+        <div class="slider-row">
+          <label>🎄 圣诞八音盒</label>
+          <input type="range" min="0" max="100" value="${Math.round((r.xmasMusicBox ?? 0) * 100)}" id="rad-xmas-box" />
+          <span>${Math.round((r.xmasMusicBox ?? 0) * 100)}%</span>
+        </div>
 
         <div class="radio-presets">
           <button type="button" class="chip-btn" id="preset-rain-fire">🌧️+🔥 雨夜壁炉</button>
+          <button type="button" class="chip-btn" id="preset-xmas-box">🎄 圣诞八音盒夜</button>
           <button type="button" class="chip-btn" id="preset-study">📖 午后书房</button>
           <button type="button" class="chip-btn" id="preset-mute">${r.masterMute ? '🔊 恢复声音' : '🔇 一键静音'}</button>
         </div>
@@ -2023,7 +2353,7 @@ export class VillaFeatureModals {
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
-    const bindSlider = (id: string, key: 'rain' | 'fireplace' | 'pages') => {
+    const bindSlider = (id: string, key: 'rain' | 'fireplace' | 'pages' | 'xmasMusicBox') => {
       const inp = this.card.querySelector<HTMLInputElement>(`#${id}`)!;
       inp.addEventListener('input', () => {
         const val = Number(inp.value) / 100;
@@ -2034,9 +2364,21 @@ export class VillaFeatureModals {
     bindSlider('rad-rain', 'rain');
     bindSlider('rad-fire', 'fireplace');
     bindSlider('rad-pages', 'pages');
+    bindSlider('rad-xmas-box', 'xmasMusicBox');
 
     this.card.querySelector('#preset-rain-fire')!.addEventListener('click', () => {
       this.hooks.onRadioChange({ ...this.hooks.getRadio(), rain: 0.65, fireplace: 0.7, pages: 0, masterMute: false });
+      this.openRadio();
+    });
+    this.card.querySelector('#preset-xmas-box')!.addEventListener('click', () => {
+      this.hooks.onRadioChange({
+        ...this.hooks.getRadio(),
+        rain: 0,
+        fireplace: 0.55,
+        pages: 0,
+        xmasMusicBox: 0.75,
+        masterMute: false,
+      });
       this.openRadio();
     });
     this.card.querySelector('#preset-study')!.addEventListener('click', () => {
