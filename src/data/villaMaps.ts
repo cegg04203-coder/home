@@ -27,11 +27,13 @@ export interface FloorMapConfig {
   spawnPos: Vec2;
   elevatorArrivalPos: Vec2;
   yardReturnPos?: Vec2;
+  lakeReturnPos?: Vec2;
   bounds: { minX: number; maxX: number; minY: number; maxY: number };
   zones: FloorZoneRect[];
   windows: Array<{ wall: 'right' | 'left'; start: number; end: number }>;
   furniture: FurnitureInstance[];
   diningTableSlots?: Vec2[];
+  picnicSlots?: Vec2[];
   hasBalconyRailing?: boolean;
   hasStringLights?: boolean;
   isBasement?: boolean;
@@ -1252,6 +1254,7 @@ export const FLOOR_YARD_MAP: FloorMapConfig = {
   subtitle: '石板小径、锦鲤池塘、双人木藤秋千、篝火烤炉与玻璃温室花房',
   spawnPos: { x: 4.8, y: 5.2 },
   elevatorArrivalPos: { x: 4.8, y: 5.2 },
+  lakeReturnPos: { x: 20.4, y: 19.6 },
   bounds: { minX: 1.2, maxX: 22.8, minY: 1.2, maxY: 22.8 },
   zones: [],
   windows: [],
@@ -1450,11 +1453,212 @@ export const FLOOR_YARD_MAP: FloorMapConfig = {
       occluder: true,
       colliders: [{ x: 21.0, y: 15.6, w: 1.2, h: 1.2 }],
     },
+    {
+      id: 'yard_east_portal',
+      floor: 'yard',
+      spriteKey: 'yard_east_gate',
+      label: '东侧拱门 · 前往湖畔栈桥',
+      x: 22.0,
+      y: 19.6,
+      occluder: true,
+      interaction: 'portal_to_lake',
+      interactionRadius: 2.9,
+      colliders: [{ x: 21.5, y: 19.0, w: 1.2, h: 1.2 }],
+    },
+  ],
+};
+
+export const FLOOR_LAKE_MAP: FloorMapConfig = {
+  floor: 'lake',
+  title: '户外 · 湖畔栈桥与萤火虫林地',
+  shortTitle: '🌊 湖畔林地',
+  subtitle: '长木栈桥双人垂钓、神秘漂流瓶、萤火虫林地、老树树洞与双人野餐垫',
+  spawnPos: { x: 4.8, y: 8.6 },
+  elevatorArrivalPos: { x: 4.8, y: 8.6 },
+  bounds: { minX: 1.2, maxX: 22.4, minY: 1.2, maxY: 22.4 },
+  zones: [],
+  windows: [],
+  isOutdoor: true,
+  picnicSlots: [
+    { x: 6.1, y: 15.9 },
+    { x: 6.8, y: 16.2 },
+    { x: 7.4, y: 15.6 },
+  ],
+  furniture: [
+    // === 1. 西侧木拱门（返回庭院） ===
+    {
+      id: 'lake_gate_yard',
+      floor: 'lake',
+      spriteKey: 'lake_west_gate',
+      label: '返回庭院与玻璃花房',
+      x: 2.6,
+      y: 8.6,
+      occluder: true,
+      interaction: 'portal_to_yard_from_lake',
+      interactionRadius: 2.9,
+      colliders: [{ x: 1.8, y: 8.0, w: 1.4, h: 1.2 }],
+    },
+
+    // === 2. 老树树洞（小屋漂流瓶纪念册） ===
+    {
+      id: 'lake_tree_hollow',
+      floor: 'lake',
+      spriteKey: 'lake_tree_hollow',
+      label: '林间老树树洞（查看漂流瓶纪念册）',
+      x: 4.4,
+      y: 4.2,
+      occluder: true,
+      lightKey: 'always',
+      interaction: 'tree_hollow',
+      interactionRadius: 3.0,
+      colliders: [{ x: 3.4, y: 3.3, w: 2.0, h: 1.8 }],
+    },
+
+    // === 3. 林间双人野餐垫（并排落座 + 摆盘共享烤红薯/茶点） ===
+    {
+      id: 'lake_picnic_seats',
+      floor: 'lake',
+      spriteKey: 'invisible_hotspot',
+      label: '林间野餐垫（双人并排落座）',
+      x: 6.0,
+      y: 14.9,
+      interaction: 'seat',
+      interactionRadius: 2.5,
+      seats: [
+        {
+          id: 'lake_picnic_left',
+          kind: 'sit',
+          seatPos: { x: 5.6, y: 15.1 },
+          exitPos: { x: 4.3, y: 16.2 },
+          dir: 'SE',
+          label: '野餐垫左侧',
+          drawOffsetY: 4,
+        },
+        {
+          id: 'lake_picnic_right',
+          kind: 'sit',
+          seatPos: { x: 6.8, y: 14.5 },
+          exitPos: { x: 8.2, y: 13.8 },
+          dir: 'SE',
+          label: '野餐垫右侧',
+          drawOffsetY: 4,
+        },
+      ],
+    },
+    {
+      id: 'lake_picnic_basket',
+      floor: 'lake',
+      spriteKey: 'lake_picnic_basket',
+      label: '野餐篮与共享餐布（摆放/品尝烤红薯与茶点）',
+      x: 7.9,
+      y: 16.7,
+      interaction: 'picnic_blanket',
+      interactionRadius: 2.8,
+      colliders: [{ x: 7.4, y: 16.3, w: 1.0, h: 0.9 }],
+    },
+
+    // === 4. 长木栈桥前端双人并排钓位 ===
+    {
+      id: 'lake_fish_spot_1',
+      floor: 'lake',
+      spriteKey: 'lake_fish_spot',
+      label: '栈桥北侧钓位（甩竿垂钓 / 捞漂流瓶）',
+      x: 19.6,
+      y: 10.2,
+      interaction: 'fishing_spot',
+      interactionRadius: 2.7,
+      colliders: [{ x: 19.8, y: 9.6, w: 0.9, h: 0.9 }],
+    },
+    {
+      id: 'lake_fish_spot_2',
+      floor: 'lake',
+      spriteKey: 'lake_fish_spot',
+      label: '栈桥南侧钓位（双人并排垂钓）',
+      x: 19.6,
+      y: 11.8,
+      interaction: 'fishing_spot',
+      interactionRadius: 2.7,
+      colliders: [{ x: 19.8, y: 11.4, w: 0.9, h: 0.9 }],
+    },
+
+    // === 5. 湖面深水区碰撞边界（仅保留 y: 9.5..12.5 木栈桥通行！） ===
+    {
+      id: 'lake_water_north',
+      floor: 'lake',
+      spriteKey: 'invisible_hotspot',
+      label: '北侧湖水',
+      x: 17.5,
+      y: 4.5,
+      colliders: [{ x: 13.2, y: 0.5, w: 11.0, h: 9.0 }],
+    },
+    {
+      id: 'lake_water_south',
+      floor: 'lake',
+      spriteKey: 'invisible_hotspot',
+      label: '南侧湖水',
+      x: 17.5,
+      y: 18.0,
+      colliders: [{ x: 13.2, y: 12.6, w: 11.0, h: 11.5 }],
+    },
+    {
+      id: 'lake_water_far_east',
+      floor: 'lake',
+      spriteKey: 'invisible_hotspot',
+      label: '湖心深水',
+      x: 22.0,
+      y: 11.0,
+      colliders: [{ x: 20.5, y: 9.4, w: 3.5, h: 3.4 }],
+    },
+
+    // === 6. 湖畔林地木柱暖灯 & 林间松树 ===
+    {
+      id: 'lake_lantern_pier',
+      floor: 'lake',
+      spriteKey: 'yard_lantern',
+      label: '栈桥暖光路灯',
+      x: 12.6,
+      y: 9.4,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 12.2, y: 9.0, w: 0.8, h: 0.8 }],
+    },
+    {
+      id: 'lake_lantern_picnic',
+      floor: 'lake',
+      spriteKey: 'yard_lantern',
+      label: '林间野餐暖灯',
+      x: 9.4,
+      y: 15.0,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 9.0, y: 14.6, w: 0.8, h: 0.8 }],
+    },
+    {
+      id: 'lake_tree_sw',
+      floor: 'lake',
+      spriteKey: 'yard_tree',
+      label: '湖畔林间松树',
+      x: 2.5,
+      y: 18.8,
+      occluder: true,
+      colliders: [{ x: 1.9, y: 18.2, w: 1.2, h: 1.2 }],
+    },
+    {
+      id: 'lake_tree_nw',
+      floor: 'lake',
+      spriteKey: 'yard_tree',
+      label: '岸边常青树',
+      x: 9.4,
+      y: 3.8,
+      occluder: true,
+      colliders: [{ x: 8.8, y: 3.2, w: 1.2, h: 1.2 }],
+    },
   ],
 };
 
 export const ALL_FLOOR_MAPS: FloorMapConfig[] = [
   FLOOR_B1_MAP,
+  FLOOR_LAKE_MAP,
   FLOOR_YARD_MAP,
   FLOOR_1_MAP,
   FLOOR_2_MAP,
@@ -1462,6 +1666,7 @@ export const ALL_FLOOR_MAPS: FloorMapConfig[] = [
 ];
 
 export function getFloorMap(floor: FloorId): FloorMapConfig {
+  if (floor === 'lake') return FLOOR_LAKE_MAP;
   if (floor === 'yard') return FLOOR_YARD_MAP;
   if (floor === 0) return FLOOR_B1_MAP;
   if (floor === 2) return FLOOR_2_MAP;

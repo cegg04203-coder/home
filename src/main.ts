@@ -1,6 +1,7 @@
 import './style.css';
 import {
   formatFloorCode,
+  type BottleLetter,
   type CalendarEvent,
   type CharacterId,
   ChatMessage,
@@ -50,6 +51,7 @@ import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './system
 import {
   generateCatCozyLine,
   generateDiningTopic,
+  generateDriftBottleLetter,
   generateRadioBroadcast,
   isAiEnabled,
 } from './systems/deepseek';
@@ -140,6 +142,7 @@ class VillaApp {
       weather: save.weather,
       bedsideLamps: { ...save.bedsideLamps },
       tableItems: [],
+      picnicItems: [],
       notes: save.notes,
       calendarEvents: save.calendarEvents,
       christmasMode: save.christmasMode,
@@ -158,6 +161,8 @@ class VillaApp {
       memory: createMemoryGame(isChristmasActive(save.christmasMode) ? 'christmas' : 'villa', '5x6', 'bonus_turn', 1),
       gardenPlots: save.gardenPlots,
       harvestedBouquets: { ...save.harvestedBouquets },
+      bottleLetters: save.bottleLetters,
+      fishCaught: { ...save.fishCaught },
       catLastPetAt: 0,
       lastWishAt: 0,
     };
@@ -276,6 +281,8 @@ class VillaApp {
     this.world.paintings = imported.paintings;
     this.world.gardenPlots = imported.gardenPlots ?? createDefaultGardenPlots();
     this.world.harvestedBouquets = { ...(imported.harvestedBouquets ?? createDefaultBouquets()) };
+    this.world.bottleLetters = imported.bottleLetters ?? [];
+    this.world.fishCaught = { ...(imported.fishCaught ?? {}) };
     savePersistedState(imported);
     this.hud?.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
     this.hud?.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -332,12 +339,18 @@ class VillaApp {
             ...t,
             bitesLeft: t.bitesLeft ?? 3,
           })),
+          picnicItems: (packet.world.picnicItems ?? []).map((t) => ({
+            ...t,
+            bitesLeft: t.bitesLeft ?? 3,
+          })),
           autoTimeOfDay: packet.world.autoTimeOfDay ?? true,
           calendarEvents: packet.world.calendarEvents ?? this.world.calendarEvents,
           christmasMode: packet.world.christmasMode ?? 'auto',
           memory: packet.world.memory ?? this.world.memory,
           gardenPlots: packet.world.gardenPlots ?? this.world.gardenPlots,
           harvestedBouquets: packet.world.harvestedBouquets ?? this.world.harvestedBouquets,
+          bottleLetters: packet.world.bottleLetters ?? this.world.bottleLetters,
+          fishCaught: packet.world.fishCaught ?? this.world.fishCaught,
         };
         this.audio.applyRadioState(this.world.radio);
         this.persistLocalSave();
@@ -387,6 +400,31 @@ class VillaApp {
           bitesLeft: t.bitesLeft ?? 3,
         }));
         this.diningView?.syncTopControls();
+        break;
+      }
+      case 'PICNIC_ITEMS': {
+        this.world.picnicItems = packet.picnicItems.map((t) => ({
+          ...t,
+          bitesLeft: t.bitesLeft ?? 3,
+        }));
+        if (this.localPlayer.floor === 'lake') {
+          this.renderer.spawnBurst(6.8, 15.9, 'sparkle', 6);
+        }
+        break;
+      }
+      case 'BOTTLE_LETTERS_UPDATE': {
+        this.world.bottleLetters = packet.bottleLetters;
+        this.world.fishCaught = { ...packet.fishCaught };
+        this.persistLocalSave();
+        this.featureModals.refreshIfOpen();
+        break;
+      }
+      case 'FISH_CATCH': {
+        if (this.localPlayer.floor === 'lake') {
+          this.renderer.spawnBurst(19.6, 11.0, 'sparkle', 10);
+          this.renderer.spawnBurst(19.6, 11.0, 'star', 5);
+        }
+        this.toast(`🎣 ${packet.byName} 在湖畔栈桥钓起了 ${packet.catchIcon} ${packet.catchName}！`);
         break;
       }
       case 'NOTES_UPDATE': {
@@ -689,12 +727,23 @@ class VillaApp {
         plots: this.world.gardenPlots,
         bouquets: this.world.harvestedBouquets,
       }),
+      getLakeState: () => ({
+        bottleLetters: this.world.bottleLetters,
+        fishCaught: this.world.fishCaught,
+      }),
       getEnv: () => ({
         timeOfDay: this.world.timeOfDay,
         weather: this.world.weather,
         autoTimeOfDay: this.world.autoTimeOfDay,
       }),
-      onSelectFloor: (floor) => this.startElevatorTravel(floor, floor === 'yard' || this.localPlayer.floor === 'yard'),
+      onSelectFloor: (floor) =>
+        this.startElevatorTravel(
+          floor,
+          floor === 'yard' ||
+            floor === 'lake' ||
+            this.localPlayer.floor === 'yard' ||
+            this.localPlayer.floor === 'lake'
+        ),
       onElevatorClose: () => {
         if (this.elevatorAnim.phase === 'idle') {
           this.elevatorAnim.doorTarget = 0;
@@ -704,6 +753,65 @@ class VillaApp {
       onGardenWater: (plotIndex) => this.waterGardenPlot(plotIndex),
       onGardenHarvest: (plotIndex) => this.harvestGardenPlot(plotIndex),
       onCampfireRoast: (kind) => this.handleCampfireAction(kind),
+      onFishCaught: (catchId, catchName, catchIcon) => {
+        this.world.fishCaught = {
+          ...this.world.fishCaught,
+          [catchId]: (this.world.fishCaught[catchId] ?? 0) + 1,
+        };
+        this.audio.playCelebration();
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 10);
+        this.localPlayer.bubbleText = `钓起了 ${catchIcon} ${catchName}！`;
+        this.localPlayer.bubbleUntil = Date.now() + 4200;
+        this.persistLocalSave();
+        this.network.send({
+          type: 'FISH_CATCH',
+          byName: this.localPlayer.name,
+          catchName,
+          catchIcon,
+        });
+        this.network.send({
+          type: 'BOTTLE_LETTERS_UPDATE',
+          bottleLetters: this.world.bottleLetters,
+          fishCaught: this.world.fishCaught,
+        });
+        this.syncPlayerNow(true);
+      },
+      onGenerateBottleLetter: () =>
+        generateDriftBottleLetter({
+          floor: this.localPlayer.floor,
+          timeOfDay: this.world.timeOfDay,
+          weather: this.world.weather,
+          isChristmas: isChristmasActive(this.world.christmasMode),
+          playerName: this.localPlayer.name,
+        }),
+      onSaveBottleLetter: (text, fromAi) => {
+        const entry: BottleLetter = {
+          id: `bottle-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          text,
+          foundBy: this.localPlayer.name,
+          fromAi,
+          createdAt: Date.now(),
+        };
+        this.world.bottleLetters = [entry, ...this.world.bottleLetters].slice(0, 40);
+        this.audio.playPop(740);
+        this.persistLocalSave();
+        this.network.send({
+          type: 'BOTTLE_LETTERS_UPDATE',
+          bottleLetters: this.world.bottleLetters,
+          fishCaught: this.world.fishCaught,
+        });
+        this.broadcastSystemNotice(`🍾 ${this.localPlayer.name} 将一封湖畔漂流瓶来信收藏进了小屋纪念册！`);
+        this.toast('📖 已收藏进小屋漂流瓶纪念册（已同步给伙伴与云存档）！');
+      },
+      onDeleteBottleLetter: (id) => {
+        this.world.bottleLetters = this.world.bottleLetters.filter((b) => b.id !== id);
+        this.persistLocalSave();
+        this.network.send({
+          type: 'BOTTLE_LETTERS_UPDATE',
+          bottleLetters: this.world.bottleLetters,
+          fishCaught: this.world.fishCaught,
+        });
+      },
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
         this.persistLocalSave();
@@ -1314,6 +1422,78 @@ class VillaApp {
       case 'portal_to_f1':
         this.startElevatorTravel(1, true);
         break;
+      case 'portal_to_lake':
+        this.startElevatorTravel('lake', true);
+        break;
+      case 'portal_to_yard_from_lake':
+        this.startElevatorTravel('yard', true);
+        break;
+      case 'fishing_spot':
+        this.featureModals.openFishing(true);
+        break;
+      case 'tree_hollow':
+        this.featureModals.openBottleAlbum();
+        break;
+      case 'picnic_blanket': {
+        if (this.localPlayer.heldItem !== 'none') {
+          const item = this.localPlayer.heldItem;
+          const def = getFoodDef(item);
+          const preferredOrder = [0, 1, 2];
+          const usedActive = new Set(
+            this.world.picnicItems.filter((t) => (t.bitesLeft ?? 3) > 0).map((t) => t.slotIndex)
+          );
+          const usedAny = new Set(this.world.picnicItems.map((t) => t.slotIndex));
+          let slotIndex = 0;
+          const freeSlot = preferredOrder.find((s) => !usedAny.has(s));
+          const emptySlot = preferredOrder.find((s) => !usedActive.has(s));
+          if (freeSlot !== undefined) slotIndex = freeSlot;
+          else if (emptySlot !== undefined) slotIndex = emptySlot;
+
+          const nextItems = [
+            ...this.world.picnicItems.filter((t) => t.slotIndex !== slotIndex),
+            { slotIndex, item, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: Date.now() },
+          ];
+          this.world.picnicItems = nextItems;
+          this.localPlayer.heldItem = 'none';
+          this.audio.playPop(620);
+          this.renderer.spawnBurst(6.8, 15.9, 'sparkle', 8);
+          this.network.send({ type: 'PICNIC_ITEMS', picnicItems: nextItems }, { reliable: true });
+          this.syncPlayerNow(true);
+          this.toast(`${def.icon} 已把「${def.name}」摆上林间野餐格子布！快和伙伴并排坐下分享吧 🧺`);
+        } else {
+          const eatable = this.world.picnicItems.find((t) => (t.bitesLeft ?? 3) > 0);
+          if (eatable) {
+            const def = getFoodDef(eatable.item);
+            const nextBites = Math.max(0, (eatable.bitesLeft ?? 3) - 1);
+            this.world.picnicItems = this.world.picnicItems.map((t) =>
+              t.slotIndex === eatable.slotIndex ? { ...t, bitesLeft: nextBites } : t
+            );
+            const reaction =
+              def.eatReactions[Math.floor(Math.random() * def.eatReactions.length)] ?? `湖风配${def.name}太惬意啦！`;
+            this.localPlayer.bubbleText = reaction;
+            this.localPlayer.bubbleUntil = Date.now() + 4400;
+            this.localPlayer.emote = 'heart';
+            this.localPlayer.emoteUntil = Date.now() + 3000;
+            this.audio.playPop(nextBites === 0 ? 740 : 620);
+            this.renderer.spawnBurst(6.8, 15.9, 'heart', 6);
+            this.network.send({ type: 'PICNIC_ITEMS', picnicItems: this.world.picnicItems }, { reliable: true });
+            this.syncPlayerNow(true);
+            this.toast(
+              nextBites === 0
+                ? `${def.icon} 野餐垫上的「${def.name}」已经光盘啦！`
+                : `${def.icon} 在林间野餐垫品尝了一口「${def.name}」（剩余 ${nextBites}/3 份）`
+            );
+          } else if (this.world.picnicItems.length > 0) {
+            this.world.picnicItems = [];
+            this.audio.playPop(520);
+            this.network.send({ type: 'PICNIC_ITEMS', picnicItems: [] }, { reliable: true });
+            this.toast('🧺 已将野餐垫上的空餐盘收拾整齐！');
+          } else {
+            this.toast('🧺 野餐垫还空着呢～ 可以去庭院篝火烤红薯/棉花糖，或从 1F 厨房端来茶点摆上分享！');
+          }
+        }
+        break;
+      }
       case 'campfire':
         this.featureModals.openCampfire();
         break;
@@ -1453,12 +1633,20 @@ class VillaApp {
         this.syncPlayerNow(true);
         const isDiningChair = chosen.id === 'f1_chair_nw' || chosen.id === 'f1_chair_se';
         const isYardSwing = chosen.id === 'yard_swing_left' || chosen.id === 'yard_swing_right';
+        const isLakePicnic = chosen.id === 'lake_picnic_left' || chosen.id === 'lake_picnic_right';
         if (isYardSwing) {
           this.localPlayer.bubbleText = '晚风吹着秋千轻轻晃，好惬意呀～ 🌿';
           this.localPlayer.bubbleUntil = Date.now() + 4200;
           this.localPlayer.emote = 'happy';
           this.localPlayer.emoteUntil = Date.now() + 3000;
           this.renderer.spawnBurst(5.6, 12.2, 'heart', 5);
+          this.syncPlayerNow(true);
+        } else if (isLakePicnic) {
+          this.localPlayer.bubbleText = '听着湖水声在野餐垫上歇一会儿，真舒服～ 🧺';
+          this.localPlayer.bubbleUntil = Date.now() + 4200;
+          this.localPlayer.emote = 'happy';
+          this.localPlayer.emoteUntil = Date.now() + 3000;
+          this.renderer.spawnBurst(6.8, 15.9, 'heart', 5);
           this.syncPlayerNow(true);
         }
         this.toast(
@@ -1468,7 +1656,9 @@ class VillaApp {
               ? `🍽️ 已在餐椅面对面落座（${chosen.label}）！右下角可「品尝美食」或切换「面对面餐桌视角」～`
               : isYardSwing
                 ? `🌿 已坐上双人木藤秋千（${chosen.label}），正伴着微风轻轻摇曳～`
-                : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
+                : isLakePicnic
+                  ? `🧺 已在林间双人野餐布落座（${chosen.label}），可将庭院烤红薯或客厅茶点摆上来共享！`
+                  : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
         );
         break;
       }
@@ -1619,7 +1809,12 @@ class VillaApp {
       targetFloor,
       timer: 0,
       doorTarget: 0,
-      viaYardPortal: viaYardPortal || targetFloor === 'yard' || this.localPlayer.floor === 'yard',
+      viaYardPortal:
+        viaYardPortal ||
+        targetFloor === 'yard' ||
+        targetFloor === 'lake' ||
+        this.localPlayer.floor === 'yard' ||
+        this.localPlayer.floor === 'lake',
     };
     this.renderer.elevatorVis = {
       doorOpen: this.renderer.elevatorVis.doorOpen,
@@ -1666,7 +1861,12 @@ class VillaApp {
     if (ev.phase === 'travel_hold') {
       ev.timer += dt;
       const frac = Math.min(1, ev.timer / 0.48);
-      if (ev.fromFloor === 'yard' || ev.targetFloor === 'yard') {
+      if (
+        ev.fromFloor === 'yard' ||
+        ev.targetFloor === 'yard' ||
+        ev.fromFloor === 'lake' ||
+        ev.targetFloor === 'lake'
+      ) {
         vis.displayFloor = frac < 0.5 ? ev.fromFloor : ev.targetFloor;
       } else {
         const span = Math.abs(ev.targetFloor - ev.fromFloor);
@@ -1680,7 +1880,9 @@ class VillaApp {
         const arrival =
           ev.viaYardPortal && ev.targetFloor === 1 && destMap.yardReturnPos
             ? destMap.yardReturnPos
-            : destMap.elevatorArrivalPos;
+            : ev.fromFloor === 'lake' && ev.targetFloor === 'yard' && destMap.lakeReturnPos
+              ? destMap.lakeReturnPos
+              : destMap.elevatorArrivalPos;
         this.localPlayer.x = arrival.x;
         this.localPlayer.y = arrival.y;
         this.localPlayer.dir = 'SE';
@@ -1691,9 +1893,13 @@ class VillaApp {
         this.syncPlayerNow(true);
         this.audio.playElevatorDing(true);
         this.toast(
-          ev.targetFloor === 'yard'
-            ? '🌿 推开大门，已步入「户外 · 庭院与玻璃花房」'
-            : `✨ 已抵达 ${destMap.title}`
+          ev.targetFloor === 'lake'
+            ? '🌊 穿过东侧木拱门，已步入「户外 · 湖畔栈桥与萤火虫林地」'
+            : ev.targetFloor === 'yard'
+              ? ev.fromFloor === 'lake'
+                ? '🌿 已穿过木拱门返回「户外 · 庭院与玻璃花房」'
+                : '🌿 推开大门，已步入「户外 · 庭院与玻璃花房」'
+              : `✨ 已抵达 ${destMap.title}`
         );
         ev.phase = 'fade_in';
         ev.timer = 0;
@@ -1871,7 +2077,7 @@ class VillaApp {
 
   private buildSaveObject() {
     return {
-      version: 4,
+      version: 6,
       updatedAt: Date.now(),
       nickname: this.localPlayer.name,
       outfit: this.localPlayer.outfit,
@@ -1887,6 +2093,8 @@ class VillaApp {
       paintings: this.world.paintings,
       gardenPlots: this.world.gardenPlots,
       harvestedBouquets: { ...this.world.harvestedBouquets },
+      bottleLetters: this.world.bottleLetters,
+      fishCaught: { ...this.world.fishCaught },
     };
   }
 
@@ -2046,9 +2254,12 @@ class VillaApp {
       const d = Math.hypot(this.localPlayer.x - f.x, this.localPlayer.y - f.y);
       const maxR = f.interactionRadius ?? 2.6;
       if (d <= maxR) {
-        // Prioritize dining_table over chairs whenever carrying coffee or cake!
+        // Prioritize dining_table or picnic_blanket over seats whenever carrying food!
         const score =
-          this.localPlayer.heldItem !== 'none' && f.interaction === 'dining_table' ? d - 1.5 : d;
+          this.localPlayer.heldItem !== 'none' &&
+          (f.interaction === 'dining_table' || f.interaction === 'picnic_blanket')
+            ? d - 1.5
+            : d;
         if (score < bestScore) {
           bestScore = score;
           nearest = f;
@@ -2162,6 +2373,7 @@ class VillaApp {
         2: '2F 主卧',
         3: '3F 露台',
         yard: '🌿 庭院',
+        lake: '🌊 湖畔',
       };
       this.hud.updatePartnerEdgeIndicator({
         visible: true,

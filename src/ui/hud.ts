@@ -369,29 +369,33 @@ export class VillaHud {
     const compact = window.innerWidth < 768;
     if (compact) {
       const shortName =
-        floor === 'yard'
-          ? '🌿 庭院花房'
-          : floor === 0
-            ? '🕯️ B1 地下'
-            : floor === 1
-              ? '🏠 1F 客厅'
-              : floor === 2
-                ? '🏡 2F 主卧'
-                : '✨ 3F 露台';
+        floor === 'lake'
+          ? '🌊 湖畔林地'
+          : floor === 'yard'
+            ? '🌿 庭院花房'
+            : floor === 0
+              ? '🕯️ B1 地下'
+              : floor === 1
+                ? '🏠 1F 客厅'
+                : floor === 2
+                  ? '🏡 2F 主卧'
+                  : '✨ 3F 露台';
       const partnerTag = status.phase === 'connected' ? `·伙${formatFloorCode(status.remoteFloor)}` : '';
       this.floorPillEl.textContent = `${shortName}${partnerTag}`;
       return;
     }
     const label =
-      floor === 'yard'
-        ? '🌿 户外 · 庭院与玻璃花房'
-        : floor === 0
-          ? '🕯️ B1 · 私密地下听音收藏室'
-          : floor === 1
-            ? '🏠 1F · 客厅与开放厨房'
-            : floor === 2
-              ? '🏡 2F · 主卧、画廊与阳台'
-              : '✨ 3F · 阁楼书房与观星露台';
+      floor === 'lake'
+        ? '🌊 户外 · 湖畔栈桥与萤火虫林地'
+        : floor === 'yard'
+          ? '🌿 户外 · 庭院与玻璃花房'
+          : floor === 0
+            ? '🕯️ B1 · 私密地下听音收藏室'
+            : floor === 1
+              ? '🏠 1F · 客厅与开放厨房'
+              : floor === 2
+                ? '🏡 2F · 主卧、画廊与阳台'
+                : '✨ 3F · 阁楼书房与观星露台';
     const partnerTag =
       status.phase === 'connected'
         ? ` ｜ 伙伴在 ${formatFloorCode(status.remoteFloor)}`

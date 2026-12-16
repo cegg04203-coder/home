@@ -1,15 +1,26 @@
 import type { FoodId } from './data/foodCatalog';
 
-/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 'yard' = 户外庭院与玻璃花房 */
-export type FloorId = 0 | 1 | 2 | 3 | 'yard';
+/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 'yard' = 户外庭院, 'lake' = 户外湖畔栈桥 */
+export type FloorId = 0 | 1 | 2 | 3 | 'yard' | 'lake';
 
 export function formatFloorCode(floor: FloorId): string {
   if (floor === 'yard') return '庭院';
+  if (floor === 'lake') return '湖畔';
   return floor === 0 ? 'B1' : `${floor}F`;
 }
 
 export function getFloorOrder(floor: FloorId): number {
-  return floor === 'yard' ? 0.5 : floor;
+  if (floor === 'yard') return 0.5;
+  if (floor === 'lake') return 0.25;
+  return floor;
+}
+
+export interface BottleLetter {
+  id: string;
+  text: string;
+  foundBy: string;
+  fromAi?: boolean;
+  createdAt: number;
 }
 
 export type SeedType = 'sunflower' | 'tulip' | 'lavender' | 'holly';
@@ -202,6 +213,9 @@ export interface WorldSyncState {
   memory: MemoryGameState;
   gardenPlots: GardenPlotState[];
   harvestedBouquets: Record<SeedType, number>;
+  picnicItems: TableItem[];
+  bottleLetters: BottleLetter[];
+  fishCaught: Record<string, number>;
   catLastPetAt: number;
   lastWishAt: number;
 }
@@ -223,6 +237,8 @@ export interface PersistedSave {
   paintings: Painting[];
   gardenPlots: GardenPlotState[];
   harvestedBouquets: Record<SeedType, number>;
+  bottleLetters: BottleLetter[];
+  fishCaught: Record<string, number>;
 }
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
@@ -265,8 +281,13 @@ export type InteractionKind =
   | 'xmas_tree'
   | 'portal_to_yard'
   | 'portal_to_f1'
+  | 'portal_to_lake'
+  | 'portal_to_yard_from_lake'
   | 'campfire'
-  | 'garden_plot';
+  | 'garden_plot'
+  | 'fishing_spot'
+  | 'picnic_blanket'
+  | 'tree_hollow';
 
 export interface SeatSlot {
   id: string;

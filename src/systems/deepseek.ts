@@ -178,15 +178,17 @@ export async function callDeepSeekChat(
 
 function describeEnv(ctx: VillaEnvContext): string {
   const floorName =
-    ctx.floor === 'yard'
-      ? '户外庭院与玻璃温室花房'
-      : ctx.floor === 0
-        ? 'B1地下私密听音室'
-        : ctx.floor === 1
-          ? '1F暖木大客厅与开放厨房'
-          : ctx.floor === 2
-            ? '2F主卧画廊与观景阳台'
-            : '3F阁楼书房与观星露台';
+    ctx.floor === 'lake'
+      ? '户外湖畔栈桥与萤火虫林地'
+      : ctx.floor === 'yard'
+        ? '户外庭院与玻璃温室花房'
+        : ctx.floor === 0
+          ? 'B1地下私密听音室'
+          : ctx.floor === 1
+            ? '1F暖木大客厅与开放厨房'
+            : ctx.floor === 2
+              ? '2F主卧画廊与观景阳台'
+              : '3F阁楼书房与观星露台';
   const tod = ctx.timeOfDay === 'day' ? '白天晴光' : ctx.timeOfDay === 'dusk' ? '温柔黄昏' : '静谧深夜';
   const weather = ctx.weather === 'clear' ? '晴朗微风' : ctx.weather === 'rain' ? '细雨敲窗' : '冬日飘雪';
   const fest = ctx.isChristmas ? '，屋里正亮着温暖的圣诞树彩灯' : '';
@@ -302,4 +304,38 @@ export async function generateDiningTopic(
     return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 60), fromAi: true };
   }
   return { text: pickRandom(LOCAL_DINING_TOPICS), fromAi: false };
+}
+
+// === Scene 4: Lakeside Drift Bottle Anonymous Letter / 2-Player Prompt ===
+const LOCAL_BOTTLE_LETTERS = [
+  '致捡到漂流瓶的你：今天吹过湖面的风很轻，愿你和身边的人把所有忙碌都暂时放进兜里，只管看一会儿晚霞与萤火虫。—— 路过的湖畔旅人',
+  '瓶中纸条写着一个双人小问题：“如果我们可以把今天变成一幅像素画挂在走廊里，你想给它起什么名字？”',
+  '亲爱的陌生人，我在对岸烤了两个红薯，分你一半香气！别忘了抬头看看月亮，今夜好运会顺着水波漂向你 ✨',
+  '漂流瓶里折着一颗小星星：无论窗外晴雨还是落雪，只要有人愿意陪你坐在木栈桥边发呆，就是最好的一天。',
+  '来自远方的悄悄话：“如果明天放一天没有闹钟的假，你们最想先睡到自然醒，还是先去林间铺野餐垫喝热拿铁？”',
+];
+
+export async function generateDriftBottleLetter(
+  ctx: VillaEnvContext
+): Promise<{ text: string; fromAi: boolean }> {
+  const envDesc = describeEnv(ctx);
+  const reply = await callDeepSeekChat(
+    [
+      {
+        role: 'system',
+        content:
+          '你是治愈系像素湖畔漂流瓶里的温柔匿名信作者。请结合当前时间与天气，随机写一封简短温暖的陌生旅人匿名信，或者一个适合双人讨论的治愈小问题。控制在58个中文字以内，文风轻盈浪漫，不加多余标题。',
+      },
+      {
+        role: 'user',
+        content: `玩家${ctx.playerName || '旅人'}在湖畔栈桥钓起了一只神秘漂流瓶。当前场景：${envDesc}。请写下瓶中纸条内容：`,
+      },
+    ],
+    { maxTokens: 110, temperature: 0.92, throttleKey: 'drift_bottle', throttleMs: 2500 }
+  );
+
+  if (reply) {
+    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 110), fromAi: true };
+  }
+  return { text: pickRandom(LOCAL_BOTTLE_LETTERS), fromAi: false };
 }

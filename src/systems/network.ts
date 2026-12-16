@@ -1,4 +1,5 @@
 import type {
+  BottleLetter,
   CalendarEvent,
   ChannelType,
   ChatMessage,
@@ -94,6 +95,9 @@ export type NetPacket =
   | { type: 'PICTIONARY_PIXEL'; index: number; color: string }
   | { type: 'MEMORY_UPDATE'; memory: MemoryGameState }
   | { type: 'GARDEN_UPDATE'; gardenPlots: GardenPlotState[]; harvestedBouquets: Record<SeedType, number> }
+  | { type: 'PICNIC_ITEMS'; picnicItems: TableItem[] }
+  | { type: 'BOTTLE_LETTERS_UPDATE'; bottleLetters: BottleLetter[]; fishCaught: Record<string, number> }
+  | { type: 'FISH_CATCH'; byName: string; catchName: string; catchIcon: string }
   | { type: 'CAMPFIRE_ROAST'; byName: string; item: 'sweet_potato' | 'roasted_marshmallow' | 'warm' }
   | { type: 'CAT_PET'; byName: string; at: number; catLine?: string }
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
@@ -144,6 +148,9 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'PICTIONARY_UPDATE',
   'MEMORY_UPDATE',
   'GARDEN_UPDATE',
+  'PICNIC_ITEMS',
+  'BOTTLE_LETTERS_UPDATE',
+  'FISH_CATCH',
   'CAMPFIRE_ROAST',
   'XMAS_TREE_CHEER',
   'STAR_WISH',
@@ -155,6 +162,8 @@ const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
   'PICTIONARY_UPDATE',
   'MEMORY_UPDATE',
   'GARDEN_UPDATE',
+  'PICNIC_ITEMS',
+  'BOTTLE_LETTERS_UPDATE',
   'NOTES_UPDATE',
   'CALENDAR_UPDATE',
   'PAINTINGS_UPDATE',

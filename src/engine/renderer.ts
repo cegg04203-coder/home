@@ -28,6 +28,15 @@ import {
   drawYardSwing,
   drawYardTree,
 } from './yardRenderer';
+import {
+  drawFirefliesOverlay,
+  drawFishingSpotPost,
+  drawLakeArchGate,
+  drawLakeStaticShell,
+  drawLakeWaterAndReedsDynamic,
+  drawOldTreeHollow,
+  drawPicnicBasket,
+} from './lakeRenderer';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
 import { drawPixelFood } from './foodRenderer';
@@ -365,9 +374,11 @@ export class VillaRenderer {
     // 2-5. Cached static architectural shell (indoor room OR outdoor yard/greenhouse!)
     this.drawStaticShellCached(ctx, map, world, xmasOn);
 
-    // 2b. Animated window panes / B1 sconces / Yard swimming koi & rain ripples
-    if (map.isOutdoor) {
+    // 2b. Animated window panes / B1 sconces / Yard koi pond / Lake water & swaying reeds
+    if (floor === 'yard') {
       drawYardKoiPondDynamic(ctx, world.weather, timeSec);
+    } else if (floor === 'lake') {
+      drawLakeWaterAndReedsDynamic(ctx, world.timeOfDay, world.weather, timeSec);
     } else {
       if (map.isBasement) {
         this.drawBasementWallSconces(ctx, timeSec);
@@ -421,6 +432,16 @@ export class VillaRenderer {
             box = drawPortalMat(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'yard_gate') {
             box = drawYardGate(ctx, iso, isHighlighted, timeSec, isSnow);
+          } else if (furn.spriteKey === 'yard_east_gate') {
+            box = drawLakeArchGate(ctx, iso, '🌊 湖畔栈桥', isHighlighted, timeSec, isSnow);
+          } else if (furn.spriteKey === 'lake_west_gate') {
+            box = drawLakeArchGate(ctx, iso, '🌿 返回庭院', isHighlighted, timeSec, isSnow);
+          } else if (furn.spriteKey === 'lake_tree_hollow') {
+            box = drawOldTreeHollow(ctx, iso, isHighlighted, timeSec, isSnow);
+          } else if (furn.spriteKey === 'lake_picnic_basket') {
+            box = drawPicnicBasket(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'lake_fish_spot') {
+            box = drawFishingSpotPost(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'yard_swing') {
             box = drawYardSwing(ctx, iso, isHighlighted, swingOccupied, timeSec, isSnow);
           } else if (furn.spriteKey === 'yard_campfire') {
@@ -491,6 +512,24 @@ export class VillaRenderer {
       }
     }
 
+    // Food items placed on woodland gingham picnic blanket in 'lake'!
+    if (floor === 'lake' && map.picnicSlots) {
+      for (const ti of world.picnicItems) {
+        const slot = map.picnicSlots[ti.slotIndex % map.picnicSlots.length];
+        if (!slot) continue;
+        const iso = tileToIso(slot.x, slot.y);
+        drawQueue.push({
+          footY: iso.y + 6,
+          draw: () =>
+            drawPixelFood(ctx, ti.item, iso.x, iso.y - 6, timeSec, {
+              bitesLeft: ti.bitesLeft ?? 3,
+              scale: 0.98,
+              showPlaceSetting: true,
+            }),
+        });
+      }
+    }
+
     // Players on current floor
     const visiblePlayers: PlayerState[] = [localPlayer];
     if (remotePlayer && remotePlayer.floor === floor) {
@@ -535,12 +574,14 @@ export class VillaRenderer {
       }
     }
 
-    // 8. Outdoor Greenhouse Glass Roof + Fairy Lights / Balcony Weather / Particles
-    if (map.isOutdoor) {
+    // 8. Outdoor Greenhouse Glass Roof / Lake Fireflies / Weather / Particles
+    if (floor === 'yard') {
       drawGreenhouseGlassOverlay(ctx, world.timeOfDay, world.weather, timeSec);
-      if (world.weather !== 'clear') {
-        this.drawOutdoorWeatherOverlay(ctx, world.weather, timeSec);
-      }
+    } else if (floor === 'lake') {
+      drawFirefliesOverlay(ctx, world.timeOfDay, timeSec);
+    }
+    if (map.isOutdoor && world.weather !== 'clear') {
+      this.drawOutdoorWeatherOverlay(ctx, world.weather, timeSec);
     }
     if (map.hasStringLights) {
       this.drawTerraceStringLights(ctx, timeSec, world.timeOfDay, xmasOn);
@@ -588,7 +629,11 @@ export class VillaRenderer {
     ctx.globalAlpha = Math.min(1, alpha * 1.15);
     const cx = viewW * 0.5;
     const cy = viewH * 0.5;
-    const isYardTrip = this.elevatorVis.toFloor === 'yard' || this.elevatorVis.fromFloor === 'yard';
+    const isOutdoorTrip =
+      this.elevatorVis.toFloor === 'yard' ||
+      this.elevatorVis.fromFloor === 'yard' ||
+      this.elevatorVis.toFloor === 'lake' ||
+      this.elevatorVis.fromFloor === 'lake';
     const arrow = getFloorOrder(this.elevatorVis.toFloor) >= getFloorOrder(this.elevatorVis.fromFloor) ? '▲' : '▼';
 
     ctx.fillStyle = '#3a2418';
@@ -602,11 +647,13 @@ export class VillaRenderer {
     ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      this.elevatorVis.toFloor === 'yard'
-        ? '🌿 正推开大门前往户外庭院'
-        : isYardTrip
-          ? '🏠 正从庭院返回暖木别墅'
-          : '⬆️ 暖木别墅电梯运行中',
+      this.elevatorVis.toFloor === 'lake'
+        ? '🌊 正步入湖畔栈桥与萤火虫林地'
+        : this.elevatorVis.toFloor === 'yard'
+          ? '🌿 正前往户外庭院与玻璃花房'
+          : isOutdoorTrip
+            ? '🏠 正从户外返回暖木别墅'
+            : '⬆️ 暖木别墅电梯运行中',
       cx,
       cy - 18
     );
@@ -614,7 +661,7 @@ export class VillaRenderer {
     ctx.fillStyle = '#fff8e8';
     ctx.font = 'bold 26px ui-monospace, monospace';
     ctx.fillText(
-      `${formatFloorCode(this.elevatorVis.displayFloor)}  ${isYardTrip ? '→' : arrow}  ${formatFloorCode(this.elevatorVis.toFloor)}`,
+      `${formatFloorCode(this.elevatorVis.displayFloor)}  ${isOutdoorTrip ? '→' : arrow}  ${formatFloorCode(this.elevatorVis.toFloor)}`,
       cx,
       cy + 20
     );
@@ -691,8 +738,10 @@ export class VillaRenderer {
       sctx.translate(-originX, -originY);
 
       this.drawArchitecturalFraming(sctx, world.timeOfDay);
-      if (map.isOutdoor) {
+      if (map.floor === 'yard') {
         drawYardStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);
+      } else if (map.floor === 'lake') {
+        drawLakeStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);
       } else {
         this.drawBackWallsStatic(sctx, map, world);
         this.drawInteriorFloors(sctx, map, world, 0);

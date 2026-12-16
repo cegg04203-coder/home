@@ -1,4 +1,5 @@
 import type {
+  BottleLetter,
   CalendarEvent,
   ChristmasMode,
   CostumeId,
@@ -131,6 +132,8 @@ export function getDefaultSave(): PersistedSave {
     paintings: [createSamplePainting()],
     gardenPlots: createDefaultGardenPlots(),
     harvestedBouquets: createDefaultBouquets(),
+    bottleLetters: [],
+    fishCaught: {},
   };
 }
 
@@ -221,8 +224,30 @@ export function sanitizeSave(
     holly: Math.max(0, Math.floor(Number(rawBq?.holly ?? fallback.harvestedBouquets?.holly ?? 0))),
   };
 
+  const validBottleLetters: BottleLetter[] = Array.isArray(parsed.bottleLetters)
+    ? parsed.bottleLetters
+        .filter((b) => b && typeof b.id === 'string' && typeof b.text === 'string')
+        .slice(0, 40)
+        .map((b) => ({
+          id: b.id,
+          text: b.text.slice(0, 180),
+          foundBy: typeof b.foundBy === 'string' ? b.foundBy.slice(0, 20) : '旅人',
+          fromAi: Boolean(b.fromAi),
+          createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
+        }))
+    : fallback.bottleLetters ?? [];
+
+  const validFishCaught: Record<string, number> = {};
+  if (parsed.fishCaught && typeof parsed.fishCaught === 'object') {
+    for (const [k, v] of Object.entries(parsed.fishCaught)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        validFishCaught[k.slice(0, 20)] = Math.floor(v);
+      }
+    }
+  }
+
   return {
-    version: 5,
+    version: 6,
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : fallback.updatedAt ?? 0,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
@@ -247,6 +272,8 @@ export function sanitizeSave(
     paintings: validPaintings,
     gardenPlots: validGardenPlots,
     harvestedBouquets: validBouquets,
+    bottleLetters: validBottleLetters,
+    fishCaught: validFishCaught,
   };
 }
 
