@@ -207,6 +207,7 @@ class VillaApp {
       fishCaught: { ...save.fishCaught },
       wishCards: save.wishCards ?? [],
       christmasGiftClaimedBy: save.unlockedChristmasGift ? [save.nickname] : [],
+      xmasTreeMusicPlaying: false,
       piglet: {
         ...createDefaultPiglet(),
         ...(save.piglet ?? {}),
@@ -438,9 +439,11 @@ class VillaApp {
           fishCaught: packet.world.fishCaught ?? this.world.fishCaught,
           wishCards: packet.world.wishCards ?? this.world.wishCards,
           christmasGiftClaimedBy: packet.world.christmasGiftClaimedBy ?? this.world.christmasGiftClaimedBy,
+          xmasTreeMusicPlaying: Boolean(packet.world.xmasTreeMusicPlaying),
           piglet: packet.world.piglet ?? this.world.piglet,
         };
         this.audio.applyRadioState(this.world.radio);
+        this.syncRemoteXmasTreeMusic(Boolean(this.world.xmasTreeMusicPlaying));
         this.persistLocalSave();
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -536,6 +539,10 @@ class VillaApp {
           this.renderer.spawnBurst(16.8, 7.4, 'heart', 5);
         }
         this.toast(`🎄 ${packet.byName} 点亮了客厅圣诞树的星光祝福！`);
+        break;
+      }
+      case 'XMAS_MUSIC_UPDATE': {
+        this.syncRemoteXmasTreeMusic(packet.playing, packet.byName);
         break;
       }
       case 'PAINTINGS_UPDATE': {
@@ -746,6 +753,15 @@ class VillaApp {
       onClearEmptyPlates: () => this.clearEmptyPlates(),
       onOpenDiningView: () => this.openDiningView(),
       onToggleBlanket: () => this.toggleBlanketCovered(),
+      onStopXmasMusic: () => this.setChristmasTreeMusicState(false, true),
+      onUnlockXmasMusic: async () => {
+        const ok = await this.audio.unlockAndPlayTreeMusic();
+        this.hud.updateXmasMusicBanner(Boolean(this.world.xmasTreeMusicPlaying), !ok);
+        if (ok) {
+          this.toast('🎵 已同步聆听《We Wish You a Merry Christmas》八音盒！');
+        }
+      },
+      onOpenXmasTreeModal: () => this.featureModals.openChristmasTree(),
       onOpenWardrobe: () => this.featureModals.openWardrobe(),
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
@@ -2124,11 +2140,8 @@ class VillaApp {
         this.featureModals.openCollectionCabinet();
         break;
       case 'xmas_tree': {
-        this.audio.playCelebration();
-        this.renderer.spawnBurst(furn.x, furn.y, 'star', 8);
-        this.renderer.spawnBurst(furn.x, furn.y, 'heart', 5);
-        this.network.send({ type: 'XMAS_TREE_CHEER', byName: this.localPlayer.name });
-        this.featureModals.openChristmasTree();
+        const nextPlaying = !this.world.xmasTreeMusicPlaying;
+        this.setChristmasTreeMusicState(nextPlaying, true);
         break;
       }
       case 'sparklers': {
@@ -2979,7 +2992,13 @@ class VillaApp {
     this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
     this.updatePartnerEdgeIndicator();
     const activePlayers = this.remotePlayer ? [this.localPlayer, this.remotePlayer] : [this.localPlayer];
-    this.renderer.updateParticles(dt, timeSec, activePlayers, this.localPlayer.floor);
+    this.renderer.updateParticles(
+      dt,
+      timeSec,
+      activePlayers,
+      this.localPlayer.floor,
+      Boolean(this.world.xmasTreeMusicPlaying)
+    );
 
     const now = performance.now();
     const interval = this.localPlayer.pose === 'walk' ? 55 : 420;
@@ -3298,6 +3317,43 @@ class VillaApp {
     ) {
       this.lastPigNetSyncAt = perfNow;
       this.network.send({ type: 'PIGLET_UPDATE', piglet: this.world.piglet }, { reliable: stateChanged });
+    }
+  }
+
+  private setChristmasTreeMusicState(playing: boolean, broadcast: boolean): void {
+    this.world.xmasTreeMusicPlaying = playing;
+    const running = this.audio.setChristmasTreeMusic(playing);
+    this.hud.updateXmasMusicBanner(playing, playing && !running);
+    if (playing && this.localPlayer.floor === 1) {
+      this.renderer.spawnBurst(16.8, 7.4, 'star', 8);
+    }
+    if (broadcast) {
+      this.network.send({
+        type: 'XMAS_MUSIC_UPDATE',
+        playing,
+        byName: this.localPlayer.name,
+      });
+      this.toast(
+        playing
+          ? '🎄 已点亮圣诞树八音盒：《We Wish You a Merry Christmas》'
+          : '🎄 已暂停圣诞树八音盒旋律'
+      );
+    }
+  }
+
+  private syncRemoteXmasTreeMusic(playing: boolean, byName?: string): void {
+    this.world.xmasTreeMusicPlaying = playing;
+    const running = this.audio.setChristmasTreeMusic(playing);
+    this.hud.updateXmasMusicBanner(playing, playing && !running);
+    if (playing && this.localPlayer.floor === 1) {
+      this.renderer.spawnBurst(16.8, 7.4, 'star', 8);
+    }
+    if (byName) {
+      this.toast(
+        playing
+          ? `🎄 ${byName} 点亮了圣诞树八音盒：《We Wish You a Merry Christmas》`
+          : `🎄 ${byName} 暂停了圣诞树八音盒`
+      );
     }
   }
 

@@ -35,6 +35,9 @@ export interface HudCallbacks {
   onClearEmptyPlates: () => void;
   onOpenDiningView: () => void;
   onToggleBlanket: () => void;
+  onStopXmasMusic: () => void;
+  onUnlockXmasMusic: () => void;
+  onOpenXmasTreeModal: () => void;
   onOpenWardrobe: () => void;
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
@@ -82,6 +85,8 @@ export class VillaHud {
   private heldBadgeEl!: HTMLDivElement;
   private eatHeldBtnEl!: HTMLButtonElement;
   private restoreHudBtn!: HTMLButtonElement;
+  private xmasMusicBannerEl!: HTMLDivElement;
+  private xmasUnlockBubbleEl!: HTMLButtonElement;
   private roomModalOverlay!: HTMLDivElement;
   private roomModalCard!: HTMLDivElement;
 
@@ -138,6 +143,11 @@ export class VillaHud {
 
       <button type="button" class="hud-restore-btn hidden" id="hud-restore-btn">✨ 恢复 HUD</button>
       <button type="button" class="partner-edge-indicator hidden" id="partner-edge-indicator" title="点击一键跟随伙伴"></button>
+      <div class="xmas-music-banner hidden" id="xmas-music-banner">
+        <button type="button" class="xmb-stop-btn" id="xmb-stop-btn">🎄 正在播放：We Wish You a Merry Christmas · 点击停止</button>
+        <button type="button" class="xmb-wish-btn" id="xmb-wish-btn" title="打开圣诞树心愿卡与礼盒">🎁 心愿/礼盒</button>
+      </div>
+      <button type="button" class="xmas-unlock-bubble hidden" id="xmas-unlock-bubble">🎵 点击同步聆听圣诞八音盒</button>
 
       <div class="chat-dock" id="chat-dock">
         <div class="emote-bar" id="emote-bar">
@@ -205,6 +215,8 @@ export class VillaHud {
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
     this.eatHeldBtnEl = this.root.querySelector('#eat-held-btn')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
+    this.xmasMusicBannerEl = this.root.querySelector('#xmas-music-banner')!;
+    this.xmasUnlockBubbleEl = this.root.querySelector('#xmas-unlock-bubble')!;
     this.joyZone = this.root.querySelector('#joystick-zone')!;
     this.joyKnob = this.root.querySelector('#joystick-knob')!;
 
@@ -224,6 +236,9 @@ export class VillaHud {
     this.clearPlatesBtnEl.addEventListener('click', () => this.cb.onClearEmptyPlates());
     this.fpDiningBtnEl.addEventListener('click', () => this.cb.onOpenDiningView());
     this.blanketToggleBtnEl.addEventListener('click', () => this.cb.onToggleBlanket());
+    this.root.querySelector('#xmb-stop-btn')!.addEventListener('click', () => this.cb.onStopXmasMusic());
+    this.root.querySelector('#xmb-wish-btn')!.addEventListener('click', () => this.cb.onOpenXmasTreeModal());
+    this.xmasUnlockBubbleEl.addEventListener('click', () => this.cb.onUnlockXmasMusic());
 
     // Chat collapse toggle
     this.root.querySelector('#chat-toggle')!.addEventListener('click', () => {
@@ -362,6 +377,11 @@ export class VillaHud {
     this.hudHidden = hidden;
     document.body.classList.toggle('hud-hidden', hidden);
     this.restoreHudBtn.classList.toggle('hidden', !hidden);
+  }
+
+  public updateXmasMusicBanner(playing: boolean, needsUnlock: boolean): void {
+    this.xmasMusicBannerEl.classList.toggle('hidden', !playing || needsUnlock);
+    this.xmasUnlockBubbleEl.classList.toggle('hidden', !playing || !needsUnlock);
   }
 
   public focusChat(): void {

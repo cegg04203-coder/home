@@ -191,7 +191,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       id: 'f1_xmas_tree',
       floor: 1,
       spriteKey: 'xmas_tree',
-      label: '暖光圣诞树（平安夜挂心愿卡 / 圣诞节拆礼盒）',
+      label: '暖光圣诞树（点击播放/暂停八音盒旋律）',
       x: 16.8,
       y: 7.4,
       scale: 1.0,

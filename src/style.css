@@ -1682,6 +1682,83 @@ body {
   }
 }
 
+/* === 1F Christmas Tree Music Box Playing Banner & Mobile Unlock Bubble === */
+.xmas-music-banner {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: rgba(58, 34, 22, 0.9);
+  border: 1.5px solid #e0b768;
+  box-shadow: 0 4px 14px rgba(24, 12, 6, 0.32);
+  max-width: calc(100vw - 24px);
+}
+
+.xmb-stop-btn {
+  background: none;
+  border: none;
+  color: #ffe8a3;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xmb-wish-btn {
+  background: #c84a44;
+  border: 1px solid #f7d698;
+  color: #fffdf8;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.xmas-unlock-bubble {
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 33;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #c94742, #a8322d);
+  border: 2px solid #ffe59c;
+  color: #fffdf8;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: 0 4px 16px rgba(32, 14, 8, 0.36);
+  cursor: pointer;
+  animation: xmasUnlockPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes xmasUnlockPulse {
+  0%, 100% { transform: translateX(-50%) scale(1); }
+  50% { transform: translateX(-50%) scale(1.04); }
+}
+
+@media (max-width: 767px) {
+  .xmas-music-banner,
+  .xmas-unlock-bubble {
+    top: 76px;
+  }
+  .xmb-stop-btn {
+    font-size: 11px;
+    max-width: 62vw;
+  }
+}
+
 /* Connection status LED */
 .conn-pill {
   cursor: pointer;

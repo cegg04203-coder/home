@@ -93,6 +93,7 @@ export type NetPacket =
   | { type: 'CALENDAR_UPDATE'; calendarEvents: CalendarEvent[]; christmasMode: ChristmasMode }
   | { type: 'PAINTINGS_UPDATE'; paintings: Painting[] }
   | { type: 'XMAS_TREE_CHEER'; byName: string }
+  | { type: 'XMAS_MUSIC_UPDATE'; playing: boolean; byName: string }
   | { type: 'RADIO_UPDATE'; radio: RadioState }
   | { type: 'GOMOKU_UPDATE'; gomoku: GomokuState }
   | { type: 'PICTIONARY_UPDATE'; pictionary: PictionaryState }
@@ -167,6 +168,7 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'WISH_CARDS_UPDATE',
   'FIREWORK_BURST',
   'XMAS_TREE_CHEER',
+  'XMAS_MUSIC_UPDATE',
   'STAR_WISH',
 ]);
 

@@ -324,6 +324,7 @@ export interface WorldSyncState {
   fishCaught: Record<string, number>;
   wishCards: ChristmasWishCard[];
   christmasGiftClaimedBy: string[];
+  xmasTreeMusicPlaying?: boolean;
   piglet: PigletState;
   catLastPetAt: number;
   lastWishAt: number;

@@ -36,6 +36,7 @@ export class CozyAudioEngine {
   };
   private musicBoxTimer: number | null = null;
   private musicBoxStep = 0;
+  private treeMusicPlaying = false;
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
@@ -452,44 +453,120 @@ export class CozyAudioEngine {
     });
   }
 
+  public isContextRunning(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  public async unlockAndPlayTreeMusic(): Promise<boolean> {
+    const ctx = this.ensureContext();
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+    this.setChristmasTreeMusic(true);
+    return ctx.state === 'running';
+  }
+
+  public setChristmasTreeMusic(playing: boolean): boolean {
+    this.treeMusicPlaying = playing;
+    if (playing) {
+      const ctx = this.ensureContext();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      this.musicBoxStep = 0;
+      this.ensureMusicBoxLoop();
+      return ctx.state === 'running';
+    }
+    return true;
+  }
+
   private ensureMusicBoxLoop(): void {
     if (this.musicBoxTimer !== null) return;
-    // Gentle cozy music-box arrangement of "We Wish You a Merry Christmas" + "Silent Night" motif (Hz, 0 = rest)
+    // Full 3/4 waltz wooden music-box arrangement of "We Wish You a Merry Christmas" (verse + chorus, looping):
+    // Each step = 1 beat (380ms -> ~158 BPM 3/4 waltz); [melodyHz, waltzBassHz?]
     const melody: Array<[number, number?]> = [
-      // We Wish You a Merry Christmas (warm gentle tempo)
-      [392.0], [523.25], [523.25, 329.63], [587.33], [523.25], [493.88], [440.0, 261.63], [440.0],
-      [440.0], [587.33], [587.33, 349.23], [659.25], [587.33], [523.25], [493.88, 293.66], [392.0],
-      [392.0], [659.25], [659.25, 392.0], [698.46], [659.25], [587.33], [523.25, 329.63], [440.0],
-      [392.0], [440.0], [587.33, 293.66], [493.88], [523.25, 261.63], [0], [0], [0],
-      // Silent Night peaceful phrase
-      [392.0, 261.63], [440.0], [392.0], [329.63], [0],
-      [392.0, 261.63], [440.0], [392.0], [329.63], [0],
-      [587.33, 293.66], [587.33], [493.88], [0],
-      [523.25, 261.63], [523.25], [392.0], [0], [0],
+      // Pickup: We (G4)
+      [392.0],
+      // Wish you a mer-ry (C5, C5-D5, C5-B4) -> 3/4: beat1 C5+C3, beat2 C5/D5, beat3 C5/B4
+      [523.25, 130.81], [523.25, 196.0], [587.33, 196.0], [523.25], [493.88],
+      // Christ-mas (A4, A4, A4)
+      [440.0, 174.61], [440.0, 220.0], [440.0, 220.0],
+      // We wish you a mer-ry (D5, D5-E5, D5-C5)
+      [587.33, 146.83], [587.33, 220.0], [659.25, 220.0], [587.33], [523.25],
+      // Christ-mas (B4, G4, G4)
+      [493.88, 196.0], [392.0, 246.94], [392.0, 246.94],
+      // We wish you a mer-ry (E5, E5-F5, E5-D5)
+      [659.25, 164.81], [659.25, 246.94], [698.46, 246.94], [659.25], [587.33],
+      // Christ-mas and a (C5, A4, G4-G4)
+      [523.25, 174.61], [440.0, 220.0], [392.0, 220.0], [392.0],
+      // hap-py new year! (A4, D5, B4, C5---)
+      [440.0, 174.61], [587.33, 196.0], [493.88, 196.0],
+      [523.25, 130.81], [0, 196.0], [0, 196.0],
+      // Chorus: Good tid-ings we bring (G4 | C5, C5, C5, B4--)
+      [392.0],
+      [523.25, 130.81], [523.25, 196.0], [523.25, 196.0],
+      [493.88, 196.0], [0, 246.94], [493.88, 246.94],
+      // to you and your kin (C5, B4, A4, G4--)
+      [523.25, 174.61], [493.88, 220.0], [440.0, 220.0],
+      [392.0, 130.81], [0, 196.0], [587.33, 196.0],
+      // Good tid-ings for Christ-mas (E5, D5-D5, C5, G5, G4)
+      [659.25, 130.81], [587.33, 196.0], [523.25, 196.0],
+      [783.99, 196.0], [392.0, 246.94], [392.0, 246.94],
+      // and a hap-py new year! (G4-G4, A4, D5, B4, C5---)
+      [392.0], [440.0, 174.61], [587.33, 196.0], [493.88, 196.0],
+      [523.25, 130.81], [0, 196.0], [0, 196.0],
     ];
 
     this.musicBoxTimer = window.setInterval(() => {
-      const vol = this.state.xmasMusicBox ?? 0;
+      const vol = this.treeMusicPlaying ? 0.92 : (this.state.xmasMusicBox ?? 0);
       if (!this.ctx || !this.masterGain || vol <= 0.02 || this.state.masterMute) return;
+      if (this.ctx.state !== 'running') return;
+
       const chord = melody[this.musicBoxStep % melody.length];
       this.musicBoxStep = (this.musicBoxStep + 1) % melody.length;
       const now = this.ctx.currentTime;
+
       chord.forEach((freq, i) => {
         if (!freq || !this.ctx || !this.masterGain) return;
         const osc = this.ctx.createOscillator();
-        osc.type = i === 0 ? 'sine' : 'triangle';
-        osc.frequency.value = freq * (i === 0 ? 2 : 1); // Celesta music-box bell shimmer!
         const g = this.ctx.createGain();
-        const peak = (i === 0 ? 0.095 : 0.042) * vol;
-        g.gain.setValueAtTime(0.0008, now);
-        g.gain.linearRampToValueAtTime(peak, now + 0.014);
-        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.72);
+        if (i === 0) {
+          // Warm wooden music-box tine: crisp celesta sine + subtle wooden triangle warmth
+          osc.type = 'sine';
+          osc.frequency.value = freq * 2;
+          const wood = this.ctx.createOscillator();
+          wood.type = 'triangle';
+          wood.frequency.value = freq;
+          const wg = this.ctx.createGain();
+          wg.gain.setValueAtTime(0.0006, now);
+          wg.gain.linearRampToValueAtTime(0.038 * vol, now + 0.01);
+          wg.gain.exponentialRampToValueAtTime(0.0006, now + 0.42);
+          wood.connect(wg);
+          wg.connect(this.masterGain);
+          wood.start(now);
+          wood.stop(now + 0.44);
+
+          g.gain.setValueAtTime(0.0008, now);
+          g.gain.linearRampToValueAtTime(0.095 * vol, now + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0008, now + 0.68);
+        } else {
+          // Soft 3/4 waltz wooden accompaniment
+          osc.type = 'triangle';
+          osc.frequency.value = freq;
+          g.gain.setValueAtTime(0.0006, now);
+          g.gain.linearRampToValueAtTime(0.045 * vol, now + 0.018);
+          g.gain.exponentialRampToValueAtTime(0.0006, now + 0.48);
+        }
         osc.connect(g);
         g.connect(this.masterGain);
         osc.start(now);
-        osc.stop(now + 0.75);
+        osc.stop(now + 0.7);
       });
-    }, 430);
+    }, 380);
   }
 
   public applyRadioState(next: RadioState): void {

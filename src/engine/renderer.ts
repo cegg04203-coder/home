@@ -71,8 +71,9 @@ export interface Particle {
   vy: number;
   life: number;
   maxLife: number;
-  kind: 'heart' | 'sparkle' | 'confetti' | 'zzz' | 'star' | 'snowflake' | 'firework';
+  kind: 'heart' | 'sparkle' | 'confetti' | 'zzz' | 'star' | 'snowflake' | 'firework' | 'note';
   color?: string;
+  noteChar?: string;
 }
 
 interface ShootingStar {
@@ -308,7 +309,28 @@ export class VillaRenderer {
     this.curLampBoost += (target.lamp - this.curLampBoost) * k;
   }
 
-  public updateParticles(dt: number, timeSec: number, players: PlayerState[], currentFloor: FloorId): void {
+  public updateParticles(
+    dt: number,
+    timeSec: number,
+    players: PlayerState[],
+    currentFloor: FloorId,
+    xmasMusicPlaying = false
+  ): void {
+    if (currentFloor === 1 && xmasMusicPlaying && Math.random() < dt * 2.6) {
+      const treeIso = tileToIso(16.8, 7.4);
+      const isGold = Math.random() < 0.55;
+      this.particles.push({
+        x: treeIso.x + (Math.random() - 0.5) * 28,
+        y: treeIso.y - 118 + (Math.random() - 0.5) * 12,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -24 - Math.random() * 14,
+        life: 0,
+        maxLife: 1.7 + Math.random() * 0.6,
+        kind: 'note',
+        color: isGold ? '#ffe27a' : '#8ef0bf',
+        noteChar: Math.random() < 0.5 ? '♪' : '♫',
+      });
+    }
     for (const p of players) {
       if (p.floor === currentFloor && p.pose === 'sleep' && Math.random() < dt * 1.1) {
         const iso = tileToIso(p.x, p.y);
@@ -354,7 +376,7 @@ export class VillaRenderer {
       } else if (p.kind === 'firework') {
         p.vx *= 1 - 1.4 * dt;
         p.vy += 68 * dt;
-      } else if (p.kind === 'heart' || p.kind === 'snowflake') {
+      } else if (p.kind === 'heart' || p.kind === 'snowflake' || p.kind === 'note') {
         p.x += Math.sin(timeSec * 4 + i) * 7 * dt;
       }
     }
@@ -468,7 +490,8 @@ export class VillaRenderer {
               timeSec,
               world.timeOfDay,
               festPhase,
-              world.wishCards?.length ?? 0
+              world.wishCards?.length ?? 0,
+              Boolean(world.xmasTreeMusicPlaying)
             );
           } else if (furn.spriteKey === 'xmas_sparklers') {
             box = this.drawSparklerStand(ctx, iso, isHighlighted, timeSec);
@@ -2002,7 +2025,8 @@ export class VillaRenderer {
     timeSec: number,
     tod: TimeOfDay,
     festPhase: FestivalPhase = 'none',
-    wishCount = 0
+    wishCount = 0,
+    musicPlaying = false
   ): ScreenBox {
     const cx = Math.round(iso.x);
     const cy = Math.round(iso.y);
@@ -2097,13 +2121,19 @@ export class VillaRenderer {
       [0, -96, '#ffd97a'], [-6, -90, '#e05b52'], [6, -88, '#fff3c4'],
     ];
     bulbs.forEach(([ox, oy, col], i) => {
-      const tw = 0.55 + 0.45 * Math.sin(timeSec * 3.6 + i * 1.15);
+      const waltzPulse = musicPlaying
+        ? 0.5 + 0.5 * Math.sin((timeSec * Math.PI * 2) / 1.14 + (i % 3) * ((Math.PI * 2) / 3))
+        : 0.55 + 0.45 * Math.sin(timeSec * 3.6 + i * 1.15);
       const bx = cx + ox;
       const by = cy + oy;
-      if (tod !== 'day' || tw > 0.7) {
-        ctx.fillStyle = `rgba(255, 224, 145, ${0.34 * tw * starGlow})`;
+      if (musicPlaying || tod !== 'day' || waltzPulse > 0.7) {
+        const haloColor =
+          musicPlaying && i % 2 === 1
+            ? `rgba(142, 240, 191, ${0.42 * waltzPulse})`
+            : `rgba(255, 224, 145, ${(musicPlaying ? 0.52 : 0.34 * starGlow) * waltzPulse})`;
+        ctx.fillStyle = haloColor;
         ctx.beginPath();
-        ctx.arc(bx, by, 7, 0, Math.PI * 2);
+        ctx.arc(bx, by, musicPlaying ? 9 : 7, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = col;
@@ -2984,6 +3014,14 @@ export class VillaRenderer {
         ctx.fillStyle = p.color || '#ffe57f';
         const sz = alpha > 0.5 ? 3 : 2;
         ctx.fillRect(Math.round(p.x), Math.round(p.y), sz, sz);
+      } else if (p.kind === 'note') {
+        ctx.font = 'bold 14px serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#2d1c12';
+        ctx.lineWidth = 2.5;
+        ctx.strokeText(p.noteChar || '♪', p.x, p.y);
+        ctx.fillStyle = p.color || '#ffe27a';
+        ctx.fillText(p.noteChar || '♪', p.x, p.y);
       } else if (p.kind === 'star') {
         ctx.font = '13px serif';
         ctx.textAlign = 'center';
