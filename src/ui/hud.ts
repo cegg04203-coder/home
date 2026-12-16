@@ -93,28 +93,25 @@ export class VillaHud {
     // Do not toggle layout classes while mobile soft keyboard is active!
     if (this.isTextInputActive()) return;
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    const isNarrow = window.innerWidth <= 900;
+    const isNarrow = window.innerWidth < 768;
     document.body.classList.toggle('mobile-mode', isTouch || isNarrow);
   }
 
   private buildDom(): void {
     this.root.innerHTML = `
       <div class="hud-top">
-        <div class="hud-group">
-          <div class="hud-pill" id="hud-floor-pill">🏠 1F · 暖木大客厅与厨房</div>
+        <div class="hud-group hud-row-1">
+          <div class="hud-pill" id="hud-floor-pill">🏠 1F · 客厅与开放厨房</div>
           <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
           <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历、节日倒计时与圣诞氛围设置">📅 日历</button>
         </div>
 
-        <div class="hud-group">
+        <div class="hud-group hud-row-2">
           <div class="hud-pill conn-pill" id="hud-conn-pill" title="点击管理双人联机房间">
             <span class="conn-dot solo" id="hud-conn-dot"></span>
             <span class="conn-text" id="hud-conn-text">单人漫游 · 点击开启双人联机</span>
           </div>
-        </div>
-
-        <div class="hud-group">
-          <button type="button" class="hud-btn accent" id="hud-room-btn">🤝 联机 / 存档</button>
+          <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
         </div>
@@ -122,7 +119,7 @@ export class VillaHud {
 
       <button type="button" class="hud-restore-btn hidden" id="hud-restore-btn">✨ 恢复 HUD</button>
 
-      <div class="chat-dock">
+      <div class="chat-dock" id="chat-dock">
         <div class="emote-bar" id="emote-bar">
           <button type="button" class="emote-btn" data-emote="heart" title="爱心 (1)">❤️</button>
           <button type="button" class="emote-btn" data-emote="happy" title="开心 (2)">😊</button>
@@ -146,6 +143,11 @@ export class VillaHud {
 
       <div class="joystick-zone" id="joystick-zone">
         <div class="joystick-knob" id="joystick-knob"></div>
+      </div>
+
+      <div class="mobile-dock-toggles" id="mobile-dock-toggles">
+        <button type="button" class="mobile-circle-btn" id="mobile-chat-toggle" title="展开/收起聊天框">💬</button>
+        <button type="button" class="mobile-circle-btn" id="mobile-emote-toggle" title="展开/收起快捷表情">😊</button>
       </div>
 
       <div class="action-dock">
@@ -192,8 +194,32 @@ export class VillaHud {
 
     // Chat collapse toggle
     this.root.querySelector('#chat-toggle')!.addEventListener('click', () => {
+      if (document.body.classList.contains('mobile-mode')) {
+        this.root.querySelector('#chat-dock')!.classList.remove('mobile-chat-open');
+        this.root.querySelector('#mobile-chat-toggle')!.classList.remove('active');
+        return;
+      }
       const collapsed = this.chatBoxEl.classList.toggle('collapsed');
       this.root.querySelector('#chat-chevron')!.textContent = collapsed ? '▸' : '▾';
+    });
+
+    // Mobile lightweight circular toggles beside joystick (chat & emotes collapsed by default!)
+    const chatDockEl = this.root.querySelector('#chat-dock')!;
+    const mobChatBtn = this.root.querySelector<HTMLButtonElement>('#mobile-chat-toggle')!;
+    const mobEmoteBtn = this.root.querySelector<HTMLButtonElement>('#mobile-emote-toggle')!;
+
+    mobChatBtn.addEventListener('click', () => {
+      const open = chatDockEl.classList.toggle('mobile-chat-open');
+      mobChatBtn.classList.toggle('active', open);
+      if (open) {
+        this.chatBoxEl.classList.remove('collapsed');
+        this.chatListEl.scrollTop = this.chatListEl.scrollHeight;
+      }
+    });
+
+    mobEmoteBtn.addEventListener('click', () => {
+      const open = chatDockEl.classList.toggle('mobile-emote-open');
+      mobEmoteBtn.classList.toggle('active', open);
     });
 
     // Chat send (do not force blur on touch devices so soft keyboard stays responsive!)
@@ -280,6 +306,14 @@ export class VillaHud {
   }
 
   public updateFloor(floor: FloorId, status: ConnectionStatus): void {
+    const compact = window.innerWidth < 768;
+    if (compact) {
+      const shortName =
+        floor === 0 ? '🕯️ B1 地下' : floor === 1 ? '🏠 1F 客厅' : floor === 2 ? '🏡 2F 主卧' : '✨ 3F 露台';
+      const partnerTag = status.phase === 'connected' ? `·伙${formatFloorCode(status.remoteFloor)}` : '';
+      this.floorPillEl.textContent = `${shortName}${partnerTag}`;
+      return;
+    }
     const label =
       floor === 0
         ? '🕯️ B1 · 私密地下听音收藏室'
@@ -318,18 +352,18 @@ export class VillaHud {
     const channelLabel = status.brokerLabel || 'MQTT 实时';
 
     if (status.phase === 'solo') {
-      this.connTextEl.textContent = '单人漫游 · 点击开启双人联机';
+      this.connTextEl.textContent = window.innerWidth < 768 ? '单人·点此联机' : '单人漫游 · 点击开启双人联机';
     } else if (status.phase === 'creating') {
-      this.connTextEl.textContent = status.stageText || `正在创建房间 ${status.roomCode}...`;
+      this.connTextEl.textContent = window.innerWidth < 768 ? `建房 ${status.roomCode}` : status.stageText || `正在创建房间 ${status.roomCode}...`;
     } else if (status.phase === 'waiting') {
-      this.connTextEl.textContent = `等待伙伴 · 房间码 ${status.roomCode}`;
+      this.connTextEl.textContent = window.innerWidth < 768 ? `房间 ${status.roomCode}` : `等待伙伴 · 房间码 ${status.roomCode}`;
     } else if (status.phase === 'connecting') {
-      this.connTextEl.textContent = status.stageText || `正在连接房间 ${status.roomCode}...`;
+      this.connTextEl.textContent = window.innerWidth < 768 ? `连房 ${status.roomCode}` : status.stageText || `正在连接房间 ${status.roomCode}...`;
     } else if (status.phase === 'connected') {
-      const ping = status.pingMs ? ` · ${status.pingMs}ms` : '';
-      this.connTextEl.textContent = `${channelLabel} · ${status.remoteName || '伙伴'}${ping}`;
+      const ping = status.pingMs ? ` ${status.pingMs}ms` : '';
+      this.connTextEl.textContent = window.innerWidth < 768 ? `${status.remoteName || '伙伴'}${ping}` : `${channelLabel} · ${status.remoteName || '伙伴'}${ping}`;
     } else {
-      this.connTextEl.textContent = `连接异常：${status.errorMessage}`;
+      this.connTextEl.textContent = window.innerWidth < 768 ? '联机异常' : `连接异常：${status.errorMessage}`;
     }
 
     this.updateFloor(currentFloor, status);

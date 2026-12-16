@@ -994,7 +994,7 @@ class VillaApp {
       this.pendingCanvasResize = true;
       return;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
     this.canvas.width = Math.round(window.innerWidth * dpr);
     this.canvas.height = Math.round(window.innerHeight * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1721,14 +1721,17 @@ class VillaApp {
       hasEmptyPlate: this.world.tableItems.some((t) => (t.bitesLeft ?? 3) === 0),
     };
 
+    const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;
+    const keySuffix = isMobileUi ? '' : ' (E)';
+
     if (this.localPlayer.seatId) {
-      const label = this.localPlayer.pose === 'sleep' ? '🛏️ 起床 (E)' : '🛋️ 起身 (E)';
+      const label = this.localPlayer.pose === 'sleep' ? `🛏️ 起床${keySuffix}` : `🛋️ 起身${keySuffix}`;
       this.hud.updateActionButton(label, this.localPlayer.heldItem, diningCtx);
     } else if (nearest) {
       const short = nearest.label.split('（')[0];
-      this.hud.updateActionButton(`✨ ${short} (E)`, this.localPlayer.heldItem, diningCtx);
+      this.hud.updateActionButton(`✨ ${short}${keySuffix}`, this.localPlayer.heldItem, diningCtx);
     } else {
-      this.hud.updateActionButton('✨ 交互 (E)', this.localPlayer.heldItem, diningCtx);
+      this.hud.updateActionButton(`✨ 交互${keySuffix}`, this.localPlayer.heldItem, diningCtx);
     }
 
     this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);

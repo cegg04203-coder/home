@@ -103,6 +103,8 @@ export class VillaRenderer {
   private shootingStars: ShootingStar[] = [];
 
   private paintingCanvasCache = new Map<string, HTMLCanvasElement>();
+  private staticLayerCanvas: HTMLCanvasElement | null = null;
+  private staticLayerKey = '';
 
   // Smoothly interpolated ambient tint & lamp boost for graceful Day/Dusk/Night & B1 transitions
   private curTint = { r: 255, g: 240, b: 205, a: 0 };
@@ -335,6 +337,7 @@ export class VillaRenderer {
     highlightedFurniture: FurnitureInstance | null
   ): void {
     const map = getFloorMap(floor);
+    const xmasOn = isChristmasActive(world.christmasMode);
 
     // 1. Warm architectural dark-walnut backdrop (zero jarring green/blue void outside!)
     this.drawInteriorBackdrop(ctx, viewW, viewH);
@@ -345,24 +348,21 @@ export class VillaRenderer {
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-Math.round(this.camX), -Math.round(this.camY));
 
-    // 2. Architectural dark-walnut cutaway framing under perimeter (no green grass ring!)
-    this.drawArchitecturalFraming(ctx, world.timeOfDay);
+    // 2-5. Cached static architectural shell (framing, walls, gallery frames, 24x24 floors, light shafts)
+    this.drawStaticShellCached(ctx, map, world, xmasOn);
 
-    // 3. Tall architectural 2.5D back walls + softly framed panoramic windows + 2F Gallery Frames
-    this.drawBackWalls(ctx, map, world, timeSec);
-
-    // 4. Main 24x24 spacious villa interior floors (oak planks, kitchen tiles, rugs, balcony deck)
-    this.drawInteriorFloors(ctx, map, world, timeSec);
-
-    // 5. Warm diagonal window light shafts cast across wooden floors
-    this.drawWindowLightShafts(ctx, map, world);
+    // 2b. Animated window panes & flickering B1 wall sconces drawn cleanly over cached wall shell
+    if (map.isBasement) {
+      this.drawBasementWallSconces(ctx, timeSec);
+    }
+    for (const win of map.windows) {
+      this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
+    }
 
     // 6. Y-Sorted 2.5D entities (furniture, elevator, telescope, double bed + blanket, table items, players)
     const occluderBoxes: ScreenBox[] = [];
     const drawnChars: DrawnCharMeta[] = [];
     const drawQueue: Array<{ footY: number; draw: () => void }> = [];
-
-    const xmasOn = isChristmasActive(world.christmasMode);
 
     for (const furn of map.furniture) {
       if (furn.spriteKey === 'invisible_hotspot') continue;
@@ -510,12 +510,9 @@ export class VillaRenderer {
     // 9. Warm lamp radial glow + Day / Dusk / Night lighting atmosphere
     this.drawLightingAtmosphere(ctx, map, world, timeSec);
 
-    // 10. Crisp character nameplates, emotes, speech bubbles & interactive prompt pill
+    // 10. Crisp character nameplates, emotes & speech bubbles (redundant central [E] banner removed to free mobile viewport!)
     for (const p of visiblePlayers) {
       this.drawPlayerOverlayUI(ctx, p, timeSec, p.id === localPlayer.id);
-    }
-    if (highlightedFurniture) {
-      this.drawInteractionHint(ctx, highlightedFurniture, timeSec, viewW);
     }
 
     ctx.restore();
@@ -611,11 +608,48 @@ export class VillaRenderer {
     ctx.fill();
   }
 
-  private drawBackWalls(
+  private drawStaticShellCached(
     ctx: CanvasRenderingContext2D,
     map: FloorMapConfig,
     world: WorldSyncState,
-    timeSec: number
+    xmasOn: boolean
+  ): void {
+    const paintingsKey =
+      map.floor === 2 ? world.paintings.map((p) => p.id).join(',') : '';
+    const key = `${map.floor}|${world.timeOfDay}|${world.weather}|${xmasOn ? 1 : 0}|${paintingsKey}`;
+    const originX = -800;
+    const originY = -230;
+    const cacheW = 1600;
+    const cacheH = 1050;
+
+    if (!this.staticLayerCanvas || this.staticLayerKey !== key) {
+      if (!this.staticLayerCanvas) {
+        this.staticLayerCanvas = document.createElement('canvas');
+        this.staticLayerCanvas.width = cacheW;
+        this.staticLayerCanvas.height = cacheH;
+      }
+      const sctx = this.staticLayerCanvas.getContext('2d')!;
+      sctx.imageSmoothingEnabled = false;
+      sctx.clearRect(0, 0, cacheW, cacheH);
+      sctx.save();
+      sctx.translate(-originX, -originY);
+
+      this.drawArchitecturalFraming(sctx, world.timeOfDay);
+      this.drawBackWallsStatic(sctx, map, world);
+      this.drawInteriorFloors(sctx, map, world, 0);
+      this.drawWindowLightShafts(sctx, map, world);
+
+      sctx.restore();
+      this.staticLayerKey = key;
+    }
+
+    ctx.drawImage(this.staticLayerCanvas, originX, originY);
+  }
+
+  private drawBackWallsStatic(
+    ctx: CanvasRenderingContext2D,
+    map: FloorMapConfig,
+    world: WorldSyncState
   ): void {
     const top = tileToIso(0, 0);
     const left = tileToIso(0, MAP_ROWS);
@@ -649,14 +683,6 @@ export class VillaRenderer {
     ctx.lineTo(top.x, top.y - WALL_HEIGHT);
     ctx.closePath();
     ctx.fill();
-
-    if (map.isBasement) {
-      this.drawBasementWallSconces(ctx, timeSec);
-    }
-
-    for (const win of map.windows) {
-      this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
-    }
 
     if (map.floor === 2) {
       this.drawGalleryWallFrames(ctx, world.paintings);
