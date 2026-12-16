@@ -1,7 +1,8 @@
 import './style.css';
-import type {
-  CalendarEvent,
-  CharacterId,
+import {
+  formatFloorCode,
+  type CalendarEvent,
+  type CharacterId,
   ChatMessage,
   ChristmasMode,
   CostumeId,
@@ -17,7 +18,7 @@ import type {
 import { loadAllAssets } from './engine/assetLoader';
 import { VillaRenderer } from './engine/renderer';
 import { getCostumeDef } from './engine/costumeBaker';
-import { isoToTile, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8 } from './engine/iso';
+import { isoToTile, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap } from './data/villaMaps';
 import {
   exportSaveJson,
@@ -73,6 +74,7 @@ class VillaApp {
   private joyVec = { x: 0, y: 0 };
   private clickTarget: { x: number; y: number; autoInteractId?: string } | null = null;
   private nearestFurniture: FurnitureInstance | null = null;
+  private followingPartner = false;
 
   // Elevator animated door & multi-floor transition state machine
   private elevatorAnim: {
@@ -217,6 +219,7 @@ class VillaApp {
         if (this.remotePlayer) {
           this.pushSystemChat(`伙伴「${this.remotePlayer.name}」暂时离开了小屋。`);
         }
+        this.setFollowingPartner(false);
         this.remotePlayer = null;
         this.remoteTarget = null;
         this.miniGames?.refresh();
@@ -434,6 +437,7 @@ class VillaApp {
       onSendChat: (text) => this.sendChat(text),
       onEmote: (emote) => this.triggerEmote(emote),
       onPrimaryAction: () => this.triggerPrimaryAction(),
+      onToggleFollow: () => this.toggleFollowPartner(),
       onEatAtTable: () => {
         this.takeBiteAtTable();
       },
@@ -850,6 +854,9 @@ class VillaApp {
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
         e.preventDefault();
+        if (this.followingPartner) {
+          this.setFollowingPartner(false, 'manual');
+        }
         if (this.localPlayer.seatId) {
           this.standUpIfSeated();
           this.audio.playPop(460);
@@ -895,6 +902,17 @@ class VillaApp {
       const tile = isoToTile(iso.x, iso.y);
       const map = getFloorMap(this.localPlayer.floor);
 
+      // Click directly on online partner sprite on same floor -> toggle Follow Partner!
+      if (
+        this.remotePlayer &&
+        this.network.isConnected() &&
+        this.remotePlayer.floor === this.localPlayer.floor &&
+        Math.hypot(tile.x - this.remotePlayer.x, tile.y - this.remotePlayer.y) <= 1.25
+      ) {
+        this.toggleFollowPartner();
+        return;
+      }
+
       let clickedFurn: FurnitureInstance | null = null;
       let bestDist = 2.1;
       const xmasOn = isChristmasActive(this.world.christmasMode);
@@ -925,6 +943,9 @@ class VillaApp {
         tile.y >= map.bounds.minY &&
         tile.y <= map.bounds.maxY
       ) {
+        if (this.followingPartner) {
+          this.setFollowingPartner(false, 'manual');
+        }
         this.standUpIfSeated();
         this.clickTarget = { x: tile.x, y: tile.y };
       }
@@ -1304,6 +1325,9 @@ class VillaApp {
             Math.hypot(b.seatPos.x - this.localPlayer.x, b.seatPos.y - this.localPlayer.y)
         );
         const chosen = available[0];
+        if (this.followingPartner) {
+          this.setFollowingPartner(false, 'manual');
+        }
         this.clickTarget = null;
         this.localPlayer.seatId = chosen.id;
         this.localPlayer.x = chosen.seatPos.x;
@@ -1622,6 +1646,9 @@ class VillaApp {
     const colliders = getFloorColliders(this.localPlayer.floor, xmasActive);
 
     if (hasManualInput) {
+      if (this.followingPartner) {
+        this.setFollowingPartner(false, 'manual');
+      }
       if (this.localPlayer.seatId) {
         this.standUpIfSeated();
         return;
@@ -1643,6 +1670,45 @@ class VillaApp {
       this.localPlayer.dir = screenVecToDir8(sx, sy, this.localPlayer.dir);
       this.localPlayer.pose = 'walk';
       this.localPlayer.walkPhase = (this.localPlayer.walkPhase + dt * 7.5) % 4;
+    } else if (this.followingPartner && this.remotePlayer && this.network.isConnected() && !this.localPlayer.seatId) {
+      // Cross-floor automatic follow via villa elevator!
+      if (this.localPlayer.floor !== this.remotePlayer.floor) {
+        this.startElevatorTravel(this.remotePlayer.floor);
+        return;
+      }
+      const dx = this.remotePlayer.x - this.localPlayer.x;
+      const dy = this.remotePlayer.y - this.localPlayer.y;
+      const dist = Math.hypot(dx, dy);
+      const stopDist = 1.3; // ~48px safe spacing so players never overlap/clip
+      const isoDx = dx - dy;
+      const isoDy = (dx + dy) * 0.5;
+      this.localPlayer.dir = screenVecToDir8(isoDx, isoDy, this.localPlayer.dir);
+
+      if (dist > stopDist) {
+        const step = Math.min(dist - stopDist, PLAYER_SPEED * dt);
+        const nextX = this.localPlayer.x + (dx / dist) * step;
+        const nextY = this.localPlayer.y + (dy / dist) * step;
+        const resolved = resolveSlideMovement(
+          this.localPlayer.x,
+          this.localPlayer.y,
+          nextX,
+          nextY,
+          PLAYER_RADIUS,
+          colliders,
+          map.bounds
+        );
+        const moved = Math.hypot(resolved.x - this.localPlayer.x, resolved.y - this.localPlayer.y);
+        this.localPlayer.x = resolved.x;
+        this.localPlayer.y = resolved.y;
+        if (moved > 0.004) {
+          this.localPlayer.pose = 'walk';
+          this.localPlayer.walkPhase = (this.localPlayer.walkPhase + dt * 7.5) % 4;
+        } else {
+          this.localPlayer.pose = 'idle';
+        }
+      } else {
+        this.localPlayer.pose = 'idle';
+      }
     } else if (this.clickTarget && !this.localPlayer.seatId) {
       const dx = this.clickTarget.x - this.localPlayer.x;
       const dy = this.clickTarget.y - this.localPlayer.y;
@@ -1735,6 +1801,7 @@ class VillaApp {
     }
 
     this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
+    this.updatePartnerEdgeIndicator();
     const activePlayers = this.remotePlayer ? [this.localPlayer, this.remotePlayer] : [this.localPlayer];
     this.renderer.updateParticles(dt, timeSec, activePlayers, this.localPlayer.floor);
 
@@ -1765,6 +1832,114 @@ class VillaApp {
     );
 
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  private toggleFollowPartner(): void {
+    this.setFollowingPartner(!this.followingPartner, 'toggle');
+  }
+
+  private setFollowingPartner(enabled: boolean, reason?: 'toggle' | 'manual'): void {
+    const connected = this.network.isConnected() && Boolean(this.remotePlayer);
+    if (enabled && !connected) {
+      this.toast('请先等待联机伙伴上线后再跟随哦～');
+      return;
+    }
+    if (this.followingPartner === enabled) {
+      this.hud.setFollowState(enabled, connected);
+      return;
+    }
+    this.followingPartner = enabled;
+    if (enabled) {
+      this.standUpIfSeated();
+      this.clickTarget = null;
+      this.audio.playPop(680);
+      this.toast(`🚶 已开启跟随「${this.remotePlayer?.name ?? '伙伴'}」，手动移动或坐下将自动取消`);
+    } else if (reason === 'manual') {
+      this.toast('🚶 已取消跟随，恢复自由控制');
+    } else if (reason === 'toggle') {
+      this.audio.playPop(480);
+      this.toast('已取消跟随伙伴');
+    }
+    this.hud.setFollowState(enabled, connected);
+  }
+
+  private updatePartnerEdgeIndicator(): void {
+    if (
+      !this.remotePlayer ||
+      !this.network.isConnected() ||
+      this.anyModalOpen() ||
+      this.hud.hudHidden
+    ) {
+      this.hud.updatePartnerEdgeIndicator({ visible: false });
+      return;
+    }
+
+    const viewW = window.innerWidth;
+    const viewH = window.innerHeight;
+    const avatarIcon = this.remotePlayer.outfit === 'milo' ? '👦' : '👧';
+
+    // Different floor -> show indicator pointing to top-right / elevator direction with floor name!
+    if (this.remotePlayer.floor !== this.localPlayer.floor) {
+      const floorNames: Record<FloorId, string> = {
+        0: 'B1 地下',
+        1: '1F 客厅',
+        2: '2F 主卧',
+        3: '3F 露台',
+      };
+      this.hud.updatePartnerEdgeIndicator({
+        visible: true,
+        x: viewW - 74,
+        y: Math.min(viewH * 0.42, 170),
+        angleDeg: -35,
+        avatarIcon,
+        label: this.followingPartner
+          ? `${floorNames[this.remotePlayer.floor]} · 跟随中`
+          : `${floorNames[this.remotePlayer.floor]}`,
+        following: this.followingPartner,
+      });
+      return;
+    }
+
+    // Same floor -> check if partner is outside visible viewport
+    const iso = tileToIso(this.remotePlayer.x, this.remotePlayer.y);
+    const sx = viewW * 0.5 + (iso.x - this.renderer.camX) * this.renderer.zoom;
+    const sy = viewH * 0.5 + (iso.y - 34 - this.renderer.camY) * this.renderer.zoom;
+
+    const inView = sx >= 28 && sx <= viewW - 28 && sy >= 74 && sy <= viewH - 42;
+    if (inView) {
+      this.hud.updatePartnerEdgeIndicator({ visible: false });
+      return;
+    }
+
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.5;
+    const dx = sx - cx;
+    const dy = sy - cy;
+    const padX = 62;
+    const padTop = 94;
+    const padBottom = 82;
+
+    const maxRx = Math.max(40, cx - padX);
+    const maxRyTop = Math.max(40, cy - padTop);
+    const maxRyBot = Math.max(40, viewH - padBottom - cy);
+    const scaleX = dx !== 0 ? maxRx / Math.abs(dx) : Infinity;
+    const scaleY = dy < 0 ? maxRyTop / Math.abs(dy) : dy > 0 ? maxRyBot / Math.abs(dy) : Infinity;
+    const t = Math.min(1, scaleX, scaleY);
+
+    const tileDist = Math.hypot(
+      this.remotePlayer.x - this.localPlayer.x,
+      this.remotePlayer.y - this.localPlayer.y
+    );
+
+    this.hud.updatePartnerEdgeIndicator({
+      visible: true,
+      x: cx + dx * t,
+      y: cy + dy * t,
+      angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
+      avatarIcon,
+      label: this.followingPartner ? '跟随中' : `${Math.round(tileDist)}m`,
+      following: this.followingPartner,
+    });
   }
 }
 

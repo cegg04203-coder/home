@@ -25,6 +25,7 @@ export interface HudCallbacks {
   onSendChat: (text: string) => void;
   onEmote: (emote: EmoteId) => void;
   onPrimaryAction: () => void;
+  onToggleFollow: () => void;
   onEatAtTable: () => void;
   onClearEmptyPlates: () => void;
   onOpenDiningView: () => void;
@@ -54,6 +55,8 @@ export class VillaHud {
   private calBtnEl!: HTMLButtonElement;
   private connDotEl!: HTMLSpanElement;
   private connTextEl!: HTMLSpanElement;
+  private followBtnEl!: HTMLButtonElement;
+  private edgeIndicatorEl!: HTMLButtonElement;
   private chatBoxEl!: HTMLDivElement;
   private chatListEl!: HTMLDivElement;
   private chatInputEl!: HTMLInputElement;
@@ -111,6 +114,7 @@ export class VillaHud {
             <span class="conn-dot solo" id="hud-conn-dot"></span>
             <span class="conn-text" id="hud-conn-text">单人漫游 · 点击开启双人联机</span>
           </div>
+          <button type="button" class="hud-btn follow-btn hidden" id="hud-follow-btn" title="一键跟随联机伙伴（支持跨楼层）">🚶 跟随</button>
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
@@ -118,6 +122,7 @@ export class VillaHud {
       </div>
 
       <button type="button" class="hud-restore-btn hidden" id="hud-restore-btn">✨ 恢复 HUD</button>
+      <button type="button" class="partner-edge-indicator hidden" id="partner-edge-indicator" title="点击一键跟随伙伴"></button>
 
       <div class="chat-dock" id="chat-dock">
         <div class="emote-bar" id="emote-bar">
@@ -167,6 +172,8 @@ export class VillaHud {
     this.calBtnEl = this.root.querySelector('#hud-cal-btn')!;
     this.connDotEl = this.root.querySelector('#hud-conn-dot')!;
     this.connTextEl = this.root.querySelector('#hud-conn-text')!;
+    this.followBtnEl = this.root.querySelector('#hud-follow-btn')!;
+    this.edgeIndicatorEl = this.root.querySelector('#partner-edge-indicator')!;
     this.chatBoxEl = this.root.querySelector('#chat-box')!;
     this.chatListEl = this.root.querySelector('#chat-messages')!;
     this.chatInputEl = this.root.querySelector('#chat-input')!;
@@ -183,6 +190,8 @@ export class VillaHud {
     this.root.querySelector('#hud-time-btn')!.addEventListener('click', () => this.cb.onOpenEnvControl());
     this.root.querySelector('#hud-cal-btn')!.addEventListener('click', () => this.cb.onOpenCalendar());
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
+    this.followBtnEl.addEventListener('click', () => this.cb.onToggleFollow());
+    this.edgeIndicatorEl.addEventListener('click', () => this.cb.onToggleFollow());
     this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
@@ -290,6 +299,41 @@ export class VillaHud {
     document.body.appendChild(this.roomModalOverlay);
   }
 
+  public setFollowState(following: boolean, connected: boolean): void {
+    this.followBtnEl.classList.toggle('hidden', !connected);
+    this.followBtnEl.classList.toggle('active', following);
+    const compact = window.innerWidth < 768;
+    this.followBtnEl.textContent = following
+      ? compact
+        ? '🚶 跟随中'
+        : '🚶 跟随中（点击取消）'
+      : '🚶 跟随';
+  }
+
+  public updatePartnerEdgeIndicator(opts: {
+    visible: boolean;
+    x?: number;
+    y?: number;
+    angleDeg?: number;
+    avatarIcon?: string;
+    label?: string;
+    following?: boolean;
+  }): void {
+    if (!opts.visible) {
+      this.edgeIndicatorEl.classList.add('hidden');
+      return;
+    }
+    this.edgeIndicatorEl.classList.remove('hidden');
+    this.edgeIndicatorEl.classList.toggle('following', Boolean(opts.following));
+    this.edgeIndicatorEl.style.left = `${Math.round(opts.x ?? 80)}px`;
+    this.edgeIndicatorEl.style.top = `${Math.round(opts.y ?? 120)}px`;
+    this.edgeIndicatorEl.innerHTML = `
+      <span class="pei-avatar">${opts.avatarIcon ?? '💚'}</span>
+      <span class="pei-label">${this.escape(opts.label ?? '')}</span>
+      <span class="pei-arrow" style="transform:rotate(${Math.round(opts.angleDeg ?? 0)}deg)">➤</span>
+    `;
+  }
+
   public setHudHidden(hidden: boolean): void {
     this.hudHidden = hidden;
     document.body.classList.toggle('hud-hidden', hidden);
@@ -367,6 +411,12 @@ export class VillaHud {
     }
 
     this.updateFloor(currentFloor, status);
+    if (status.phase !== 'connected') {
+      this.setFollowState(false, false);
+      this.updatePartnerEdgeIndicator({ visible: false });
+    } else {
+      this.followBtnEl.classList.remove('hidden');
+    }
     if (this.roomModalOpen) {
       // NEVER destroy room modal inputs if user is typing nickname or room code!
       const active = document.activeElement;
