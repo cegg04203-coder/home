@@ -375,6 +375,35 @@ function drawDishItem(ctx: CanvasRenderingContext2D, item: FoodId, bites: number
       drawSteam(ctx, timeSec, -14);
       break;
     }
+    case 'sweet_potato': {
+      // Split-open roasted golden sweet potato with steaming caramelized flesh
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-10, -7, 20, 9);
+      ctx.fillStyle = '#7a343b'; // roasted purplish-brown skin
+      ctx.fillRect(-9, -6, 18, 7);
+      ctx.fillStyle = '#f3b23b'; // bright honey-gold flesh exposed in middle
+      ctx.fillRect(-5, -6, 10, 6);
+      ctx.fillStyle = '#ffe378';
+      ctx.fillRect(-3, -5, 6, 3);
+      drawSteam(ctx, timeSec, -13);
+      break;
+    }
+    case 'roasted_marshmallow': {
+      // Wooden bamboo skewer + two plump toasted golden-brown marshmallows
+      ctx.fillStyle = '#8b5e34';
+      ctx.fillRect(-12, -2, 24, 2);
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-7, -8, 7, 8);
+      ctx.fillRect(1, -8, 7, 8);
+      ctx.fillStyle = '#fff9ee';
+      ctx.fillRect(-6, -7, 5, 6);
+      ctx.fillRect(2, -7, 5, 6);
+      ctx.fillStyle = '#d9984c'; // toasted caramelized crust
+      ctx.fillRect(-6, -7, 5, 2);
+      ctx.fillRect(2, -7, 5, 2);
+      drawSteam(ctx, timeSec, -13);
+      break;
+    }
   }
 
   ctx.restore();

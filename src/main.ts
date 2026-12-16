@@ -12,6 +12,7 @@ import {
   HeldItem,
   Painting,
   PlayerState,
+  type SeedType,
   StickyNote,
   WorldSyncState,
 } from './types';
@@ -21,6 +22,8 @@ import { getCostumeDef } from './engine/costumeBaker';
 import { isoToTile, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap } from './data/villaMaps';
 import {
+  createDefaultBouquets,
+  createDefaultGardenPlots,
   decodeSaveCode,
   encodeSaveCode,
   exportSaveJson,
@@ -87,12 +90,14 @@ class VillaApp {
     targetFloor: FloorId;
     timer: number;
     doorTarget: number;
+    viaYardPortal?: boolean;
   } = {
     phase: 'idle',
     fromFloor: 1,
     targetFloor: 1,
     timer: 0,
     doorTarget: 0,
+    viaYardPortal: false,
   };
 
   private lastNetSyncAt = 0;
@@ -151,6 +156,8 @@ class VillaApp {
       gomoku: createInitialGomoku(),
       pictionary: createInitialPictionary(),
       memory: createMemoryGame(isChristmasActive(save.christmasMode) ? 'christmas' : 'villa', '5x6', 'bonus_turn', 1),
+      gardenPlots: save.gardenPlots,
+      harvestedBouquets: { ...save.harvestedBouquets },
       catLastPetAt: 0,
       lastWishAt: 0,
     };
@@ -267,6 +274,8 @@ class VillaApp {
     this.world.notes = imported.notes;
     this.world.calendarEvents = imported.calendarEvents;
     this.world.paintings = imported.paintings;
+    this.world.gardenPlots = imported.gardenPlots ?? createDefaultGardenPlots();
+    this.world.harvestedBouquets = { ...(imported.harvestedBouquets ?? createDefaultBouquets()) };
     savePersistedState(imported);
     this.hud?.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
     this.hud?.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -327,6 +336,8 @@ class VillaApp {
           calendarEvents: packet.world.calendarEvents ?? this.world.calendarEvents,
           christmasMode: packet.world.christmasMode ?? 'auto',
           memory: packet.world.memory ?? this.world.memory,
+          gardenPlots: packet.world.gardenPlots ?? this.world.gardenPlots,
+          harvestedBouquets: packet.world.harvestedBouquets ?? this.world.harvestedBouquets,
         };
         this.audio.applyRadioState(this.world.radio);
         this.persistLocalSave();
@@ -451,6 +462,30 @@ class VillaApp {
         this.miniGames.refresh();
         break;
       }
+      case 'GARDEN_UPDATE': {
+        this.world.gardenPlots = packet.gardenPlots;
+        this.world.harvestedBouquets = { ...packet.harvestedBouquets };
+        this.persistLocalSave();
+        this.featureModals.refreshIfOpen();
+        if (this.localPlayer.floor === 'yard') {
+          this.renderer.spawnBurst(17.7, 8.1, 'sparkle', 8);
+        }
+        break;
+      }
+      case 'CAMPFIRE_ROAST': {
+        if (this.localPlayer.floor === 'yard') {
+          this.renderer.spawnBurst(7.4, 18.0, 'heart', 6);
+          this.renderer.spawnBurst(7.4, 18.0, 'sparkle', 6);
+        }
+        const label =
+          packet.item === 'sweet_potato'
+            ? '烤好了一块流蜜炭火烤红薯 🍠'
+            : packet.item === 'roasted_marshmallow'
+              ? '烤好了一串金黄拉丝棉花糖 🍡'
+              : '正在庭院篝火旁烤火取暖 🔥';
+        this.toast(`🔥 ${packet.byName} ${label}`);
+        break;
+      }
       case 'CAT_PET': {
         this.world.catLastPetAt = packet.at;
         this.audio.playCatPurr();
@@ -482,6 +517,8 @@ class VillaApp {
       onSendChat: (text) => this.sendChat(text),
       onEmote: (emote) => this.triggerEmote(emote),
       onPrimaryAction: () => this.triggerPrimaryAction(),
+      onEatHeldItem: () => this.eatHeldItemDirectly(),
+      onOpenFloorSwitcher: () => this.featureModals.openElevator(),
       onToggleFollow: () => this.toggleFollowPartner(),
       onEatAtTable: () => {
         this.takeBiteAtTable();
@@ -648,17 +685,25 @@ class VillaApp {
       getCalendarEvents: () => this.world.calendarEvents,
       getChristmasMode: () => this.world.christmasMode,
       getPaintings: () => this.world.paintings,
+      getGardenState: () => ({
+        plots: this.world.gardenPlots,
+        bouquets: this.world.harvestedBouquets,
+      }),
       getEnv: () => ({
         timeOfDay: this.world.timeOfDay,
         weather: this.world.weather,
         autoTimeOfDay: this.world.autoTimeOfDay,
       }),
-      onSelectFloor: (floor) => this.startElevatorTravel(floor),
+      onSelectFloor: (floor) => this.startElevatorTravel(floor, floor === 'yard' || this.localPlayer.floor === 'yard'),
       onElevatorClose: () => {
         if (this.elevatorAnim.phase === 'idle') {
           this.elevatorAnim.doorTarget = 0;
         }
       },
+      onGardenPlant: (plotIndex, seed) => this.plantGardenSeed(plotIndex, seed),
+      onGardenWater: (plotIndex) => this.waterGardenPlot(plotIndex),
+      onGardenHarvest: (plotIndex) => this.harvestGardenPlot(plotIndex),
+      onCampfireRoast: (kind) => this.handleCampfireAction(kind),
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
         this.persistLocalSave();
@@ -1263,6 +1308,18 @@ class VillaApp {
         this.audio.playElevatorDing(false);
         this.featureModals.openElevator();
         break;
+      case 'portal_to_yard':
+        this.startElevatorTravel('yard', true);
+        break;
+      case 'portal_to_f1':
+        this.startElevatorTravel(1, true);
+        break;
+      case 'campfire':
+        this.featureModals.openCampfire();
+        break;
+      case 'garden_plot':
+        this.featureModals.openGardenPlot(furn.plotIndex ?? 0);
+        break;
       case 'radio':
         this.featureModals.openRadio();
         break;
@@ -1395,19 +1452,163 @@ class VillaApp {
         this.audio.playPop(520);
         this.syncPlayerNow(true);
         const isDiningChair = chosen.id === 'f1_chair_nw' || chosen.id === 'f1_chair_se';
+        const isYardSwing = chosen.id === 'yard_swing_left' || chosen.id === 'yard_swing_right';
+        if (isYardSwing) {
+          this.localPlayer.bubbleText = '晚风吹着秋千轻轻晃，好惬意呀～ 🌿';
+          this.localPlayer.bubbleUntil = Date.now() + 4200;
+          this.localPlayer.emote = 'happy';
+          this.localPlayer.emoteUntil = Date.now() + 3000;
+          this.renderer.spawnBurst(5.6, 12.2, 'heart', 5);
+          this.syncPlayerNow(true);
+        }
         this.toast(
           chosen.kind === 'sleep'
             ? `🛏️ 已钻进被窝（${chosen.label}），按任意方向键或 E 安全起身`
             : isDiningChair
               ? `🍽️ 已在餐椅面对面落座（${chosen.label}）！右下角可「品尝美食」或切换「面对面餐桌视角」～`
-              : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
+              : isYardSwing
+                ? `🌿 已坐上双人木藤秋千（${chosen.label}），正伴着微风轻轻摇曳～`
+                : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
         );
         break;
       }
     }
   }
 
-  private startElevatorTravel(targetFloor: FloorId): void {
+  private plantGardenSeed(plotIndex: number, seed: SeedType): void {
+    const names: Record<SeedType, string> = {
+      sunflower: '🌻 暖阳向日葵',
+      tulip: '🌷 蜜桃郁金香',
+      lavender: '💜 晚风薰衣草',
+      holly: '🎄 圣诞冬青花',
+    };
+    this.world.gardenPlots = this.world.gardenPlots.map((p) =>
+      p.plotIndex === plotIndex
+        ? {
+            plotIndex,
+            seed,
+            stage: 0,
+            waterCount: 0,
+            plantedBy: this.localPlayer.name,
+            updatedAt: Date.now(),
+          }
+        : p
+    );
+    this.audio.playPop(620);
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 8);
+    this.persistLocalSave();
+    this.network.send({
+      type: 'GARDEN_UPDATE',
+      gardenPlots: this.world.gardenPlots,
+      harvestedBouquets: this.world.harvestedBouquets,
+    });
+    this.toast(`🌱 已在 ${plotIndex + 1} 号花圃播下「${names[seed]}」种子！快提水壶浇水吧～`);
+  }
+
+  private waterGardenPlot(plotIndex: number): void {
+    const plot = this.world.gardenPlots.find((p) => p.plotIndex === plotIndex);
+    if (!plot || !plot.seed || plot.stage >= 3) return;
+    const nextStage = Math.min(3, plot.stage + 1) as 0 | 1 | 2 | 3;
+    this.world.gardenPlots = this.world.gardenPlots.map((p) =>
+      p.plotIndex === plotIndex
+        ? { ...p, stage: nextStage, waterCount: p.waterCount + 1, updatedAt: Date.now() }
+        : p
+    );
+    if (nextStage === 3) {
+      this.audio.playCelebration();
+      this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 16);
+      this.toast(`💐 ${plotIndex + 1} 号花圃盛开啦！点击即可采摘花束摆件～`);
+    } else {
+      this.audio.playPop(540 + nextStage * 90);
+      this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 10);
+      this.toast(nextStage === 1 ? '🚿 浇水成功！嫩绿小芽破土而出啦 🌿' : '🚿 浇水成功！花朵已经含苞待放 🌷');
+    }
+    this.persistLocalSave();
+    this.network.send({
+      type: 'GARDEN_UPDATE',
+      gardenPlots: this.world.gardenPlots,
+      harvestedBouquets: this.world.harvestedBouquets,
+    });
+  }
+
+  private harvestGardenPlot(plotIndex: number): void {
+    const plot = this.world.gardenPlots.find((p) => p.plotIndex === plotIndex);
+    if (!plot || !plot.seed || plot.stage < 3) return;
+    const seed = plot.seed;
+    const names: Record<SeedType, string> = {
+      sunflower: '🌻 暖阳向日葵',
+      tulip: '🌷 蜜桃郁金香',
+      lavender: '💜 晚风薰衣草',
+      holly: '🎄 圣诞冬青花',
+    };
+    this.world.harvestedBouquets = {
+      ...this.world.harvestedBouquets,
+      [seed]: (this.world.harvestedBouquets[seed] ?? 0) + 1,
+    };
+    this.world.gardenPlots = this.world.gardenPlots.map((p) =>
+      p.plotIndex === plotIndex
+        ? { plotIndex, seed: null, stage: 0, waterCount: 0, plantedBy: '', updatedAt: Date.now() }
+        : p
+    );
+    this.audio.playCelebration();
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 8);
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 18);
+    this.localPlayer.bubbleText = `采摘了一束${names[seed]}！💐`;
+    this.localPlayer.bubbleUntil = Date.now() + 4200;
+    this.persistLocalSave();
+    this.network.send({
+      type: 'GARDEN_UPDATE',
+      gardenPlots: this.world.gardenPlots,
+      harvestedBouquets: this.world.harvestedBouquets,
+    });
+    this.syncPlayerNow(true);
+    this.broadcastSystemNotice(`💐 ${this.localPlayer.name} 在玻璃花房采摘了一束「${names[seed]}」花束摆件！`);
+    this.toast(`💐 已采摘「${names[seed]}」存入花束收藏（自动同步云存档）！`);
+  }
+
+  private handleCampfireAction(kind: 'sweet_potato' | 'roasted_marshmallow' | 'warm'): void {
+    this.renderer.spawnBurst(7.4, 18.0, 'sparkle', 10);
+    this.renderer.spawnBurst(7.4, 18.0, 'heart', 6);
+    if (kind === 'warm') {
+      this.audio.playPop(620);
+      this.localPlayer.bubbleText = '围在篝火旁烤烤手，浑身都暖呼呼的 🔥';
+      this.localPlayer.bubbleUntil = Date.now() + 4400;
+      this.localPlayer.emote = 'happy';
+      this.localPlayer.emoteUntil = Date.now() + 3000;
+      this.network.send({ type: 'CAMPFIRE_ROAST', byName: this.localPlayer.name, item: 'warm' });
+      this.syncPlayerNow(true);
+      this.toast('🔥 篝火暖意融融，整个人都被治愈啦～');
+      return;
+    }
+
+    this.localPlayer.heldItem = kind;
+    this.audio.playCelebration();
+    const def = getFoodDef(kind);
+    this.localPlayer.bubbleText =
+      kind === 'sweet_potato' ? '刚出炉的流蜜烤红薯，好香呀 🍠' : '烤出焦糖金黄外壳的棉花糖 🍡';
+    this.localPlayer.bubbleUntil = Date.now() + 4400;
+    this.network.send({ type: 'CAMPFIRE_ROAST', byName: this.localPlayer.name, item: kind });
+    this.syncPlayerNow(true);
+    this.toast(`${def.icon} 「${def.name}」烤好啦！点击右下角「😋 直接品尝」即可趁热享用～`);
+  }
+
+  private eatHeldItemDirectly(): void {
+    if (this.localPlayer.heldItem === 'none') return;
+    const def = getFoodDef(this.localPlayer.heldItem);
+    this.localPlayer.heldItem = 'none';
+    const reaction = def.eatReactions[Math.floor(Math.random() * def.eatReactions.length)] ?? `好美味的${def.name}！`;
+    this.localPlayer.bubbleText = reaction;
+    this.localPlayer.bubbleUntil = Date.now() + 4600;
+    this.localPlayer.emote = 'heart';
+    this.localPlayer.emoteUntil = Date.now() + 3000;
+    this.audio.playCelebration();
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 7);
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 6);
+    this.syncPlayerNow(true);
+    this.toast(`${def.icon} 趁热享用了「${def.name}」，幸福感满满！`);
+  }
+
+  private startElevatorTravel(targetFloor: FloorId, viaYardPortal = false): void {
     if (this.isElevatorBusy() || this.localPlayer.floor === targetFloor) return;
     this.standUpIfSeated();
     this.clickTarget = null;
@@ -1418,6 +1619,7 @@ class VillaApp {
       targetFloor,
       timer: 0,
       doorTarget: 0,
+      viaYardPortal: viaYardPortal || targetFloor === 'yard' || this.localPlayer.floor === 'yard',
     };
     this.renderer.elevatorVis = {
       doorOpen: this.renderer.elevatorVis.doorOpen,
@@ -1463,17 +1665,24 @@ class VillaApp {
 
     if (ev.phase === 'travel_hold') {
       ev.timer += dt;
-      const span = Math.abs(ev.targetFloor - ev.fromFloor);
-      const stepDir = ev.targetFloor > ev.fromFloor ? 1 : -1;
       const frac = Math.min(1, ev.timer / 0.48);
-      const stepped = Math.round(ev.fromFloor + stepDir * span * frac) as FloorId;
-      vis.displayFloor = stepped;
+      if (ev.fromFloor === 'yard' || ev.targetFloor === 'yard') {
+        vis.displayFloor = frac < 0.5 ? ev.fromFloor : ev.targetFloor;
+      } else {
+        const span = Math.abs(ev.targetFloor - ev.fromFloor);
+        const stepDir = ev.targetFloor > ev.fromFloor ? 1 : -1;
+        vis.displayFloor = Math.round(ev.fromFloor + stepDir * span * frac) as FloorId;
+      }
 
       if (ev.timer >= 0.48) {
         const destMap = getFloorMap(ev.targetFloor);
         this.localPlayer.floor = ev.targetFloor;
-        this.localPlayer.x = destMap.elevatorArrivalPos.x;
-        this.localPlayer.y = destMap.elevatorArrivalPos.y;
+        const arrival =
+          ev.viaYardPortal && ev.targetFloor === 1 && destMap.yardReturnPos
+            ? destMap.yardReturnPos
+            : destMap.elevatorArrivalPos;
+        this.localPlayer.x = arrival.x;
+        this.localPlayer.y = arrival.y;
         this.localPlayer.dir = 'SE';
         this.localPlayer.pose = 'idle';
         this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
@@ -1481,7 +1690,11 @@ class VillaApp {
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.syncPlayerNow(true);
         this.audio.playElevatorDing(true);
-        this.toast(`✨ 叮～ 已抵达 ${destMap.title}`);
+        this.toast(
+          ev.targetFloor === 'yard'
+            ? '🌿 推开大门，已步入「户外 · 庭院与玻璃花房」'
+            : `✨ 已抵达 ${destMap.title}`
+        );
         ev.phase = 'fade_in';
         ev.timer = 0;
       }
@@ -1672,6 +1885,8 @@ class VillaApp {
       notes: this.world.notes,
       calendarEvents: this.world.calendarEvents,
       paintings: this.world.paintings,
+      gardenPlots: this.world.gardenPlots,
+      harvestedBouquets: { ...this.world.harvestedBouquets },
     };
   }
 
@@ -1946,6 +2161,7 @@ class VillaApp {
         1: '1F 客厅',
         2: '2F 主卧',
         3: '3F 露台',
+        yard: '🌿 庭院',
       };
       this.hud.updatePartnerEdgeIndicator({
         visible: true,

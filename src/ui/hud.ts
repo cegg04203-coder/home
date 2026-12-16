@@ -26,6 +26,8 @@ export interface HudCallbacks {
   onSendChat: (text: string) => void;
   onEmote: (emote: EmoteId) => void;
   onPrimaryAction: () => void;
+  onEatHeldItem: () => void;
+  onOpenFloorSwitcher: () => void;
   onToggleFollow: () => void;
   onEatAtTable: () => void;
   onClearEmptyPlates: () => void;
@@ -73,6 +75,7 @@ export class VillaHud {
   private clearPlatesBtnEl!: HTMLButtonElement;
   private fpDiningBtnEl!: HTMLButtonElement;
   private heldBadgeEl!: HTMLDivElement;
+  private eatHeldBtnEl!: HTMLButtonElement;
   private restoreHudBtn!: HTMLButtonElement;
   private roomModalOverlay!: HTMLDivElement;
   private roomModalCard!: HTMLDivElement;
@@ -111,7 +114,7 @@ export class VillaHud {
     this.root.innerHTML = `
       <div class="hud-top">
         <div class="hud-group hud-row-1">
-          <div class="hud-pill" id="hud-floor-pill">🏠 1F · 客厅与开放厨房</div>
+          <button type="button" class="hud-pill hud-floor-btn" id="hud-floor-pill" title="点击切换楼层或前往户外庭院">🏠 1F · 客厅与开放厨房</button>
           <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
           <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历、节日倒计时与圣诞氛围设置">📅 日历</button>
         </div>
@@ -163,7 +166,10 @@ export class VillaHud {
       </div>
 
       <div class="action-dock">
-        <div class="held-badge hidden" id="held-badge"></div>
+        <div class="held-row">
+          <div class="held-badge hidden" id="held-badge"></div>
+          <button type="button" class="dining-action-btn eat hidden" id="eat-held-btn">😋 直接品尝</button>
+        </div>
         <div class="dining-dock-row hidden" id="dining-dock-row">
           <button type="button" class="dining-action-btn eat" id="dining-eat-btn">🍽️ 品尝面前美食</button>
           <button type="button" class="dining-action-btn clear hidden" id="dining-clear-btn">🧹 收拾空盘</button>
@@ -190,10 +196,12 @@ export class VillaHud {
     this.clearPlatesBtnEl = this.root.querySelector('#dining-clear-btn')!;
     this.fpDiningBtnEl = this.root.querySelector('#dining-fp-btn')!;
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
+    this.eatHeldBtnEl = this.root.querySelector('#eat-held-btn')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
     this.joyZone = this.root.querySelector('#joystick-zone')!;
     this.joyKnob = this.root.querySelector('#joystick-knob')!;
 
+    this.floorPillEl.addEventListener('click', () => this.cb.onOpenFloorSwitcher());
     this.root.querySelector('#hud-time-btn')!.addEventListener('click', () => this.cb.onOpenEnvControl());
     this.root.querySelector('#hud-cal-btn')!.addEventListener('click', () => this.cb.onOpenCalendar());
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
@@ -204,6 +212,7 @@ export class VillaHud {
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
     this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
     this.actionBtnEl.addEventListener('click', () => this.cb.onPrimaryAction());
+    this.eatHeldBtnEl.addEventListener('click', () => this.cb.onEatHeldItem());
     this.eatBtnEl.addEventListener('click', () => this.cb.onEatAtTable());
     this.clearPlatesBtnEl.addEventListener('click', () => this.cb.onClearEmptyPlates());
     this.fpDiningBtnEl.addEventListener('click', () => this.cb.onOpenDiningView());
@@ -360,19 +369,29 @@ export class VillaHud {
     const compact = window.innerWidth < 768;
     if (compact) {
       const shortName =
-        floor === 0 ? '🕯️ B1 地下' : floor === 1 ? '🏠 1F 客厅' : floor === 2 ? '🏡 2F 主卧' : '✨ 3F 露台';
+        floor === 'yard'
+          ? '🌿 庭院花房'
+          : floor === 0
+            ? '🕯️ B1 地下'
+            : floor === 1
+              ? '🏠 1F 客厅'
+              : floor === 2
+                ? '🏡 2F 主卧'
+                : '✨ 3F 露台';
       const partnerTag = status.phase === 'connected' ? `·伙${formatFloorCode(status.remoteFloor)}` : '';
       this.floorPillEl.textContent = `${shortName}${partnerTag}`;
       return;
     }
     const label =
-      floor === 0
-        ? '🕯️ B1 · 私密地下听音收藏室'
-        : floor === 1
-          ? '🏠 1F · 客厅与开放厨房'
-          : floor === 2
-            ? '🏡 2F · 主卧、画廊与阳台'
-            : '✨ 3F · 阁楼书房与观星露台';
+      floor === 'yard'
+        ? '🌿 户外 · 庭院与玻璃花房'
+        : floor === 0
+          ? '🕯️ B1 · 私密地下听音收藏室'
+          : floor === 1
+            ? '🏠 1F · 客厅与开放厨房'
+            : floor === 2
+              ? '🏡 2F · 主卧、画廊与阳台'
+              : '✨ 3F · 阁楼书房与观星露台';
     const partnerTag =
       status.phase === 'connected'
         ? ` ｜ 伙伴在 ${formatFloorCode(status.remoteFloor)}`
@@ -449,10 +468,12 @@ export class VillaHud {
     this.actionBtnEl.textContent = label;
     if (heldItem !== 'none') {
       const def = getFoodDef(heldItem);
-      this.heldBadgeEl.textContent = `${def.icon} 手持：${def.name}（走到餐桌按 E 摆盘）`;
+      this.heldBadgeEl.textContent = `${def.icon} 手持：${def.name}`;
       this.heldBadgeEl.classList.remove('hidden');
+      this.eatHeldBtnEl.classList.remove('hidden');
     } else {
       this.heldBadgeEl.classList.add('hidden');
+      this.eatHeldBtnEl.classList.add('hidden');
     }
 
     if (dining?.seatedAtDining) {

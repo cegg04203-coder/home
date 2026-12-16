@@ -26,6 +26,7 @@ export interface FloorMapConfig {
   subtitle: string;
   spawnPos: Vec2;
   elevatorArrivalPos: Vec2;
+  yardReturnPos?: Vec2;
   bounds: { minX: number; maxX: number; minY: number; maxY: number };
   zones: FloorZoneRect[];
   windows: Array<{ wall: 'right' | 'left'; start: number; end: number }>;
@@ -34,6 +35,7 @@ export interface FloorMapConfig {
   hasBalconyRailing?: boolean;
   hasStringLights?: boolean;
   isBasement?: boolean;
+  isOutdoor?: boolean;
 }
 
 export const FLOOR_1_MAP: FloorMapConfig = {
@@ -43,6 +45,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
   subtitle: '客厅、茶几五子棋/你画我猜、厨房餐厅、复古收音机、落地窗与橘猫',
   spawnPos: { x: 7.4, y: 10.6 },
   elevatorArrivalPos: { x: 11.2, y: 4.8 },
+  yardReturnPos: { x: 4.6, y: 3.6 },
   bounds: { minX: 1.0, maxX: 23.0, minY: 1.0, maxY: 23.0 },
   zones: [
     { kind: 'rug_entry', x: 1.6, y: 3.2, w: 3.4, h: 4.2 },
@@ -60,6 +63,17 @@ export const FLOOR_1_MAP: FloorMapConfig = {
   ],
   furniture: [
     // === 1. 玄关与复古收音机 ===
+    {
+      id: 'f1_yard_portal',
+      floor: 1,
+      spriteKey: 'portal_mat_out',
+      label: '走出大门 · 前往庭院',
+      x: 4.5,
+      y: 2.3,
+      footYOffset: -36,
+      interaction: 'portal_to_yard',
+      interactionRadius: 2.7,
+    },
     {
       id: 'f1_plant_entry',
       floor: 1,
@@ -1231,9 +1245,224 @@ export const FLOOR_B1_MAP: FloorMapConfig = {
   ],
 };
 
-export const ALL_FLOOR_MAPS: FloorMapConfig[] = [FLOOR_B1_MAP, FLOOR_1_MAP, FLOOR_2_MAP, FLOOR_3_MAP];
+export const FLOOR_YARD_MAP: FloorMapConfig = {
+  floor: 'yard',
+  title: '户外 · 庭院与玻璃花房',
+  shortTitle: '🌿 庭院花房',
+  subtitle: '石板小径、锦鲤池塘、双人木藤秋千、篝火烤炉与玻璃温室花房',
+  spawnPos: { x: 4.8, y: 5.2 },
+  elevatorArrivalPos: { x: 4.8, y: 5.2 },
+  bounds: { minX: 1.2, maxX: 22.8, minY: 1.2, maxY: 22.8 },
+  zones: [],
+  windows: [],
+  isOutdoor: true,
+  furniture: [
+    {
+      id: 'yard_gate_home',
+      floor: 'yard',
+      spriteKey: 'yard_gate',
+      label: '返回 1F 客厅（推开庭院大门）',
+      x: 4.4,
+      y: 2.2,
+      occluder: true,
+      interaction: 'portal_to_f1',
+      interactionRadius: 2.9,
+      colliders: [{ x: 3.6, y: 1.4, w: 1.6, h: 1.2 }],
+    },
+    {
+      id: 'yard_swing',
+      floor: 'yard',
+      spriteKey: 'yard_swing',
+      label: '双人木藤秋千（并排摇曳赏景）',
+      x: 5.6,
+      y: 12.2,
+      footYOffset: -14,
+      occluder: false,
+      interaction: 'seat',
+      interactionRadius: 3.1,
+      colliders: [{ x: 4.2, y: 11.4, w: 2.8, h: 1.5 }],
+      seats: [
+        {
+          id: 'yard_swing_left',
+          kind: 'sit',
+          seatPos: { x: 5.1, y: 12.5 },
+          exitPos: { x: 5.2, y: 14.3 },
+          dir: 'SE',
+          label: '木藤秋千左侧',
+          drawOffsetX: -4,
+          drawOffsetY: -10,
+        },
+        {
+          id: 'yard_swing_right',
+          kind: 'sit',
+          seatPos: { x: 6.2, y: 11.7 },
+          exitPos: { x: 6.9, y: 13.9 },
+          dir: 'SE',
+          label: '木藤秋千右侧',
+          drawOffsetX: 2,
+          drawOffsetY: -10,
+        },
+      ],
+    },
+    {
+      id: 'yard_campfire',
+      floor: 'yard',
+      spriteKey: 'yard_campfire',
+      label: '露天篝火烤炉（烤红薯 / 烤棉花糖取暖）',
+      x: 7.4,
+      y: 18.0,
+      occluder: false,
+      lightKey: 'fireplace',
+      interaction: 'campfire',
+      interactionRadius: 3.0,
+      colliders: [{ x: 6.4, y: 17.1, w: 2.0, h: 1.8 }],
+    },
+    {
+      id: 'yard_log_bench',
+      floor: 'yard',
+      spriteKey: 'yard_log_bench',
+      label: '篝火原木凳（围炉取暖）',
+      x: 4.6,
+      y: 18.8,
+      footYOffset: -8,
+      interaction: 'seat',
+      interactionRadius: 2.5,
+      colliders: [{ x: 3.9, y: 18.2, w: 1.5, h: 1.3 }],
+      seats: [
+        {
+          id: 'yard_bench_seat',
+          kind: 'sit',
+          seatPos: { x: 4.6, y: 18.8 },
+          exitPos: { x: 5.8, y: 20.4 },
+          dir: 'SE',
+          label: '篝火原木凳',
+          drawOffsetY: -8,
+        },
+      ],
+    },
+    {
+      id: 'yard_koi_pond_bounds',
+      floor: 'yard',
+      spriteKey: 'invisible_hotspot',
+      label: '像素锦鲤池塘',
+      x: 16.6,
+      y: 18.6,
+      colliders: [{ x: 14.4, y: 17.0, w: 4.4, h: 3.2 }],
+    },
+    {
+      id: 'yard_plot_0',
+      floor: 'yard',
+      spriteKey: 'garden_plot',
+      label: '玻璃花房 · 1号花圃（播种 / 浇水 / 采摘）',
+      x: 16.2,
+      y: 6.2,
+      plotIndex: 0,
+      interaction: 'garden_plot',
+      interactionRadius: 2.6,
+      colliders: [{ x: 15.5, y: 5.6, w: 1.4, h: 1.2 }],
+    },
+    {
+      id: 'yard_plot_1',
+      floor: 'yard',
+      spriteKey: 'garden_plot',
+      label: '玻璃花房 · 2号花圃（播种 / 浇水 / 采摘）',
+      x: 19.2,
+      y: 6.2,
+      plotIndex: 1,
+      interaction: 'garden_plot',
+      interactionRadius: 2.6,
+      colliders: [{ x: 18.5, y: 5.6, w: 1.4, h: 1.2 }],
+    },
+    {
+      id: 'yard_plot_2',
+      floor: 'yard',
+      spriteKey: 'garden_plot',
+      label: '玻璃花房 · 3号花圃（播种 / 浇水 / 采摘）',
+      x: 16.2,
+      y: 10.0,
+      plotIndex: 2,
+      interaction: 'garden_plot',
+      interactionRadius: 2.6,
+      colliders: [{ x: 15.5, y: 9.4, w: 1.4, h: 1.2 }],
+    },
+    {
+      id: 'yard_plot_3',
+      floor: 'yard',
+      spriteKey: 'garden_plot',
+      label: '玻璃花房 · 4号花圃（播种 / 浇水 / 采摘）',
+      x: 19.2,
+      y: 10.0,
+      plotIndex: 3,
+      interaction: 'garden_plot',
+      interactionRadius: 2.6,
+      colliders: [{ x: 18.5, y: 9.4, w: 1.4, h: 1.2 }],
+    },
+    {
+      id: 'yard_lantern_1',
+      floor: 'yard',
+      spriteKey: 'yard_lantern',
+      label: '庭院木柱路灯',
+      x: 10.2,
+      y: 6.2,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 9.8, y: 5.8, w: 0.8, h: 0.8 }],
+    },
+    {
+      id: 'yard_lantern_2',
+      floor: 'yard',
+      spriteKey: 'yard_lantern',
+      label: '池畔暖光路灯',
+      x: 11.4,
+      y: 15.4,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 11.0, y: 15.0, w: 0.8, h: 0.8 }],
+    },
+    {
+      id: 'yard_lantern_3',
+      floor: 'yard',
+      spriteKey: 'yard_lantern',
+      label: '秋千暖光路灯',
+      x: 2.8,
+      y: 9.8,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 2.4, y: 9.4, w: 0.8, h: 0.8 }],
+    },
+    {
+      id: 'yard_tree_1',
+      floor: 'yard',
+      spriteKey: 'yard_tree',
+      label: '庭院四季松树',
+      x: 2.3,
+      y: 5.8,
+      occluder: true,
+      colliders: [{ x: 1.7, y: 5.2, w: 1.2, h: 1.2 }],
+    },
+    {
+      id: 'yard_tree_2',
+      floor: 'yard',
+      spriteKey: 'yard_tree',
+      label: '花房旁常青树',
+      x: 21.6,
+      y: 16.2,
+      occluder: true,
+      colliders: [{ x: 21.0, y: 15.6, w: 1.2, h: 1.2 }],
+    },
+  ],
+};
+
+export const ALL_FLOOR_MAPS: FloorMapConfig[] = [
+  FLOOR_B1_MAP,
+  FLOOR_YARD_MAP,
+  FLOOR_1_MAP,
+  FLOOR_2_MAP,
+  FLOOR_3_MAP,
+];
 
 export function getFloorMap(floor: FloorId): FloorMapConfig {
+  if (floor === 'yard') return FLOOR_YARD_MAP;
   if (floor === 0) return FLOOR_B1_MAP;
   if (floor === 2) return FLOOR_2_MAP;
   if (floor === 3) return FLOOR_3_MAP;

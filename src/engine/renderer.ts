@@ -1,5 +1,6 @@
 import {
   formatFloorCode,
+  getFloorOrder,
   type CharacterId,
   type CostumeId,
   type Dir8,
@@ -14,6 +15,19 @@ import {
   type WeatherType,
   type WorldSyncState,
 } from '../types';
+import {
+  drawGardenPlot,
+  drawGreenhouseGlassOverlay,
+  drawPortalMat,
+  drawYardCampfire,
+  drawYardGate,
+  drawYardKoiPondDynamic,
+  drawYardLantern,
+  drawYardLogBench,
+  drawYardStaticShell,
+  drawYardSwing,
+  drawYardTree,
+} from './yardRenderer';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
 import { drawPixelFood } from './foodRenderer';
@@ -348,21 +362,32 @@ export class VillaRenderer {
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-Math.round(this.camX), -Math.round(this.camY));
 
-    // 2-5. Cached static architectural shell (framing, walls, gallery frames, 24x24 floors, light shafts)
+    // 2-5. Cached static architectural shell (indoor room OR outdoor yard/greenhouse!)
     this.drawStaticShellCached(ctx, map, world, xmasOn);
 
-    // 2b. Animated window panes & flickering B1 wall sconces drawn cleanly over cached wall shell
-    if (map.isBasement) {
-      this.drawBasementWallSconces(ctx, timeSec);
-    }
-    for (const win of map.windows) {
-      this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
+    // 2b. Animated window panes / B1 sconces / Yard swimming koi & rain ripples
+    if (map.isOutdoor) {
+      drawYardKoiPondDynamic(ctx, world.weather, timeSec);
+    } else {
+      if (map.isBasement) {
+        this.drawBasementWallSconces(ctx, timeSec);
+      }
+      for (const win of map.windows) {
+        this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
+      }
     }
 
     // 6. Y-Sorted 2.5D entities (furniture, elevator, telescope, double bed + blanket, table items, players)
     const occluderBoxes: ScreenBox[] = [];
     const drawnChars: DrawnCharMeta[] = [];
     const drawQueue: Array<{ footY: number; draw: () => void }> = [];
+
+    const swingOccupied =
+      floor === 'yard' &&
+      ((localPlayer.seatId === 'yard_swing_left' || localPlayer.seatId === 'yard_swing_right') ||
+        (remotePlayer?.floor === 'yard' &&
+          (remotePlayer.seatId === 'yard_swing_left' || remotePlayer.seatId === 'yard_swing_right')));
+    const isSnow = world.weather === 'snow';
 
     for (const furn of map.furniture) {
       if (furn.spriteKey === 'invisible_hotspot') continue;
@@ -392,6 +417,23 @@ export class VillaRenderer {
             box = this.drawChristmasTree(ctx, iso, isHighlighted, timeSec, world.timeOfDay);
           } else if (furn.spriteKey === 'chair_nw_base') {
             box = this.drawDiningChairNwBase(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'portal_mat_out') {
+            box = drawPortalMat(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'yard_gate') {
+            box = drawYardGate(ctx, iso, isHighlighted, timeSec, isSnow);
+          } else if (furn.spriteKey === 'yard_swing') {
+            box = drawYardSwing(ctx, iso, isHighlighted, swingOccupied, timeSec, isSnow);
+          } else if (furn.spriteKey === 'yard_campfire') {
+            box = drawYardCampfire(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'yard_log_bench') {
+            box = drawYardLogBench(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'yard_lantern') {
+            box = drawYardLantern(ctx, iso, world.timeOfDay, timeSec, isSnow);
+          } else if (furn.spriteKey === 'yard_tree') {
+            box = drawYardTree(ctx, iso, isSnow);
+          } else if (furn.spriteKey === 'garden_plot') {
+            const plot = world.gardenPlots.find((p) => p.plotIndex === furn.plotIndex);
+            box = drawGardenPlot(ctx, iso, plot, isHighlighted, timeSec);
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
             // Subtle festive pine garland on 1F living room fireplace mantel when Christmas is active!
@@ -493,7 +535,13 @@ export class VillaRenderer {
       }
     }
 
-    // 8. 3F Warm Fairy String Lights & 2F Festive Holiday Garland + Shooting Stars + Balcony Weather
+    // 8. Outdoor Greenhouse Glass Roof + Fairy Lights / Balcony Weather / Particles
+    if (map.isOutdoor) {
+      drawGreenhouseGlassOverlay(ctx, world.timeOfDay, world.weather, timeSec);
+      if (world.weather !== 'clear') {
+        this.drawOutdoorWeatherOverlay(ctx, world.weather, timeSec);
+      }
+    }
     if (map.hasStringLights) {
       this.drawTerraceStringLights(ctx, timeSec, world.timeOfDay, xmasOn);
     } else if (floor === 2 && xmasOn) {
@@ -540,9 +588,9 @@ export class VillaRenderer {
     ctx.globalAlpha = Math.min(1, alpha * 1.15);
     const cx = viewW * 0.5;
     const cy = viewH * 0.5;
-    const arrow = this.elevatorVis.toFloor > this.elevatorVis.fromFloor ? '▲' : '▼';
+    const isYardTrip = this.elevatorVis.toFloor === 'yard' || this.elevatorVis.fromFloor === 'yard';
+    const arrow = getFloorOrder(this.elevatorVis.toFloor) >= getFloorOrder(this.elevatorVis.fromFloor) ? '▲' : '▼';
 
-    // Vintage brass elevator dial badge
     ctx.fillStyle = '#3a2418';
     ctx.strokeStyle = '#d9ae62';
     ctx.lineWidth = 3;
@@ -553,12 +601,20 @@ export class VillaRenderer {
     ctx.fillStyle = '#f8dfa4';
     ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('⬆️ 暖木别墅电梯运行中', cx, cy - 18);
+    ctx.fillText(
+      this.elevatorVis.toFloor === 'yard'
+        ? '🌿 正推开大门前往户外庭院'
+        : isYardTrip
+          ? '🏠 正从庭院返回暖木别墅'
+          : '⬆️ 暖木别墅电梯运行中',
+      cx,
+      cy - 18
+    );
 
     ctx.fillStyle = '#fff8e8';
-    ctx.font = 'bold 28px ui-monospace, monospace';
+    ctx.font = 'bold 26px ui-monospace, monospace';
     ctx.fillText(
-      `${formatFloorCode(this.elevatorVis.displayFloor)}  ${arrow}  ${formatFloorCode(this.elevatorVis.toFloor)}`,
+      `${formatFloorCode(this.elevatorVis.displayFloor)}  ${isYardTrip ? '→' : arrow}  ${formatFloorCode(this.elevatorVis.toFloor)}`,
       cx,
       cy + 20
     );
@@ -635,9 +691,13 @@ export class VillaRenderer {
       sctx.translate(-originX, -originY);
 
       this.drawArchitecturalFraming(sctx, world.timeOfDay);
-      this.drawBackWallsStatic(sctx, map, world);
-      this.drawInteriorFloors(sctx, map, world, 0);
-      this.drawWindowLightShafts(sctx, map, world);
+      if (map.isOutdoor) {
+        drawYardStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);
+      } else {
+        this.drawBackWallsStatic(sctx, map, world);
+        this.drawInteriorFloors(sctx, map, world, 0);
+        this.drawWindowLightShafts(sctx, map, world);
+      }
 
       sctx.restore();
       this.staticLayerKey = key;
@@ -1801,6 +1861,10 @@ export class VillaRenderer {
         if (s) {
           offX = s.drawOffsetX ?? 0;
           offY = s.drawOffsetY ?? 0;
+          if (s.id === 'yard_swing_left' || s.id === 'yard_swing_right') {
+            offX += Math.sin(timeSec * 2.1) * 5.5;
+            offY -= Math.abs(Math.sin(timeSec * 2.1)) * 2;
+          }
           break;
         }
       }
@@ -2223,6 +2287,45 @@ export class VillaRenderer {
         const x = minX + ((((d.x + Math.sin(timeSec * 1.6 + d.drift) * 22) % spanW) + spanW) % spanW);
         const y = minY + ((((d.y + timeSec * 45 * d.speed) % spanH) + spanH) % spanH);
         ctx.fillRect(Math.round(x), Math.round(y), 3, 3);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawOutdoorWeatherOverlay(
+    ctx: CanvasRenderingContext2D,
+    weather: WeatherType,
+    timeSec: number
+  ): void {
+    const minX = -780;
+    const maxX = 780;
+    const minY = -120;
+    const maxY = 780;
+    const spanW = maxX - minX;
+    const spanH = maxY - minY;
+
+    ctx.save();
+    if (weather === 'rain') {
+      ctx.strokeStyle = 'rgba(206, 232, 255, 0.52)';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 110; i++) {
+        const d = this.weatherDrops[i % this.weatherDrops.length];
+        const x = minX + ((((d.x + timeSec * 52) % spanW) + spanW) % spanW);
+        const y = minY + ((((d.y + timeSec * 330 * d.speed) % spanH) + spanH) % spanH);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 4, y + d.len);
+        ctx.stroke();
+      }
+    } else if (weather === 'snow') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+      for (let i = 0; i < 105; i++) {
+        const d = this.weatherDrops[i % this.weatherDrops.length];
+        const x = minX + ((((d.x + Math.sin(timeSec * 1.4 + i) * 28) % spanW) + spanW) % spanW);
+        const y = minY + ((((d.y + timeSec * 62 * d.speed) % spanH) + spanH) % spanH);
+        ctx.beginPath();
+        ctx.arc(x, y, i % 3 === 0 ? 2.6 : 1.7, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     ctx.restore();

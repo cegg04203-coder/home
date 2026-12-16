@@ -19,7 +19,10 @@ export type FoodId =
   | 'club_sandwich'
   | 'mushroom_soup'
   | 'teriyaki_rice'
-  | 'french_toast';
+  | 'french_toast'
+  // 庭院篝火烤制小吃 (2)
+  | 'sweet_potato'
+  | 'roasted_marshmallow';
 
 export interface FoodDef {
   id: FoodId;
@@ -226,6 +229,32 @@ export const FOOD_CATALOG: FoodDef[] = [
     craftStages: ['厚切布里欧修浸满肉桂蛋奶液...', '黄油慢煎两面金黄鼓起柔软内芯...', '摆盘放上脆培根、莓果与糖粉...'],
     craftSfx: 'cook',
     eatReactions: ['外焦里嫩像布丁一样的吐司！✨', '咸甜交织的早午餐太惬意了～', '慢悠悠吃顿早午餐最治愈啦 ☀️'],
+  },
+
+  // === 4. 庭院篝火限定小吃 ===
+  {
+    id: 'sweet_potato',
+    category: 'meals',
+    name: '炭火烤红薯',
+    icon: '🍠',
+    desc: '露天篝火慢烤出焦香流蜜的黄金红薯，捧在手心超暖和',
+    seasonalTag: '庭院篝火',
+    isHot: true,
+    craftStages: ['把饱满红薯埋进暖呼呼的篝火炭灰...', '小火慢烤散发出焦糖蜜薯香气...', '剥开热腾腾金黄流蜜薯肉...'],
+    craftSfx: 'bake',
+    eatReactions: ['掰开还在冒热气，甜丝丝的流蜜红薯太暖啦 🍠', '庭院烤红薯的焦香简直是冬日灵魂 🔥', '捧在手心暖到心坎里～ 💛'],
+  },
+  {
+    id: 'roasted_marshmallow',
+    category: 'desserts',
+    name: '焦糖烤棉花糖',
+    icon: '🍡',
+    desc: '竹签串起白胖棉花糖在篝火上烤至外皮微焦金黄、内芯拉丝',
+    seasonalTag: '庭院篝火',
+    isHot: true,
+    craftStages: ['竹签串好软乎乎的大颗棉花糖...', '贴近篝火微火轻轻转动炙烤...', '烤出金黄酥脆焦糖外壳与拉丝夹心...'],
+    craftSfx: 'bake',
+    eatReactions: ['外脆里软还会拉丝！烤棉花糖太幸福了 🍡', '淡淡炭火焦糖香配晚风刚刚好 ✨', '再烤一串一起分享吧～ ♡'],
   },
 ];
 

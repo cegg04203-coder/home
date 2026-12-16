@@ -1,4 +1,28 @@
-import type { CalendarEvent, ChristmasMode, CostumeId, PersistedSave, StickyNote, Painting } from '../types';
+import type {
+  CalendarEvent,
+  ChristmasMode,
+  CostumeId,
+  GardenPlotState,
+  PersistedSave,
+  SeedType,
+  StickyNote,
+  Painting,
+} from '../types';
+
+const VALID_SEEDS: SeedType[] = ['sunflower', 'tulip', 'lavender', 'holly'];
+
+export function createDefaultGardenPlots(): GardenPlotState[] {
+  return [
+    { plotIndex: 0, seed: 'sunflower', stage: 2, waterCount: 2, plantedBy: '小屋管家', updatedAt: 0 },
+    { plotIndex: 1, seed: null, stage: 0, waterCount: 0, plantedBy: '', updatedAt: 0 },
+    { plotIndex: 2, seed: null, stage: 0, waterCount: 0, plantedBy: '', updatedAt: 0 },
+    { plotIndex: 3, seed: null, stage: 0, waterCount: 0, plantedBy: '', updatedAt: 0 },
+  ];
+}
+
+export function createDefaultBouquets(): Record<SeedType, number> {
+  return { sunflower: 0, tulip: 0, lavender: 0, holly: 0 };
+}
 
 const STORAGE_KEY = 'villa_150_cozy_save_v1';
 const VALID_COSTUMES: CostumeId[] = [
@@ -105,6 +129,8 @@ export function getDefaultSave(): PersistedSave {
     notes: [...DEFAULT_NOTES],
     calendarEvents: [...DEFAULT_CALENDAR_EVENTS],
     paintings: [createSamplePainting()],
+    gardenPlots: createDefaultGardenPlots(),
+    harvestedBouquets: createDefaultBouquets(),
   };
 }
 
@@ -169,8 +195,34 @@ export function sanitizeSave(
   const christmasMode: ChristmasMode =
     parsed.christmasMode === 'on' || parsed.christmasMode === 'off' ? parsed.christmasMode : 'auto';
 
+  const defaultPlots = createDefaultGardenPlots();
+  const validGardenPlots: GardenPlotState[] = [0, 1, 2, 3].map((idx) => {
+    const raw = Array.isArray(parsed.gardenPlots)
+      ? parsed.gardenPlots.find((p) => p && p.plotIndex === idx)
+      : undefined;
+    if (!raw) return fallback.gardenPlots?.[idx] ?? defaultPlots[idx];
+    const seed = raw.seed && VALID_SEEDS.includes(raw.seed) ? raw.seed : null;
+    const stageNum = typeof raw.stage === 'number' ? Math.max(0, Math.min(3, Math.floor(raw.stage))) : 0;
+    return {
+      plotIndex: idx,
+      seed,
+      stage: (seed ? stageNum : 0) as 0 | 1 | 2 | 3,
+      waterCount: typeof raw.waterCount === 'number' ? Math.max(0, Math.floor(raw.waterCount)) : 0,
+      plantedBy: typeof raw.plantedBy === 'string' ? raw.plantedBy.slice(0, 20) : '',
+      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+    };
+  });
+
+  const rawBq = parsed.harvestedBouquets as Partial<Record<SeedType, number>> | undefined;
+  const validBouquets: Record<SeedType, number> = {
+    sunflower: Math.max(0, Math.floor(Number(rawBq?.sunflower ?? fallback.harvestedBouquets?.sunflower ?? 0))),
+    tulip: Math.max(0, Math.floor(Number(rawBq?.tulip ?? fallback.harvestedBouquets?.tulip ?? 0))),
+    lavender: Math.max(0, Math.floor(Number(rawBq?.lavender ?? fallback.harvestedBouquets?.lavender ?? 0))),
+    holly: Math.max(0, Math.floor(Number(rawBq?.holly ?? fallback.harvestedBouquets?.holly ?? 0))),
+  };
+
   return {
-    version: 4,
+    version: 5,
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : fallback.updatedAt ?? 0,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
@@ -193,6 +245,8 @@ export function sanitizeSave(
     notes: validNotes,
     calendarEvents: validCalendarEvents,
     paintings: validPaintings,
+    gardenPlots: validGardenPlots,
+    harvestedBouquets: validBouquets,
   };
 }
 

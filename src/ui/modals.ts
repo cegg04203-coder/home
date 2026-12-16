@@ -1,13 +1,16 @@
 import {
   formatFloorCode,
+  getFloorOrder,
   type CalendarEvent,
   type CharacterId,
   type ChristmasMode,
   type CostumeId,
   type FloorId,
+  type GardenPlotState,
   type HeldItem,
   type Painting,
   type RadioState,
+  type SeedType,
   type StickyNote,
   type TimeOfDay,
   type WeatherType,
@@ -144,9 +147,14 @@ export interface FeatureModalsHooks {
   getCalendarEvents: () => CalendarEvent[];
   getChristmasMode: () => ChristmasMode;
   getPaintings: () => Painting[];
+  getGardenState: () => { plots: GardenPlotState[]; bouquets: Record<SeedType, number> };
   getEnv: () => { timeOfDay: TimeOfDay; weather: WeatherType; autoTimeOfDay: boolean };
   onSelectFloor: (floor: FloorId) => void;
   onElevatorClose: () => void;
+  onGardenPlant: (plotIndex: number, seed: SeedType) => void;
+  onGardenWater: (plotIndex: number) => void;
+  onGardenHarvest: (plotIndex: number) => void;
+  onCampfireRoast: (kind: 'sweet_potato' | 'roasted_marshmallow' | 'warm') => void;
   onSelectCharacter: (character: CharacterId) => void;
   onSelectCostume: (costume: CostumeId) => void;
   onToggleFestiveHat: (enabled: boolean) => void;
@@ -188,8 +196,11 @@ export class VillaFeatureModals {
     | 'craft'
     | 'telescope'
     | 'cabinet'
-    | 'calendar' = 'none';
+    | 'calendar'
+    | 'garden'
+    | 'campfire' = 'none';
   private activeGalleryIdx = 0;
+  private activePlotIdx = 0;
   private currentQuoteIdx = 0;
   private currentConstellationIdx = 0;
   private activeCurioId = CELLAR_CURIOS[0].id;
@@ -279,6 +290,7 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'wardrobe') this.openWardrobe();
     else if (this.currentModal === 'cabinet') this.openCollectionCabinet();
     else if (this.currentModal === 'calendar') this.openCalendar();
+    else if (this.currentModal === 'garden') this.openGardenPlot(this.activePlotIdx);
   }
 
   public refreshElevatorOnly(): void {
@@ -558,22 +570,24 @@ export class VillaFeatureModals {
     });
   }
 
-  // === A. 4-Floor Villa Elevator Panel (B1 / 1F / 2F / 3F) ===
+  // === A. 5-Zone Villa Elevator & Outdoor Yard Switcher (B1 / 庭院 / 1F / 2F / 3F) ===
   public openElevator(): void {
     this.currentModal = 'elevator';
     this.overlay.classList.remove('hidden');
     const curFloor = this.hooks.getLocalFloor();
     const partner = this.hooks.getPartnerFloorInfo();
 
-    const floorsTopDown = [...ALL_FLOOR_MAPS].sort((a, b) => b.floor - a.floor);
+    const floorsTopDown = [...ALL_FLOOR_MAPS].sort(
+      (a, b) => getFloorOrder(b.floor) - getFloorOrder(a.floor)
+    );
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>⬆️ 四层暖木别墅电梯（B1 / 1F / 2F / 3F）</h3>
+        <h3>🏡 别墅楼层与户外庭院导航（B1 / 庭院 / 1F / 2F / 3F）</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
-      <p class="modal-desc">请选择目标楼层，电梯门将缓缓合上并平稳送达（联机伙伴将实时看到你所在楼层）。</p>
+      <p class="modal-desc">选择目标楼层或直接前往户外庭院与玻璃花房（联机伙伴将实时看到你的位置，开启跟随可自动同往）。</p>
       <div class="elevator-panel">
         ${floorsTopDown
           .map((m) => {
@@ -581,15 +595,15 @@ export class VillaFeatureModals {
             const isHere = m.floor === curFloor;
             const partnerHere = partner.connected && partner.floor === m.floor;
             return `
-              <button type="button" class="elevator-floor-btn ${isHere ? 'current' : ''} ${m.isBasement ? 'basement' : ''}" data-floor="${m.floor}">
+              <button type="button" class="elevator-floor-btn ${isHere ? 'current' : ''} ${m.isBasement ? 'basement' : ''} ${m.isOutdoor ? 'outdoor' : ''}" data-floor="${m.floor}">
                 <span class="elev-num">${code}</span>
                 <span class="elev-info">
                   <strong>${m.title}</strong>
                   <small>${m.subtitle}</small>
                 </span>
                 <span class="elev-badges">
-                  ${isHere ? '<span class="elev-tag here">当前楼层</span>' : '<span class="elev-tag go">前往 ▶</span>'}
-                  ${partnerHere ? `<span class="elev-tag partner">伙伴在此层</span>` : ''}
+                  ${isHere ? '<span class="elev-tag here">当前区域</span>' : '<span class="elev-tag go">前往 ▶</span>'}
+                  ${partnerHere ? `<span class="elev-tag partner">伙伴在此</span>` : ''}
                 </span>
               </button>
             `;
@@ -601,7 +615,8 @@ export class VillaFeatureModals {
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
     this.card.querySelectorAll<HTMLButtonElement>('[data-floor]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const targetFloor = Number(btn.dataset.floor) as FloorId;
+        const raw = btn.dataset.floor!;
+        const targetFloor = (raw === 'yard' ? 'yard' : Number(raw)) as FloorId;
         if (targetFloor === curFloor) {
           this.hooks.onToast(`您目前就在 ${formatFloorCode(curFloor)} 哦～`);
           this.close();
@@ -610,6 +625,152 @@ export class VillaFeatureModals {
         this.currentModal = 'none';
         this.overlay.classList.add('hidden');
         this.hooks.onSelectFloor(targetFloor);
+      });
+    });
+  }
+
+  // === A1. Outdoor Glass Greenhouse Interactive Garden Plot ===
+  public openGardenPlot(plotIndex: number): void {
+    this.currentModal = 'garden';
+    this.activePlotIdx = plotIndex;
+    this.overlay.classList.remove('hidden');
+
+    const { plots, bouquets } = this.hooks.getGardenState();
+    const plot = plots.find((p) => p.plotIndex === plotIndex) ?? {
+      plotIndex,
+      seed: null,
+      stage: 0 as const,
+      waterCount: 0,
+      plantedBy: '',
+      updatedAt: 0,
+    };
+
+    const seedMeta: Record<SeedType, { icon: string; name: string; desc: string }> = {
+      sunflower: { icon: '🌻', name: '暖阳向日葵', desc: '金黄灿烂，自带午后阳光治愈感' },
+      tulip: { icon: '🌷', name: '蜜桃郁金香', desc: '粉嫩温柔，浪漫花房首选花束' },
+      lavender: { icon: '💜', name: '晚风薰衣草', desc: '淡紫清香，助眠安神的庭院芬芳' },
+      holly: { icon: '🎄', name: '圣诞冬青花', desc: '翠绿红果，冬日限定节日氛围摆件' },
+    };
+    const stageLabels = ['🌱 种子', '🌿 发芽', '🌷 含苞', '💐 盛开'];
+    const totalBouquets =
+      bouquets.sunflower + bouquets.tulip + bouquets.lavender + bouquets.holly;
+
+    this.card.className = 'modal-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🌿 玻璃温室花房 · ${plotIndex + 1} 号花圃</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="garden-bouquet-shelf">
+        <span class="gb-title">💐 已采摘花束摆件（共 ${totalBouquets} 束 · 自动云存档）</span>
+        <div class="gb-chips">
+          <span>🌻 ×${bouquets.sunflower}</span>
+          <span>🌷 ×${bouquets.tulip}</span>
+          <span>💜 ×${bouquets.lavender}</span>
+          <span>🎄 ×${bouquets.holly}</span>
+        </div>
+      </div>
+
+      ${
+        !plot.seed
+          ? `
+        <p class="modal-desc">这块花圃的土壤松软湿润，挑一粒种子和伙伴一起种下吧（联机实时同步）：</p>
+        <div class="seed-pick-grid">
+          ${(['sunflower', 'tulip', 'lavender', 'holly'] as SeedType[])
+            .map((s) => {
+              const m = seedMeta[s];
+              return `
+                <button type="button" class="seed-card" data-plant-seed="${s}">
+                  <div class="seed-icon">${m.icon}</div>
+                  <strong>${m.name}</strong>
+                  <small>${m.desc}</small>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+          : `
+        <div class="garden-active-card">
+          <div class="garden-flower-hero">${seedMeta[plot.seed].icon}</div>
+          <div class="garden-flower-name">${seedMeta[plot.seed].name}</div>
+          <div class="garden-flower-meta">
+            当前阶段：<strong>${stageLabels[plot.stage]}</strong>
+            ${plot.plantedBy ? ` · 播种人：${this.escape(plot.plantedBy)}` : ''}
+          </div>
+          <div class="garden-stage-bar">
+            ${stageLabels
+              .map(
+                (lbl, idx) =>
+                  `<span class="gstage-pill ${idx <= plot.stage ? 'done' : ''}">${lbl}</span>`
+              )
+              .join('')}
+          </div>
+          ${
+            plot.stage < 3
+              ? `<button type="button" class="btn-primary full-w" id="garden-water-btn">🚿 提水壶浇水（推进生长阶段）</button>`
+              : `<button type="button" class="btn-warm full-w" id="garden-harvest-btn">💐 采摘「${seedMeta[plot.seed].name}」花束摆件</button>`
+          }
+        </div>
+      `
+      }
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-plant-seed]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.hooks.onGardenPlant(plotIndex, btn.dataset.plantSeed as SeedType);
+        this.openGardenPlot(plotIndex);
+      });
+    });
+    this.card.querySelector('#garden-water-btn')?.addEventListener('click', () => {
+      this.hooks.onGardenWater(plotIndex);
+      this.openGardenPlot(plotIndex);
+    });
+    this.card.querySelector('#garden-harvest-btn')?.addEventListener('click', () => {
+      this.hooks.onGardenHarvest(plotIndex);
+      this.openGardenPlot(plotIndex);
+    });
+  }
+
+  // === A1b. Outdoor Stone Campfire Roasting Panel ===
+  public openCampfire(): void {
+    this.currentModal = 'campfire';
+    this.overlay.classList.remove('hidden');
+
+    this.card.className = 'modal-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🔥 庭院露天篝火烤炉 · 围炉取暖</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <p class="modal-desc">柴火噼啪作响，火星伴着微风升起。烤一份热腾腾的小吃直接捧在手心享用吧！</p>
+      <div class="campfire-grid">
+        <button type="button" class="campfire-card" data-roast="sweet_potato">
+          <div class="cf-icon">🍠</div>
+          <strong>炭火烤红薯</strong>
+          <small>焦香流蜜，烤好可直接手持品尝</small>
+        </button>
+        <button type="button" class="campfire-card" data-roast="roasted_marshmallow">
+          <div class="cf-icon">🍡</div>
+          <strong>焦糖烤棉花糖</strong>
+          <small>外脆里软拉丝，晚风绝配甜点</small>
+        </button>
+        <button type="button" class="campfire-card warm" data-roast="warm">
+          <div class="cf-icon">🔥</div>
+          <strong>围炉烤火取暖</strong>
+          <small>伸手烤暖暖，冒出幸福小气泡</small>
+        </button>
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelectorAll<HTMLButtonElement>('[data-roast]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.roast as 'sweet_potato' | 'roasted_marshmallow' | 'warm';
+        this.close();
+        this.hooks.onCampfireRoast(kind);
       });
     });
   }

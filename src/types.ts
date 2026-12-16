@@ -1,10 +1,26 @@
 import type { FoodId } from './data/foodCatalog';
 
-/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F */
-export type FloorId = 0 | 1 | 2 | 3;
+/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 'yard' = 户外庭院与玻璃花房 */
+export type FloorId = 0 | 1 | 2 | 3 | 'yard';
 
 export function formatFloorCode(floor: FloorId): string {
+  if (floor === 'yard') return '庭院';
   return floor === 0 ? 'B1' : `${floor}F`;
+}
+
+export function getFloorOrder(floor: FloorId): number {
+  return floor === 'yard' ? 0.5 : floor;
+}
+
+export type SeedType = 'sunflower' | 'tulip' | 'lavender' | 'holly';
+
+export interface GardenPlotState {
+  plotIndex: number; // 0..3
+  seed: SeedType | null;
+  stage: 0 | 1 | 2 | 3; // 0=种子, 1=发芽, 2=含苞, 3=盛开
+  waterCount: number;
+  plantedBy: string;
+  updatedAt: number;
 }
 export type CharacterId = 'milo' | 'lin';
 /** Backward-compatible alias */
@@ -184,6 +200,8 @@ export interface WorldSyncState {
   gomoku: GomokuState;
   pictionary: PictionaryState;
   memory: MemoryGameState;
+  gardenPlots: GardenPlotState[];
+  harvestedBouquets: Record<SeedType, number>;
   catLastPetAt: number;
   lastWishAt: number;
 }
@@ -203,6 +221,8 @@ export interface PersistedSave {
   notes: StickyNote[];
   calendarEvents: CalendarEvent[];
   paintings: Painting[];
+  gardenPlots: GardenPlotState[];
+  harvestedBouquets: Record<SeedType, number>;
 }
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
@@ -242,7 +262,11 @@ export type InteractionKind =
   | 'bookshelf'
   | 'telescope'
   | 'collection_cabinet'
-  | 'xmas_tree';
+  | 'xmas_tree'
+  | 'portal_to_yard'
+  | 'portal_to_f1'
+  | 'campfire'
+  | 'garden_plot';
 
 export interface SeatSlot {
   id: string;
@@ -277,6 +301,7 @@ export interface FurnitureInstance {
   interaction?: InteractionKind;
   interactionRadius?: number;
   galleryIndex?: number;
+  plotIndex?: number;
   seats?: SeatSlot[];
   foregroundSpriteKey?: string;
   foregroundFootYBoost?: number;

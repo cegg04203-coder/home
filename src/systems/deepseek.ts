@@ -178,13 +178,15 @@ export async function callDeepSeekChat(
 
 function describeEnv(ctx: VillaEnvContext): string {
   const floorName =
-    ctx.floor === 0
-      ? 'B1地下私密听音室'
-      : ctx.floor === 1
-        ? '1F暖木大客厅与开放厨房'
-        : ctx.floor === 2
-          ? '2F主卧画廊与观景阳台'
-          : '3F阁楼书房与观星露台';
+    ctx.floor === 'yard'
+      ? '户外庭院与玻璃温室花房'
+      : ctx.floor === 0
+        ? 'B1地下私密听音室'
+        : ctx.floor === 1
+          ? '1F暖木大客厅与开放厨房'
+          : ctx.floor === 2
+            ? '2F主卧画廊与观景阳台'
+            : '3F阁楼书房与观星露台';
   const tod = ctx.timeOfDay === 'day' ? '白天晴光' : ctx.timeOfDay === 'dusk' ? '温柔黄昏' : '静谧深夜';
   const weather = ctx.weather === 'clear' ? '晴朗微风' : ctx.weather === 'rain' ? '细雨敲窗' : '冬日飘雪';
   const fest = ctx.isChristmas ? '，屋里正亮着温暖的圣诞树彩灯' : '';
