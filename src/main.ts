@@ -73,6 +73,7 @@ import {
   PIG_TREASURES,
   createDefaultPiglet,
   getPigAffectionLevel,
+  pickRandomPigDreamLine,
 } from './data/pigletData';
 import { sanitizeTreeConfig } from './data/xmasTreeData';
 
@@ -144,6 +145,8 @@ class VillaApp {
   private pigWanderGoal: { floor: FloorId; x: number; y: number } | null = null;
   private pigWanderCooldown = 2.5;
   private pigSniffCooldown = 14;
+  private pigAutoSleptNight = false;
+  private pigDayNapCooldown = 55;
   private pigTargetPos: { x: number; y: number } | null = null;
   private lastTimeMs = performance.now();
   private pendingCanvasResize = false;
@@ -1423,16 +1426,20 @@ class VillaApp {
         this.updatePigletState(
           {
             followingPlayer: next,
+            isSleeping: next ? false : this.world.piglet.isSleeping,
+            hasBlanket: next ? false : this.world.piglet.hasBlanket,
             pose: next ? 'walk' : 'idle',
             poseUntil: 0,
             bubbleText: next ? '好耶！跟着你去散步啦 🐷✨' : '我自己在屋里溜达一会儿～',
             bubbleUntil: Date.now() + 3600,
           },
-          false
+          true
         );
         this.audio.playPigOink(next);
         this.toast(next ? `🐷 「${this.world.piglet.name}」开始跟着你散步啦（支持跨楼层/去户外）！` : `🐷 「${this.world.piglet.name}」改为自由活动模式`);
       },
+      onPigletToggleSleep: () => this.togglePigletSleep(),
+      onPigletToggleBlanket: () => this.togglePigletBlanket(),
       onPigletAccessory: (acc: PigAccessory) => {
         this.updatePigletState({ accessory: acc }, true);
         this.audio.playPop(680);
@@ -1803,7 +1810,11 @@ class VillaApp {
           this.localPlayer.y - this.world.piglet.y
         );
         if (dPlayer <= 3.1) {
-          this.featureModals.openPiglet();
+          if (this.world.piglet.pose === 'sleep' || this.world.piglet.isSleeping) {
+            this.triggerPigletDreamTap();
+          } else {
+            this.featureModals.openPiglet();
+          }
           return;
         }
       }
@@ -2889,6 +2900,9 @@ class VillaApp {
         hunger: this.world.piglet.hunger,
         affection: this.world.piglet.affection,
         dirty: this.world.piglet.dirty,
+        isSleeping: this.world.piglet.isSleeping,
+        hasBlanket: this.world.piglet.hasBlanket,
+        sleepTarget: this.world.piglet.sleepTarget,
         accessory: this.world.piglet.accessory,
         treasures: { ...this.world.piglet.treasures },
       },
@@ -3280,6 +3294,99 @@ class VillaApp {
     this.toast(`🎉 挖到了 ${picked.icon} ${picked.name}（${picked.rarity}）！已收录进小猪寻宝图鉴～`);
   }
 
+  private isPigletNightHours(): boolean {
+    if (this.world.timeOfDay === 'night') return true;
+    const now = new Date();
+    const h = now.getHours();
+    const m = now.getMinutes();
+    return h >= 22 || h < 6 || (h === 6 && m <= 30);
+  }
+
+  private togglePigletSleep(): void {
+    const pig = this.world.piglet;
+    const now = Date.now();
+    if (pig.isSleeping) {
+      this.pigAutoSleptNight = true;
+      this.audio.playPigOink(true);
+      this.updatePigletState(
+        {
+          isSleeping: false,
+          hasBlanket: false,
+          pose: 'idle',
+          poseUntil: 0,
+          bubbleText: '伸个大懒腰～早安！☀️🐷',
+          bubbleUntil: now + 3400,
+        },
+        true
+      );
+      this.toast(`☀️ 轻声唤醒了「${pig.name}」，它伸了个懒腰继续溜达啦～`);
+      return;
+    }
+
+    const sleepWithPlayerOnBed = this.localPlayer.pose === 'sleep' && this.localPlayer.floor === 2;
+    const target: 'pen' | 'bedside' = sleepWithPlayerOnBed ? 'bedside' : 'pen';
+    this.audio.playPigOink(false);
+    this.updatePigletState(
+      {
+        isSleeping: true,
+        followingPlayer: false,
+        sleepTarget: target,
+        pose: 'walk',
+        poseUntil: 0,
+        bubbleText: target === 'bedside' ? '跑去主卧床边陪你睡觉啦～ 🛏️💤' : '回暖木小猪窝睡觉觉啦～ 🌙💤',
+        bubbleUntil: now + 3600,
+      },
+      true
+    );
+    this.toast(
+      target === 'bedside'
+        ? `😴 「${pig.name}」正跑去 2F 主卧双人床边蜷缩陪睡～`
+        : `😴 「${pig.name}」正走回 1F 小猪窝准备睡觉～`
+    );
+  }
+
+  private togglePigletBlanket(): void {
+    const pig = this.world.piglet;
+    if (!pig.isSleeping && pig.pose !== 'sleep') {
+      this.toast('🐷 先哄小猪睡着，再给它盖上格子小毛毯哦～');
+      return;
+    }
+    const next = !pig.hasBlanket;
+    this.audio.playPop(next ? 620 : 500);
+    if (pig.floor === this.localPlayer.floor) {
+      this.renderer.spawnBurst(pig.x, pig.y, 'heart', 4);
+    }
+    this.updatePigletState(
+      {
+        hasBlanket: next,
+        bubbleText: next ? '盖上暖呼呼的格子小毛毯啦 🧸💤' : '掀开小毛毯透透气～',
+        bubbleUntil: Date.now() + 3400,
+      },
+      true
+    );
+    this.toast(next ? `🧸 已给「${pig.name}」盖上暖绒格子小毛毯～` : `🧸 已帮「${pig.name}」掀开小毛毯`);
+  }
+
+  private triggerPigletDreamTap(): void {
+    const now = Date.now();
+    if (now - this.lastPigPetActionAt < 1200) return;
+    this.lastPigPetActionAt = now;
+    const pig = this.world.piglet;
+    const dreamLine = pickRandomPigDreamLine();
+    this.audio.playPigOink(false);
+    if (pig.floor === this.localPlayer.floor) {
+      this.renderer.spawnBurst(pig.x, pig.y, 'heart', 4);
+    }
+    this.updatePigletState(
+      {
+        bubbleText: dreamLine,
+        bubbleUntil: now + 4200,
+      },
+      false,
+      true
+    );
+  }
+
   private updatePigletAi(dt: number): void {
     const pig = this.world.piglet;
     const role = this.network.getRole();
@@ -3295,13 +3402,27 @@ class VillaApp {
     }
 
     const now = Date.now();
-    // Temporary animation poses (eat, roll, bath, sniff) hold until poseUntil
-    if (pig.poseUntil > now && (pig.pose === 'eat' || pig.pose === 'roll' || pig.pose === 'bath' || pig.pose === 'sniff')) {
+    // Temporary animation poses (eat, roll, bath, sniff, short daytime nap) hold until poseUntil
+    if (
+      pig.poseUntil > now &&
+      (pig.pose === 'eat' || pig.pose === 'roll' || pig.pose === 'bath' || pig.pose === 'sniff' || (!pig.isSleeping && pig.pose === 'sleep'))
+    ) {
       return;
     }
 
     let moved = false;
     let stateChanged = false;
+    const nightTime = this.isPigletNightHours();
+    if (!nightTime) {
+      this.pigAutoSleptNight = false;
+    }
+
+    if (!pig.followingPlayer && !pig.isSleeping && nightTime && !this.pigAutoSleptNight) {
+      pig.isSleeping = true;
+      pig.sleepTarget = 'pen';
+      this.pigAutoSleptNight = true;
+      stateChanged = true;
+    }
 
     if (pig.followingPlayer) {
       // Cross-floor / cross-area following behind local player
@@ -3343,16 +3464,17 @@ class VillaApp {
           return;
         }
       }
-    } else if (this.world.timeOfDay === 'night') {
-      // Late night -> autonomously walk back to 1F cozy wooden pen and sleep with Zzz & snot bubble!
-      if (pig.floor !== 1) {
-        pig.floor = 1;
-        pig.x = 18.7;
-        pig.y = 17.8;
+    } else if (pig.isSleeping) {
+      // Sleep mode: walk to 1F cozy wooden pen OR 2F master bed bedside rug, then curl up!
+      const targetFloor: FloorId = pig.sleepTarget === 'bedside' ? 2 : 1;
+      const penX = pig.sleepTarget === 'bedside' ? 11.4 : 19.0;
+      const penY = pig.sleepTarget === 'bedside' ? 8.6 : 18.0;
+      if (pig.floor !== targetFloor) {
+        pig.floor = targetFloor;
+        pig.x = penX - 1.0;
+        pig.y = penY + 0.5;
         stateChanged = true;
       }
-      const penX = 19.0;
-      const penY = 18.0;
       const dx = penX - pig.x;
       const dy = penY - pig.y;
       const dist = Math.hypot(dx, dy);
@@ -3369,7 +3491,18 @@ class VillaApp {
         stateChanged = true;
       }
     } else {
-      // Daytime / Dusk leisurely stroll around 1F living room (occasionally visiting the orange cat!)
+      // Daytime / Dusk leisurely stroll around 1F living room (occasionally taking a short nap or visiting the orange cat!)
+      this.pigDayNapCooldown -= dt;
+      if (this.pigDayNapCooldown <= 0) {
+        this.pigDayNapCooldown = 55 + Math.random() * 30;
+        if (Math.random() < 0.35) {
+          pig.pose = 'sleep';
+          pig.poseUntil = now + 9000;
+          pig.bubbleText = '晒得暖洋洋的，打个小盹~ ☀️💤';
+          pig.bubbleUntil = now + 4000;
+          stateChanged = true;
+        }
+      }
       if (pig.floor !== 1 && pig.floor !== 'yard') {
         pig.floor = 1;
         pig.x = 18.7;

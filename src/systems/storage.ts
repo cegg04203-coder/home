@@ -373,6 +373,9 @@ export function sanitizeSave(
         hunger: typeof raw.hunger === 'number' ? Math.max(0, Math.min(100, Math.round(raw.hunger))) : def.hunger,
         affection: typeof raw.affection === 'number' ? Math.max(0, Math.min(1000, Math.round(raw.affection))) : def.affection,
         dirty: Boolean(raw.dirty),
+        isSleeping: Boolean(raw.isSleeping),
+        hasBlanket: Boolean(raw.hasBlanket),
+        sleepTarget: raw.sleepTarget === 'bedside' ? 'bedside' : 'pen',
         accessory: validAcc,
         treasures,
       };

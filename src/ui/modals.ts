@@ -272,6 +272,8 @@ export interface FeatureModalsHooks {
   onPigletPet: () => void;
   onPigletBath: () => void;
   onPigletToggleFollow: () => void;
+  onPigletToggleSleep: () => void;
+  onPigletToggleBlanket: () => void;
   onPigletAccessory: (acc: PigAccessory) => void;
   onPigletSniffOrDig: () => void;
   getTreeConfig: () => ChristmasTreeConfig;
@@ -1939,7 +1941,7 @@ export class VillaFeatureModals {
             </div>
             <div class="pig-status-sub">
               所在区域：<strong>${formatFloorCode(pig.floor)}</strong> ·
-              状态：<strong>${pig.dirty ? '沾泥小花猪（快洗泡泡澡）' : pig.pose === 'sleep' ? '香甜熟睡中 💤' : '粉嫩干净 ✨'}</strong>
+              状态：<strong>${pig.dirty ? '沾泥小花猪（快洗泡泡澡）' : pig.isSleeping || pig.pose === 'sleep' ? `香甜熟睡中 💤${pig.hasBlanket ? ' · 已盖小毛毯 🧸' : ''}` : '粉嫩干净 ✨'}</strong>
             </div>
           </div>
         </div>
@@ -1970,6 +1972,16 @@ export class VillaFeatureModals {
           <span>${pig.sniffSpot?.active ? '⛏️' : '👃'}</span>
           <strong>${pig.sniffSpot?.active ? '挖掘发现的宝藏！' : '嗅探松露与宝藏'}</strong>
           <small>${pig.sniffSpot?.active ? '小猪在户外发现目标了' : isOutdoor ? '在草地林间嗅探寻宝' : '带去庭院/湖畔可触发'}</small>
+        </button>
+        <button type="button" class="pig-act-btn ${pig.isSleeping ? 'highlight' : ''}" id="pig-sleep-btn">
+          <span>${pig.isSleeping ? '☀️' : '😴'}</span>
+          <strong>${pig.isSleeping ? '轻声唤醒' : '哄它睡觉'}</strong>
+          <small>${pig.isSleeping ? '伸个懒腰起身散步' : '回小猪窝或床边陪睡'}</small>
+        </button>
+        <button type="button" class="pig-act-btn ${pig.hasBlanket ? 'highlight' : ''}" id="pig-blanket-btn" ${pig.isSleeping || pig.pose === 'sleep' ? '' : 'disabled'}>
+          <span>🧸</span>
+          <strong>${pig.hasBlanket ? '掀开小毛毯' : '盖上小毛毯'}</strong>
+          <small>${pig.isSleeping || pig.pose === 'sleep' ? '暖绒格子小毛毯' : '睡着后才能盖毛毯哦'}</small>
         </button>
       </div>
 
@@ -2049,6 +2061,16 @@ export class VillaFeatureModals {
 
     this.card.querySelector('#pig-sniff-btn')!.addEventListener('click', () => {
       this.hooks.onPigletSniffOrDig();
+      this.openPiglet();
+    });
+
+    this.card.querySelector('#pig-sleep-btn')?.addEventListener('click', () => {
+      this.hooks.onPigletToggleSleep();
+      this.openPiglet();
+    });
+
+    this.card.querySelector('#pig-blanket-btn')?.addEventListener('click', () => {
+      this.hooks.onPigletToggleBlanket();
       this.openPiglet();
     });
 

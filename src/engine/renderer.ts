@@ -503,7 +503,13 @@ export class VillaRenderer {
           } else if (furn.spriteKey === 'study_cipher_desk') {
             box = this.drawStudyCipherDesk(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'pig_pen') {
-            box = drawPigPen(ctx, iso, isHighlighted, timeSec);
+            box = drawPigPen(
+              ctx,
+              iso,
+              isHighlighted,
+              timeSec,
+              world.piglet.pose === 'sleep' && world.piglet.floor === 1
+            );
           } else if (furn.spriteKey === 'chair_nw_base') {
             box = this.drawDiningChairNwBase(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'portal_mat_out') {

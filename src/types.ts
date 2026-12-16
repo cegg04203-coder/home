@@ -293,6 +293,9 @@ export interface PigletState {
   affection: number; // 0..1000
   dirty: boolean;
   followingPlayer: boolean;
+  isSleeping: boolean;
+  hasBlanket: boolean;
+  sleepTarget: 'pen' | 'bedside';
   accessory: PigAccessory;
   bubbleText: string;
   bubbleUntil: number;

@@ -104,6 +104,23 @@ export const PIG_TREASURES: PigTreasureDef[] = [
   },
 ];
 
+export const PIG_DREAM_LINES: string[] = [
+  '呼噜… 梦到院子里长出比我还要大的黑松露啦 🍄💤',
+  '嗯哼… 草莓奶油蛋糕上的大草莓真甜呀 🍰💤',
+  'Zzz… 小橘猫别抢我的暖绒小毛毯… 🧡💤',
+  '哼唧… 湖畔栈桥下面的鱼儿都在跟我招手呢 🐟💤',
+  '呼呼… 今天又去草地打滚晒太阳啦，好开心 🫧💤',
+  '嗯… 圣诞树下好像藏着好多胡萝卜礼盒 🥕🎄',
+  'Zzz… 软绵绵的云朵吃起来像棉花糖吗… ☁️💤',
+  '哼哼… 我是全别墅嗅觉最厉害的小猪侦探 👃💤',
+  '呼噜… 烤红薯冒着热气好香好暖和呀 🍠💤',
+  'Zzz… 要一直和大家住在暖木大别墅里… 💕💤',
+];
+
+export function pickRandomPigDreamLine(): string {
+  return PIG_DREAM_LINES[Math.floor(Math.random() * PIG_DREAM_LINES.length)];
+}
+
 export function createDefaultPiglet(): PigletState {
   return {
     name: '小粉团',
@@ -117,6 +134,9 @@ export function createDefaultPiglet(): PigletState {
     affection: 20,
     dirty: false,
     followingPlayer: false,
+    isSleeping: false,
+    hasBlanket: false,
+    sleepTarget: 'pen',
     accessory: 'none',
     bubbleText: '',
     bubbleUntil: 0,

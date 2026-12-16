@@ -15,7 +15,8 @@ export function drawPigPen(
   ctx: CanvasRenderingContext2D,
   iso: Vec2,
   highlighted: boolean,
-  timeSec: number
+  timeSec: number,
+  pigSleepingHere = false
 ): PigBox {
   const cx = Math.round(iso.x);
   const cy = Math.round(iso.y);
@@ -101,6 +102,25 @@ export function drawPigPen(
   ctx.fillRect(bx - 3, by - 2, 3, 2);
   ctx.fillStyle = '#75b568';
   ctx.fillRect(bx + 1, by - 2, 2, 2);
+
+  // Cozy warm-yellow bedside nightlight at back-left corner of the pen
+  const nlx = cx - 30;
+  const nly = cy - 16;
+  ctx.fillStyle = '#3a241b';
+  ctx.fillRect(nlx - 2, nly - 14, 4, 14);
+  ctx.fillStyle = '#8b5b34';
+  ctx.fillRect(nlx - 1, nly - 13, 2, 12);
+  if (pigSleepingHere) {
+    const glowPulse = 0.24 + 0.08 * Math.sin(timeSec * 2.4);
+    ctx.fillStyle = `rgba(255, 214, 120, ${glowPulse})`;
+    ctx.beginPath();
+    ctx.arc(nlx, nly - 17, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#3a241b';
+  ctx.fillRect(nlx - 4, nly - 20, 8, 7);
+  ctx.fillStyle = pigSleepingHere ? '#ffe58f' : '#e6cf9c';
+  ctx.fillRect(nlx - 3, nly - 19, 6, 5);
 
   return { x: cx - 46, y: cy - 34, w: 92, h: 58, footY: cy - 2 };
 }
@@ -209,21 +229,60 @@ export function drawMiniPiglet(
     ctx.fillRect(-8, 1, 2, 2);
     ctx.fillRect(0, 1, 2, 2);
   } else if (isSleeping) {
-    // Curled-up sleeping piglet
+    // Curled-up sleeping piglet with gentle breathing expansion & dream ear-twitch
+    const breath = Math.sin(timeSec * 2.2) * 0.85;
+    const dreamActive = pig.bubbleUntil > Date.now();
+    const earTwitch = dreamActive ? Math.round(Math.sin(timeSec * 16) * 1.4) : 0;
+    const bodyH = Math.round(13 + breath);
+    const bodyY = -13 - Math.round(breath);
+
+    // Curly little tail tip peeking out on the back right
+    ctx.fillStyle = '#f089a0';
+    ctx.fillRect(12, -9, 3, 2);
+    ctx.fillRect(14, -11, 2, 3);
+
+    // Curled pink body
     ctx.fillStyle = '#3a241b';
-    ctx.fillRect(-13, -13, 26, 13);
+    ctx.fillRect(-13, bodyY, 26, bodyH);
     ctx.fillStyle = '#f7b2bf';
-    ctx.fillRect(-12, -12, 24, 11);
+    ctx.fillRect(-12, bodyY + 1, 24, bodyH - 2);
     ctx.fillStyle = '#f092a6';
     ctx.fillRect(-12, -5, 24, 4);
-    // Closed peaceful eye + snout
+
+    // Cozy plaid fleece mini-blanket draped over torso (head, ears & curly tail peek out!)
+    if (pig.hasBlanket) {
+      const blX = -4;
+      const blY = bodyY - 1;
+      const blW = 17;
+      const blH = bodyH + 1;
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(blX - 1, blY - 1, blW + 2, blH + 1);
+      ctx.fillStyle = '#d96b59';
+      ctx.fillRect(blX, blY, blW, blH - 1);
+      // Warm cream tartan stripes
+      ctx.fillStyle = '#f7e4be';
+      ctx.fillRect(blX, blY + 4, blW, 2);
+      ctx.fillRect(blX + 5, blY, 2, blH - 1);
+      ctx.fillRect(blX + 12, blY, 2, blH - 1);
+      // Soft stitched bottom trim
+      ctx.fillStyle = '#a84438';
+      ctx.fillRect(blX, blY + blH - 3, blW, 2);
+    }
+
+    // Closed peaceful eye (smiling curve when dreaming!) + snout
     ctx.fillStyle = '#3a241b';
-    ctx.fillRect(-8, -8, 3, 1.5);
+    if (dreamActive) {
+      ctx.fillRect(-9, -8, 1, 1);
+      ctx.fillRect(-8, -9, 2, 1.5);
+      ctx.fillRect(-6, -8, 1, 1);
+    } else {
+      ctx.fillRect(-8, -8, 3, 1.5);
+    }
     ctx.fillStyle = '#f2859d';
     ctx.fillRect(-13, -7, 4, 4);
-    // Drooping floppy ear
+    // Drooping floppy ear (twitches when tapped in sleep)
     ctx.fillStyle = '#eb899e';
-    ctx.fillRect(-6, -13, 5, 4);
+    ctx.fillRect(-6, -13 + earTwitch, 5, 4);
 
     // Animated translucent nasal snot bubble!
     const snotR = 2.4 + Math.sin(timeSec * 2.5) * 1.4;
@@ -350,16 +409,20 @@ export function drawMiniPiglet(
     ctx.fillText('👃❗', cx, cy - 32 + bob);
   }
 
-  // Sleeping Zzz
+  // Sleeping Zzz particles
   if (isSleeping) {
-    const zOff = (timeSec * 12) % 14;
+    const zOff1 = (timeSec * 11) % 16;
+    const zOff2 = (timeSec * 11 + 8) % 16;
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff5d6';
     ctx.strokeStyle = '#3a241b';
     ctx.lineWidth = 2.5;
-    ctx.strokeText('Zzz', cx + 10, cy - 22 - zOff);
-    ctx.fillText('Zzz', cx + 10, cy - 22 - zOff);
+    ctx.strokeText('Zzz', cx + 10, cy - 20 - zOff1);
+    ctx.fillText('Zzz', cx + 10, cy - 20 - zOff1);
+    ctx.font = 'bold 8px monospace';
+    ctx.strokeText('z', cx + 17, cy - 16 - zOff2);
+    ctx.fillText('z', cx + 17, cy - 16 - zOff2);
   }
 
   // Nameplate + speech bubble
