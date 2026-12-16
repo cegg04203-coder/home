@@ -471,6 +471,8 @@ export class VillaRenderer {
             );
           } else if (furn.spriteKey === 'xmas_sparklers') {
             box = this.drawSparklerStand(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'study_cipher_desk') {
+            box = this.drawStudyCipherDesk(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'chair_nw_base') {
             box = this.drawDiningChairNwBase(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'portal_mat_out') {
@@ -2154,6 +2156,102 @@ export class VillaRenderer {
     });
 
     return { x: cx - 18, y: cy - 44, w: 36, h: 46, footY: cy };
+  }
+
+  /** Custom Hi-Bit 2.5D Warm-Oak Study Desk with 4-Color Cipher Box & Deduction Notebook for 2F Study! */
+  private drawStudyCipherDesk(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+
+    // Floor shadow
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 2, 42, 17, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 2, 46, 20, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Four sturdy walnut desk legs
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 32, cy - 28, 6, 26);
+    ctx.fillRect(cx + 26, cy - 28, 6, 26);
+    ctx.fillRect(cx - 24, cy - 18, 5, 20);
+    ctx.fillRect(cx + 19, cy - 18, 5, 20);
+    ctx.fillStyle = '#6c4225';
+    ctx.fillRect(cx - 31, cy - 27, 4, 24);
+    ctx.fillRect(cx + 27, cy - 27, 4, 24);
+
+    // Desk front apron & brass drawer handles
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 34, cy - 36, 68, 13);
+    ctx.fillStyle = '#8b5832';
+    ctx.fillRect(cx - 32, cy - 34, 64, 9);
+    ctx.fillStyle = '#e0b768';
+    ctx.fillRect(cx - 18, cy - 31, 8, 2);
+    ctx.fillRect(cx + 10, cy - 31, 8, 2);
+
+    // Isometric tabletop diamond / bevelled warm-oak desktop
+    ctx.fillStyle = '#3a241b';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 54);
+    ctx.lineTo(cx + 40, cy - 36);
+    ctx.lineTo(cx, cy - 20);
+    ctx.lineTo(cx - 40, cy - 36);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#bd8852';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 52);
+    ctx.lineTo(cx + 37, cy - 36);
+    ctx.lineTo(cx, cy - 22);
+    ctx.lineTo(cx - 37, cy - 36);
+    ctx.closePath();
+    ctx.fill();
+
+    // Open cream deduction notebook on left side of desk
+    ctx.fillStyle = '#f8efd9';
+    ctx.fillRect(cx - 20, cy - 42, 15, 11);
+    ctx.fillStyle = '#bfa684';
+    ctx.fillRect(cx - 13, cy - 42, 1, 11);
+    ctx.fillRect(cx - 18, cy - 39, 4, 1);
+    ctx.fillRect(cx - 18, cy - 36, 4, 1);
+    ctx.fillRect(cx - 11, cy - 39, 4, 1);
+
+    // Brass-framed 4-Color Cipher Puzzle Box on right side of desk with twinkling color pegs!
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx + 1, cy - 44, 22, 13);
+    ctx.fillStyle = '#633c22';
+    ctx.fillRect(cx + 2, cy - 43, 20, 11);
+    ctx.strokeStyle = '#e0b768';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx + 2.5, cy - 42.5, 19, 10);
+    const pegCols = ['#e65552', '#f0ca4d', '#549c64', '#4f8fd4'];
+    pegCols.forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(cx + 4 + i * 4.5, cy - 39, 3, 4);
+    });
+
+    // Tiny glowing brass desk magnifying glass accent
+    const gl = 0.6 + 0.4 * Math.sin(timeSec * 3.2);
+    ctx.fillStyle = `rgba(255, 240, 175, ${0.45 * gl})`;
+    ctx.beginPath();
+    ctx.arc(cx + 12, cy - 37, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    return { x: cx - 42, y: cy - 56, w: 84, h: 60, footY: cy };
   }
 
   private drawFireplaceHolidayGarland(ctx: CanvasRenderingContext2D, iso: Vec2, timeSec: number): void {

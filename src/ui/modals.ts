@@ -11,11 +11,14 @@ import {
   type GardenPlotState,
   type HeadAccessory,
   type HeldItem,
+  type MastermindState,
   type Painting,
   type RadioState,
   type SeedType,
   type StickyNote,
   type TimeOfDay,
+  type TurtleSoupState,
+  type TurtleSoupVerdict,
   type WeatherType,
 } from '../types';
 import { HEALING_QUOTES } from '../data/quotes';
@@ -47,6 +50,11 @@ import {
   type FeedbackSnapshot,
   type FeedbackTag,
 } from '../systems/feedback';
+import {
+  MASTERMIND_COLORS,
+  TURTLE_SOUP_PUZZLES,
+  getTurtleSoupPuzzle,
+} from '../data/logicGames';
 
 interface CellarCurio {
   id: string;
@@ -197,6 +205,25 @@ export interface FeatureModalsHooks {
   onExportFeedbackJson: () => void;
   onCopyAllFeedback: () => void;
   buildFeedbackIssueUrl: (tag: FeedbackTag, content: string, author: string, contact: string) => string;
+  getTurtleSoupState: () => {
+    state: TurtleSoupState;
+    solvedIds: string[];
+    aiEnabled: boolean;
+  };
+  onTurtleSoupAsk: (question: string) => Promise<void>;
+  onTurtleSoupHint: () => void;
+  onTurtleSoupReveal: () => void;
+  onTurtleSoupSelectPuzzle: (puzzleIdx: number) => void;
+  getMastermindState: () => {
+    state: MastermindState;
+    bestSteps: number | null;
+    localRole: 'solo' | 'host' | 'guest';
+    connected: boolean;
+  };
+  onMastermindStartMode: (mode: 'coop' | 'versus') => void;
+  onMastermindSetSecret: (secret: number[]) => void;
+  onMastermindSubmitGuess: (guess: number[]) => void;
+  onMastermindNewRound: () => void;
   onSelectCharacter: (character: CharacterId) => void;
   onSelectCostume: (costume: CostumeId) => void;
   onToggleFestiveHat: (enabled: boolean) => void;
@@ -244,13 +271,18 @@ export class VillaFeatureModals {
     | 'fishing'
     | 'bottles'
     | 'feedback'
-    | 'xmas_tree' = 'none';
+    | 'xmas_tree'
+    | 'turtle_soup'
+    | 'mastermind' = 'none';
   private activeGalleryIdx = 0;
   private activePlotIdx = 0;
   private currentQuoteIdx = 0;
   private currentConstellationIdx = 0;
   private activeCurioId = CELLAR_CURIOS[0].id;
   private feedbackTag: FeedbackTag = 'idea';
+  private turtleAsking = false;
+  private mastermindDraft: Array<number | null> = [null, null, null, null];
+  private mastermindSecretDraft: Array<number | null> = [null, null, null, null];
   private lastRadioFortune = '';
   private radioFortuneBusy = false;
   private calViewYear = new Date().getFullYear();
@@ -347,6 +379,8 @@ export class VillaFeatureModals {
           listEl.innerHTML = this.renderCalEventListHtml(evs);
           this.bindCalDeleteButtons();
         }
+      } else if (this.currentModal === 'turtle_soup') {
+        this.refreshTurtleSoupContentOnly();
       }
       return;
     }
@@ -363,6 +397,8 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'bottles') this.openBottleAlbum();
     else if (this.currentModal === 'feedback') this.refreshFeedbackWallOnly();
     else if (this.currentModal === 'xmas_tree') this.openChristmasTree();
+    else if (this.currentModal === 'turtle_soup') this.refreshTurtleSoupContentOnly();
+    else if (this.currentModal === 'mastermind') this.openMastermind();
   }
 
   public refreshFeedbackWallOnly(): void {
@@ -1131,6 +1167,469 @@ export class VillaFeatureModals {
         this.hooks.onOpenWishCard(btn.dataset.openWish!);
         this.openChristmasTree();
       });
+    });
+  }
+
+  // === A1g. 1F Fireplace Co-op Turtle Soup Deduction (DeepSeek AI Host + 12 Curated Puzzles) ===
+  private renderTurtleSoupDynamicHtml(): {
+    metaHtml: string;
+    surfaceHtml: string;
+    hintsHtml: string;
+    qaHtml: string;
+    hintBtnText: string;
+    hintDisabled: boolean;
+    revealDisabled: boolean;
+  } {
+    const { state, solvedIds } = this.hooks.getTurtleSoupState();
+    const puzzle = getTurtleSoupPuzzle(state.puzzleIdx);
+    const isSolved = solvedIds.includes(puzzle.id);
+
+    const verdictBadge: Record<TurtleSoupVerdict, { cls: string; text: string }> = {
+      yes: { cls: 'yes', text: '✅ 是' },
+      no: { cls: 'no', text: '❌ 不是' },
+      irrelevant: { cls: 'irrelevant', text: '⚪ 无关' },
+      close: { cls: 'close', text: '🎉 接近真相！' },
+    };
+
+    const metaHtml = `
+      <span class="ts-pill genre">${puzzle.genre}</span>
+      <span class="ts-pill diff">难度 ${puzzle.difficulty}</span>
+      <span class="ts-pill">第 ${state.puzzleIdx + 1} / ${TURTLE_SOUP_PUZZLES.length} 题${isSolved ? ' · ✅ 已破案' : ''}</span>
+    `;
+
+    const surfaceHtml = `
+      <div class="ts-puzzle-title">🐢《${this.escape(puzzle.title)}》</div>
+      <div class="ts-surface-text">${this.escape(puzzle.surface)}</div>
+      ${
+        state.truthRevealed
+          ? `
+        <div class="ts-truth-reveal">
+          <div class="ts-truth-head">📖 完整汤底已揭晓${state.revealedBy ? `（由 ${this.escape(state.revealedBy)} 翻开）` : ''}</div>
+          <div class="ts-truth-body">${this.escape(puzzle.truth)}</div>
+        </div>
+      `
+          : ''
+      }
+    `;
+
+    const unlockedHints = puzzle.hints.slice(0, state.hintsRevealed);
+    const hintsHtml =
+      unlockedHints.length === 0
+        ? '<div class="ts-hints-empty">尚未解锁提示线索（卡关时可点击下方「💡 解锁提示」，共 3 条渐进线索）</div>'
+        : unlockedHints
+            .map(
+              (h, idx) =>
+                `<div class="ts-hint-row"><span class="ts-hint-num">线索 ${idx + 1}</span><span>${this.escape(h)}</span></div>`
+            )
+            .join('');
+
+    const qaHtml =
+      state.qaList.length === 0
+        ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">围坐在 1F 壁炉旁，输入一个可以用“是 / 不是”回答的问题开始推理吧～</div>'
+        : state.qaList
+            .map((qa) => {
+              const b = verdictBadge[qa.verdict] ?? verdictBadge.irrelevant;
+              return `
+                <div class="ts-qa-item">
+                  <div class="ts-qa-q">
+                    <span class="ts-asker">${this.escape(qa.asker)} 问：</span>
+                    <span>${this.escape(qa.question)}</span>
+                  </div>
+                  <div class="ts-qa-a">
+                    <span class="ts-verdict ${b.cls}">${b.text}</span>
+                    <span class="ts-reply">${this.escape(qa.reply)}</span>
+                    <small class="ts-src">${qa.fromAi ? '🤖 AI主持' : '🧠 本地裁判'}</small>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+    return {
+      metaHtml,
+      surfaceHtml,
+      hintsHtml,
+      qaHtml,
+      hintBtnText:
+        state.hintsRevealed >= 3
+          ? '💡 提示已全部解锁 (3/3)'
+          : `💡 解锁一条提示 (${state.hintsRevealed}/3)`,
+      hintDisabled: state.hintsRevealed >= 3 || state.truthRevealed,
+      revealDisabled: state.truthRevealed,
+    };
+  }
+
+  public refreshTurtleSoupContentOnly(): void {
+    if (this.currentModal !== 'turtle_soup') return;
+    const { state, solvedIds } = this.hooks.getTurtleSoupState();
+    const parts = this.renderTurtleSoupDynamicHtml();
+
+    const metaEl = this.card.querySelector('#ts-meta-row');
+    if (metaEl) metaEl.innerHTML = parts.metaHtml;
+    const surfEl = this.card.querySelector('#ts-surface-box');
+    if (surfEl) surfEl.innerHTML = parts.surfaceHtml;
+    const hintsEl = this.card.querySelector('#ts-hints-box');
+    if (hintsEl) hintsEl.innerHTML = parts.hintsHtml;
+    const qaEl = this.card.querySelector('#ts-qa-list');
+    if (qaEl) qaEl.innerHTML = parts.qaHtml;
+
+    const sel = this.card.querySelector<HTMLSelectElement>('#ts-puzzle-select');
+    if (sel) {
+      sel.value = String(state.puzzleIdx);
+      Array.from(sel.options).forEach((opt, i) => {
+        const p = TURTLE_SOUP_PUZZLES[i];
+        if (p) opt.textContent = `${i + 1}. ${p.title}（${p.genre}）${solvedIds.includes(p.id) ? ' ✅' : ''}`;
+      });
+    }
+    const hintBtn = this.card.querySelector<HTMLButtonElement>('#ts-hint-btn');
+    if (hintBtn) {
+      hintBtn.textContent = parts.hintBtnText;
+      hintBtn.disabled = parts.hintDisabled;
+    }
+    const revBtn = this.card.querySelector<HTMLButtonElement>('#ts-reveal-btn');
+    if (revBtn) {
+      revBtn.disabled = parts.revealDisabled;
+      revBtn.textContent = parts.revealDisabled ? '📖 汤底已揭晓' : '📖 揭晓完整汤底';
+    }
+  }
+
+  public openTurtleSoup(): void {
+    this.currentModal = 'turtle_soup';
+    this.overlay.classList.remove('hidden');
+
+    const { state, solvedIds, aiEnabled } = this.hooks.getTurtleSoupState();
+    const parts = this.renderTurtleSoupDynamicHtml();
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🐢 1F 壁炉沙发 · 双人海龟汤推理</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="ts-top-bar">
+        <div class="inline-row" style="gap:6px; flex-wrap:wrap; flex:1;">
+          <select id="ts-puzzle-select" class="cal-select" style="max-width:240px;">
+            ${TURTLE_SOUP_PUZZLES.map(
+              (p, i) =>
+                `<option value="${i}" ${i === state.puzzleIdx ? 'selected' : ''}>${i + 1}. ${this.escape(p.title)}（${p.genre}）${solvedIds.includes(p.id) ? ' ✅' : ''}</option>`
+            ).join('')}
+          </select>
+          <button type="button" class="chip-btn" id="ts-next-btn">🔀 下一题</button>
+        </div>
+        <span class="ts-ai-tag">${aiEnabled ? '🤖 DeepSeek 严格主持' : '🧠 本地关键词裁判'}</span>
+      </div>
+
+      <div id="ts-meta-row" class="ts-meta-row">${parts.metaHtml}</div>
+
+      <div id="ts-surface-box" class="ts-surface-box">${parts.surfaceHtml}</div>
+
+      <div id="ts-hints-box" class="ts-hints-box">${parts.hintsHtml}</div>
+
+      <div class="ts-action-row">
+        <button type="button" class="btn-secondary" id="ts-hint-btn" ${parts.hintDisabled ? 'disabled' : ''}>${parts.hintBtnText}</button>
+        <button type="button" class="btn-warm" id="ts-reveal-btn" ${parts.revealDisabled ? 'disabled' : ''}>${parts.revealDisabled ? '📖 汤底已揭晓' : '📖 揭晓完整汤底'}</button>
+      </div>
+
+      <div class="ts-qa-section">
+        <div class="sub-section-title" style="margin-bottom:6px;">💬 推理问答记录（双人实时共享）</div>
+        <div id="ts-qa-list" class="ts-qa-list">${parts.qaHtml}</div>
+      </div>
+
+      <form id="ts-ask-form" class="ts-ask-form">
+        <input type="text" id="ts-question-input" maxlength="80" autocomplete="off" placeholder="输入“是/否”类推理问题，例如：喝掉牛奶的是动物吗？" />
+        <button type="submit" class="btn-primary" id="ts-ask-submit" style="flex-shrink:0;">🔍 提问</button>
+      </form>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+
+    const sel = this.card.querySelector<HTMLSelectElement>('#ts-puzzle-select')!;
+    sel.addEventListener('change', () => {
+      this.hooks.onTurtleSoupSelectPuzzle(Number(sel.value));
+      this.refreshTurtleSoupContentOnly();
+    });
+
+    this.card.querySelector('#ts-next-btn')!.addEventListener('click', () => {
+      const cur = this.hooks.getTurtleSoupState().state.puzzleIdx;
+      this.hooks.onTurtleSoupSelectPuzzle((cur + 1) % TURTLE_SOUP_PUZZLES.length);
+      this.refreshTurtleSoupContentOnly();
+    });
+
+    this.card.querySelector('#ts-hint-btn')!.addEventListener('click', () => {
+      this.hooks.onTurtleSoupHint();
+      this.refreshTurtleSoupContentOnly();
+    });
+
+    this.card.querySelector('#ts-reveal-btn')!.addEventListener('click', () => {
+      this.hooks.onTurtleSoupReveal();
+      this.refreshTurtleSoupContentOnly();
+    });
+
+    const form = this.card.querySelector<HTMLFormElement>('#ts-ask-form')!;
+    const inp = this.card.querySelector<HTMLInputElement>('#ts-question-input')!;
+    const submitBtn = this.card.querySelector<HTMLButtonElement>('#ts-ask-submit')!;
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (this.turtleAsking) return;
+      const q = inp.value.trim();
+      if (!q) return;
+      this.turtleAsking = true;
+      inp.value = '';
+      submitBtn.disabled = true;
+      submitBtn.textContent = '⏳ 判定中...';
+      try {
+        await this.hooks.onTurtleSoupAsk(q);
+      } finally {
+        this.turtleAsking = false;
+        if (this.currentModal === 'turtle_soup') {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '🔍 提问';
+          this.refreshTurtleSoupContentOnly();
+        }
+      }
+    });
+  }
+
+  // === A1h. 2F Study 4-Color Mastermind (1A2B Logic Deduction) ===
+  public openMastermind(): void {
+    this.currentModal = 'mastermind';
+    this.overlay.classList.remove('hidden');
+
+    const { state, bestSteps, localRole, connected } = this.hooks.getMastermindState();
+    const isSetter =
+      state.mode === 'versus' &&
+      (localRole === 'solo' || localRole === state.setterRole);
+    const canGuess =
+      state.phase === 'playing' &&
+      (state.mode === 'coop' || localRole === 'solo' || localRole !== state.setterRole);
+
+    const activeDraft =
+      state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
+    const draftComplete = activeDraft.every((v) => v !== null);
+    const remainSteps = Math.max(0, state.maxAttempts - state.guesses.length);
+
+    const renderPeg = (colorId: number | null, slotIdx?: number, clickable = false) => {
+      if (colorId === null) {
+        return `<button type="button" class="mm-peg empty" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'}>?</button>`;
+      }
+      const c = MASTERMIND_COLORS[colorId] ?? MASTERMIND_COLORS[0];
+      return `<button type="button" class="mm-peg filled" style="background:${c.hex}; border-color:${c.border};" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'} title="${c.name}">${c.short}</button>`;
+    };
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🔐 2F 书房 · 四色密码破译（1A2B 逻辑推理）</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="mm-top-bar">
+        <div class="cal-mode-pills">
+          <button type="button" class="tool-chip ${state.mode === 'coop' ? 'active' : ''}" data-mm-mode="coop">🤝 双人协力破译</button>
+          <button type="button" class="tool-chip ${state.mode === 'versus' ? 'active' : ''}" data-mm-mode="versus">⚔️ 双人互设密码对战</button>
+        </div>
+        <div class="mm-record-chip">
+          🏆 最佳破译：<strong>${bestSteps !== null ? `${bestSteps} 步` : '暂无记录'}</strong>
+        </div>
+      </div>
+
+      <div class="mm-rule-tip">
+        规则：破解 <strong>4 位不重复颜色密码</strong>（共 6 种颜色，最多 8 步）。每次猜测右侧反馈
+        <span class="mm-badge exact">🟢 颜色与位置全对</span> 与
+        <span class="mm-badge misplaced">🟡 颜色对但位置错</span>。
+      </div>
+
+      ${
+        state.phase === 'setting_secret'
+          ? isSetter
+            ? `
+            <div class="mm-setup-box">
+              <div class="mm-setup-title">🔒 请由你设定 4 位不重复颜色密码（${connected ? '伙伴不可见，设好后由伙伴破译' : '单人演练模式：设好后可自己测试破译'}）</div>
+              <div class="mm-slot-row">
+                ${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}
+              </div>
+              <div class="mm-palette-row">
+                ${MASTERMIND_COLORS.map((c) => {
+                  const used = activeDraft.includes(c.id);
+                  return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:${c.hex}; border-color:${c.border};" ${used ? 'disabled' : ''}>${c.short}</button>`;
+                }).join('')}
+              </div>
+              <div class="inline-row" style="justify-content:center; gap:8px; margin-top:8px;">
+                <button type="button" class="btn-secondary" id="mm-clear-draft">⌫ 清空</button>
+                <button type="button" class="btn-primary" id="mm-lock-secret" ${draftComplete ? '' : 'disabled'}>🔒 锁定密码开始挑战</button>
+              </div>
+            </div>
+          `
+            : `
+            <div class="mm-wait-box">
+              ⏳ 正在等待 <strong>${this.escape(state.setterName)}</strong> 在书房密码箱中设定 4 位秘密颜色密码...
+            </div>
+          `
+          : ''
+      }
+
+      ${
+        state.phase === 'won' || state.phase === 'lost'
+          ? `
+        <div class="mm-result-banner ${state.phase}">
+          <div>
+            <strong>
+              ${
+                state.phase === 'won'
+                  ? `🎉 密码破译成功！共用了 ${state.guesses.length} 步${state.winnerName ? `（由 ${this.escape(state.winnerName)} 完成最后一击）` : ''}！`
+                  : `😅 8 步已用完，本次未能破译密码～`
+              }
+            </strong>
+            <div class="inline-row" style="gap:6px; margin-top:6px; align-items:center;">
+              <span style="font-size:12px;">正确密码：</span>
+              ${state.secret.map((c) => renderPeg(c)).join('')}
+            </div>
+          </div>
+          <button type="button" class="btn-primary" id="mm-new-round">🔄 再来一局${state.mode === 'versus' ? '（互换设密）' : ''}</button>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        state.phase === 'playing'
+          ? `
+        <div class="mm-input-panel">
+          <div class="mm-input-head">
+            <span>
+              ${
+                canGuess
+                  ? `🧩 选择 4 个不重复颜色提交猜测（剩余 <strong>${remainSteps}</strong> / ${state.maxAttempts} 步）`
+                  : `👀 你是本局设密方，正观看伙伴推理破译（剩余 ${remainSteps} / ${state.maxAttempts} 步）`
+              }
+            </span>
+            <button type="button" class="chip-btn" id="mm-new-round">🔄 重开</button>
+          </div>
+          ${
+            canGuess
+              ? `
+            <div class="mm-slot-row">
+              ${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}
+            </div>
+            <div class="mm-palette-row">
+              ${MASTERMIND_COLORS.map((c) => {
+                const used = activeDraft.includes(c.id);
+                return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:${c.hex}; border-color:${c.border};" ${used ? 'disabled' : ''}>${c.short}</button>`;
+              }).join('')}
+            </div>
+            <div class="inline-row" style="justify-content:center; gap:8px; margin-top:8px;">
+              <button type="button" class="btn-secondary" id="mm-clear-draft">⌫ 清空</button>
+              <button type="button" class="btn-primary" id="mm-submit-guess" ${draftComplete ? '' : 'disabled'}>🚀 提交猜测</button>
+            </div>
+          `
+              : `
+            <div class="inline-row" style="justify-content:center; gap:6px; margin-top:6px;">
+              <span style="font-size:12px; color:#755844;">你设定的秘密密码：</span>
+              ${state.secret.map((c) => renderPeg(c)).join('')}
+            </div>
+          `
+          }
+        </div>
+      `
+          : ''
+      }
+
+      <div class="mm-history-section">
+        <div class="sub-section-title" style="margin-bottom:6px;">📜 历史推理记录（共 ${state.guesses.length} / ${state.maxAttempts} 步 · 双端同步）</div>
+        <div class="mm-history-list">
+          ${
+            state.guesses.length === 0
+              ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！</div>'
+              : state.guesses
+                  .map(
+                    (g, idx) => `
+                  <div class="mm-history-row ${g.exact === 4 ? 'solved' : ''}">
+                    <span class="mm-step-num">#${idx + 1}</span>
+                    <div class="mm-history-pegs">
+                      ${g.guess.map((c) => renderPeg(c)).join('')}
+                    </div>
+                    <div class="mm-feedback-badges">
+                      <span class="mm-badge exact">🟢 ${g.exact} 全对</span>
+                      <span class="mm-badge misplaced">🟡 ${g.misplaced} 位错</span>
+                    </div>
+                    <span class="mm-by">${this.escape(g.byName)}</span>
+                  </div>
+                `
+                  )
+                  .join('')
+          }
+        </div>
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.mmMode as 'coop' | 'versus';
+        this.mastermindDraft = [null, null, null, null];
+        this.mastermindSecretDraft = [null, null, null, null];
+        this.hooks.onMastermindStartMode(mode);
+        this.openMastermind();
+      });
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const colorId = Number(btn.dataset.mmPick);
+        const targetArr =
+          state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
+        if (targetArr.includes(colorId)) return;
+        const emptyIdx = targetArr.findIndex((v) => v === null);
+        if (emptyIdx === -1) return;
+        targetArr[emptyIdx] = colorId;
+        this.openMastermind();
+      });
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const slotIdx = Number(btn.dataset.mmSlot);
+        const targetArr =
+          state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
+        targetArr[slotIdx] = null;
+        this.openMastermind();
+      });
+    });
+
+    this.card.querySelector('#mm-clear-draft')?.addEventListener('click', () => {
+      if (state.phase === 'setting_secret') {
+        this.mastermindSecretDraft = [null, null, null, null];
+      } else {
+        this.mastermindDraft = [null, null, null, null];
+      }
+      this.openMastermind();
+    });
+
+    this.card.querySelector('#mm-lock-secret')?.addEventListener('click', () => {
+      if (this.mastermindSecretDraft.some((v) => v === null)) return;
+      const secret = this.mastermindSecretDraft as number[];
+      this.mastermindSecretDraft = [null, null, null, null];
+      this.mastermindDraft = [null, null, null, null];
+      this.hooks.onMastermindSetSecret(secret);
+      this.openMastermind();
+    });
+
+    this.card.querySelector('#mm-submit-guess')?.addEventListener('click', () => {
+      if (this.mastermindDraft.some((v) => v === null)) return;
+      const guess = this.mastermindDraft as number[];
+      this.mastermindDraft = [null, null, null, null];
+      this.hooks.onMastermindSubmitGuess(guess);
+      this.openMastermind();
+    });
+
+    this.card.querySelector('#mm-new-round')?.addEventListener('click', () => {
+      this.mastermindDraft = [null, null, null, null];
+      this.mastermindSecretDraft = [null, null, null, null];
+      this.hooks.onMastermindNewRound();
+      this.openMastermind();
     });
   }
 

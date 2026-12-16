@@ -10,6 +10,7 @@ import type {
   FloorId,
   GardenPlotState,
   GomokuState,
+  MastermindState,
   MemoryGameState,
   PictionaryState,
   PlayerState,
@@ -19,6 +20,7 @@ import type {
   Painting,
   TableItem,
   TimeOfDay,
+  TurtleSoupState,
   WeatherType,
   WorldSyncState,
 } from '../types';
@@ -95,6 +97,8 @@ export type NetPacket =
   | { type: 'PICTIONARY_UPDATE'; pictionary: PictionaryState }
   | { type: 'PICTIONARY_PIXEL'; index: number; color: string }
   | { type: 'MEMORY_UPDATE'; memory: MemoryGameState }
+  | { type: 'TURTLE_SOUP_UPDATE'; turtleSoup: TurtleSoupState }
+  | { type: 'MASTERMIND_UPDATE'; mastermind: MastermindState }
   | { type: 'GARDEN_UPDATE'; gardenPlots: GardenPlotState[]; harvestedBouquets: Record<SeedType, number> }
   | { type: 'PICNIC_ITEMS'; picnicItems: TableItem[] }
   | { type: 'BOTTLE_LETTERS_UPDATE'; bottleLetters: BottleLetter[]; fishCaught: Record<string, number> }
@@ -150,6 +154,8 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'GOMOKU_UPDATE',
   'PICTIONARY_UPDATE',
   'MEMORY_UPDATE',
+  'TURTLE_SOUP_UPDATE',
+  'MASTERMIND_UPDATE',
   'GARDEN_UPDATE',
   'PICNIC_ITEMS',
   'BOTTLE_LETTERS_UPDATE',
@@ -166,6 +172,8 @@ const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
   'GOMOKU_UPDATE',
   'PICTIONARY_UPDATE',
   'MEMORY_UPDATE',
+  'TURTLE_SOUP_UPDATE',
+  'MASTERMIND_UPDATE',
   'GARDEN_UPDATE',
   'PICNIC_ITEMS',
   'BOTTLE_LETTERS_UPDATE',

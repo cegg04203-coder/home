@@ -201,6 +201,48 @@ export interface MemoryGameState {
   round: number;
 }
 
+export type TurtleSoupVerdict = 'yes' | 'no' | 'irrelevant' | 'close';
+
+export interface TurtleSoupQA {
+  id: string;
+  asker: string;
+  question: string;
+  verdict: TurtleSoupVerdict;
+  reply: string;
+  fromAi: boolean;
+  createdAt: number;
+}
+
+export interface TurtleSoupState {
+  puzzleId: string;
+  puzzleIdx: number;
+  hintsRevealed: number; // 0..3
+  truthRevealed: boolean;
+  revealedBy?: string;
+  qaList: TurtleSoupQA[];
+  round: number;
+}
+
+export interface MastermindGuess {
+  guess: number[]; // 4 distinct color indices 0..5
+  exact: number; // 🟢 right color & right position
+  misplaced: number; // 🟡 right color & wrong position
+  byName: string;
+  createdAt: number;
+}
+
+export interface MastermindState {
+  mode: 'coop' | 'versus';
+  phase: 'setting_secret' | 'playing' | 'won' | 'lost';
+  setterRole: 'host' | 'guest';
+  setterName: string;
+  secret: number[]; // 4 color indices 0..5
+  maxAttempts: number; // 8
+  guesses: MastermindGuess[];
+  round: number;
+  winnerName?: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -225,6 +267,8 @@ export interface WorldSyncState {
   gomoku: GomokuState;
   pictionary: PictionaryState;
   memory: MemoryGameState;
+  turtleSoup: TurtleSoupState;
+  mastermind: MastermindState;
   gardenPlots: GardenPlotState[];
   harvestedBouquets: Record<SeedType, number>;
   picnicItems: TableItem[];
@@ -258,6 +302,8 @@ export interface PersistedSave {
   bottleLetters: BottleLetter[];
   fishCaught: Record<string, number>;
   wishCards?: ChristmasWishCard[];
+  mastermindBestSteps?: number | null;
+  turtleSoupSolvedIds?: string[];
 }
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
@@ -307,7 +353,9 @@ export type InteractionKind =
   | 'fishing_spot'
   | 'picnic_blanket'
   | 'tree_hollow'
-  | 'sparklers';
+  | 'sparklers'
+  | 'turtle_soup'
+  | 'mastermind';
 
 export interface SeatSlot {
   id: string;

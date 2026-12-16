@@ -58,7 +58,14 @@ import {
   generateDriftBottleLetter,
   generateRadioBroadcast,
   isAiEnabled,
+  judgeTurtleSoupWithAi,
 } from './systems/deepseek';
+import {
+  createInitialMastermind,
+  createInitialTurtleSoup,
+  evaluateMastermindGuess,
+  getTurtleSoupPuzzle,
+} from './data/logicGames';
 
 const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
@@ -88,6 +95,8 @@ class VillaApp {
 
   private localPlayer: PlayerState;
   private unlockedChristmasGift = false;
+  private mastermindBestSteps: number | null = null;
+  private turtleSoupSolvedIds: string[] = [];
   private remotePlayer: PlayerState | null = null;
   private remoteTarget: { x: number; y: number } | null = null;
   private world: WorldSyncState;
@@ -127,6 +136,8 @@ class VillaApp {
     const f1 = getFloorMap(1);
 
     this.unlockedChristmasGift = Boolean(save.unlockedChristmasGift);
+    this.mastermindBestSteps = save.mastermindBestSteps ?? null;
+    this.turtleSoupSolvedIds = save.turtleSoupSolvedIds ?? [];
     this.localPlayer = {
       id: `p-${Math.random().toString(36).slice(2, 8)}`,
       name: save.nickname,
@@ -175,6 +186,8 @@ class VillaApp {
       gomoku: createInitialGomoku(),
       pictionary: createInitialPictionary(),
       memory: createMemoryGame(isChristmasActive(save.christmasMode) ? 'christmas' : 'villa', '5x6', 'bonus_turn', 1),
+      turtleSoup: createInitialTurtleSoup(0, 1),
+      mastermind: createInitialMastermind('coop', 'host', save.nickname, 1),
       gardenPlots: save.gardenPlots,
       harvestedBouquets: { ...save.harvestedBouquets },
       bottleLetters: save.bottleLetters,
@@ -320,6 +333,8 @@ class VillaApp {
     this.world.bottleLetters = imported.bottleLetters ?? [];
     this.world.fishCaught = { ...(imported.fishCaught ?? {}) };
     this.world.wishCards = imported.wishCards ?? [];
+    this.mastermindBestSteps = imported.mastermindBestSteps ?? this.mastermindBestSteps;
+    this.turtleSoupSolvedIds = imported.turtleSoupSolvedIds ?? this.turtleSoupSolvedIds;
     savePersistedState(imported);
     this.hud?.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
     this.hud?.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -386,6 +401,8 @@ class VillaApp {
           calendarEvents: packet.world.calendarEvents ?? this.world.calendarEvents,
           christmasMode: packet.world.christmasMode ?? 'auto',
           memory: packet.world.memory ?? this.world.memory,
+          turtleSoup: packet.world.turtleSoup ?? this.world.turtleSoup,
+          mastermind: packet.world.mastermind ?? this.world.mastermind,
           gardenPlots: packet.world.gardenPlots ?? this.world.gardenPlots,
           harvestedBouquets: packet.world.harvestedBouquets ?? this.world.harvestedBouquets,
           bottleLetters: packet.world.bottleLetters ?? this.world.bottleLetters,
@@ -539,6 +556,40 @@ class VillaApp {
           }
         }
         this.miniGames.refresh();
+        break;
+      }
+      case 'TURTLE_SOUP_UPDATE': {
+        const wasRevealed = this.world.turtleSoup.truthRevealed;
+        this.world.turtleSoup = packet.turtleSoup;
+        if (!wasRevealed && packet.turtleSoup.truthRevealed) {
+          this.audio.playCelebration();
+          if (!this.turtleSoupSolvedIds.includes(packet.turtleSoup.puzzleId)) {
+            this.turtleSoupSolvedIds = [...this.turtleSoupSolvedIds, packet.turtleSoup.puzzleId];
+            this.persistLocalSave();
+          }
+          this.toast('📖 伙伴揭晓了海龟汤完整汤底！');
+        } else {
+          this.audio.playPop(600);
+        }
+        this.featureModals.refreshIfOpen();
+        break;
+      }
+      case 'MASTERMIND_UPDATE': {
+        const prevPhase = this.world.mastermind.phase;
+        this.world.mastermind = packet.mastermind;
+        if (prevPhase !== 'won' && packet.mastermind.phase === 'won') {
+          this.audio.playCelebration();
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 20);
+          const steps = packet.mastermind.guesses.length;
+          if (this.mastermindBestSteps === null || steps < this.mastermindBestSteps) {
+            this.mastermindBestSteps = steps;
+            this.persistLocalSave();
+          }
+          this.toast(`🔐 密码破译成功！仅用 ${steps} 步破解 2F 书房密码箱！`);
+        } else {
+          this.audio.playPop(560);
+        }
+        this.featureModals.refreshIfOpen();
         break;
       }
       case 'GARDEN_UPDATE': {
@@ -994,6 +1045,140 @@ class VillaApp {
       },
       buildFeedbackIssueUrl: (tag, content, author, contact) =>
         buildGitHubIssueUrl(tag, content, author, contact, formatFloorCode(this.localPlayer.floor)),
+      getTurtleSoupState: () => ({
+        state: this.world.turtleSoup,
+        solvedIds: this.turtleSoupSolvedIds,
+        aiEnabled: isAiEnabled(),
+      }),
+      onTurtleSoupAsk: async (question: string) => {
+        const puzzle = getTurtleSoupPuzzle(this.world.turtleSoup.puzzleIdx);
+        const res = await judgeTurtleSoupWithAi(puzzle, question, this.world.turtleSoup.qaList);
+        const entry = {
+          id: `qa-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          asker: this.localPlayer.name,
+          question,
+          verdict: res.verdict,
+          reply: res.reply,
+          fromAi: res.fromAi,
+          createdAt: Date.now(),
+        };
+        this.world.turtleSoup = {
+          ...this.world.turtleSoup,
+          qaList: [entry, ...this.world.turtleSoup.qaList].slice(0, 40),
+        };
+        if (res.verdict === 'close') {
+          this.audio.playCelebration();
+          this.renderer.spawnBurst(10.3, 9.1, 'star', 10);
+        } else {
+          this.audio.playPop(res.verdict === 'yes' ? 700 : 480);
+        }
+        this.network.send({ type: 'TURTLE_SOUP_UPDATE', turtleSoup: this.world.turtleSoup }, { reliable: true });
+      },
+      onTurtleSoupHint: () => {
+        if (this.world.turtleSoup.hintsRevealed >= 3) return;
+        this.world.turtleSoup = {
+          ...this.world.turtleSoup,
+          hintsRevealed: Math.min(3, this.world.turtleSoup.hintsRevealed + 1),
+        };
+        this.audio.playPop(640);
+        this.network.send({ type: 'TURTLE_SOUP_UPDATE', turtleSoup: this.world.turtleSoup }, { reliable: true });
+      },
+      onTurtleSoupReveal: () => {
+        if (this.world.turtleSoup.truthRevealed) return;
+        this.world.turtleSoup = {
+          ...this.world.turtleSoup,
+          truthRevealed: true,
+          revealedBy: this.localPlayer.name,
+        };
+        if (!this.turtleSoupSolvedIds.includes(this.world.turtleSoup.puzzleId)) {
+          this.turtleSoupSolvedIds = [...this.turtleSoupSolvedIds, this.world.turtleSoup.puzzleId];
+          this.persistLocalSave();
+        }
+        this.audio.playCelebration();
+        this.renderer.spawnBurst(10.3, 9.1, 'confetti', 16);
+        this.network.send({ type: 'TURTLE_SOUP_UPDATE', turtleSoup: this.world.turtleSoup }, { reliable: true });
+        this.broadcastSystemNotice(`🐢 ${this.localPlayer.name} 揭晓了海龟汤《${getTurtleSoupPuzzle(this.world.turtleSoup.puzzleIdx).title}》的完整汤底！`);
+      },
+      onTurtleSoupSelectPuzzle: (puzzleIdx: number) => {
+        this.world.turtleSoup = createInitialTurtleSoup(puzzleIdx, this.world.turtleSoup.round + 1);
+        this.audio.playPop(580);
+        this.network.send({ type: 'TURTLE_SOUP_UPDATE', turtleSoup: this.world.turtleSoup }, { reliable: true });
+      },
+      getMastermindState: () => ({
+        state: this.world.mastermind,
+        bestSteps: this.mastermindBestSteps,
+        localRole: this.network.getRole(),
+        connected: this.network.isConnected(),
+      }),
+      onMastermindStartMode: (mode: 'coop' | 'versus') => {
+        const setterRole: 'host' | 'guest' = this.network.getRole() === 'guest' ? 'guest' : 'host';
+        this.world.mastermind = createInitialMastermind(
+          mode,
+          setterRole,
+          this.localPlayer.name,
+          this.world.mastermind.round + 1
+        );
+        this.audio.playPop(600);
+        this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
+      },
+      onMastermindSetSecret: (secret: number[]) => {
+        this.world.mastermind = {
+          ...this.world.mastermind,
+          phase: 'playing',
+          secret: [...secret],
+          guesses: [],
+        };
+        this.audio.playPop(700);
+        this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
+        this.toast('🔒 秘密四色密码已锁定，快让伙伴来破译吧！');
+      },
+      onMastermindSubmitGuess: (guess: number[]) => {
+        const mm = this.world.mastermind;
+        if (mm.phase !== 'playing') return;
+        const { exact, misplaced } = evaluateMastermindGuess(mm.secret, guess);
+        const nextGuesses = [
+          ...mm.guesses,
+          { guess: [...guess], exact, misplaced, byName: this.localPlayer.name, createdAt: Date.now() },
+        ];
+        const won = exact === 4;
+        const lost = !won && nextGuesses.length >= mm.maxAttempts;
+        this.world.mastermind = {
+          ...mm,
+          guesses: nextGuesses,
+          phase: won ? 'won' : lost ? 'lost' : 'playing',
+          winnerName: won ? this.localPlayer.name : undefined,
+        };
+        if (won) {
+          this.audio.playCelebration();
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 22);
+          const steps = nextGuesses.length;
+          if (this.mastermindBestSteps === null || steps < this.mastermindBestSteps) {
+            this.mastermindBestSteps = steps;
+            this.persistLocalSave();
+            this.toast(`🏆 刷新最佳破译纪录：仅用 ${steps} 步（已同步云存档）！`);
+          } else {
+            this.toast(`🔐 破译成功！共用了 ${steps} 步破解四色密码！`);
+          }
+          this.broadcastSystemNotice(`🔐 ${this.localPlayer.name} 在 2F 书房用 ${steps} 步成功破译了四色密码锁！`);
+        } else if (lost) {
+          this.audio.playPop(360);
+          this.toast('😅 8 步已用完，揭晓正确密码，再来一局挑战吧！');
+        } else {
+          this.audio.playPop(560 + exact * 60);
+        }
+        this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
+      },
+      onMastermindNewRound: () => {
+        const prev = this.world.mastermind;
+        const nextSetter: 'host' | 'guest' = prev.setterRole === 'host' ? 'guest' : 'host';
+        const setterName =
+          nextSetter === (this.network.getRole() === 'guest' ? 'guest' : 'host')
+            ? this.localPlayer.name
+            : this.remotePlayer?.name || '伙伴';
+        this.world.mastermind = createInitialMastermind(prev.mode, nextSetter, setterName, prev.round + 1);
+        this.audio.playPop(600);
+        this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
+      },
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
         this.persistLocalSave();
@@ -1625,6 +1810,12 @@ class VillaApp {
         break;
       case 'tree_hollow':
         this.featureModals.openBottleAlbum();
+        break;
+      case 'turtle_soup':
+        this.featureModals.openTurtleSoup();
+        break;
+      case 'mastermind':
+        this.featureModals.openMastermind();
         break;
       case 'picnic_blanket': {
         if (this.localPlayer.heldItem !== 'none') {
@@ -2351,6 +2542,8 @@ class VillaApp {
       bottleLetters: this.world.bottleLetters,
       fishCaught: { ...this.world.fishCaught },
       wishCards: this.world.wishCards,
+      mastermindBestSteps: this.mastermindBestSteps,
+      turtleSoupSolvedIds: this.turtleSoupSolvedIds,
     };
   }
 

@@ -1,4 +1,12 @@
-import { formatFloorCode, type FloorId, type TimeOfDay, type WeatherType } from '../types';
+import {
+  formatFloorCode,
+  type FloorId,
+  type TimeOfDay,
+  type TurtleSoupQA,
+  type TurtleSoupVerdict,
+  type WeatherType,
+} from '../types';
+import { judgeTurtleSoupLocally, type TurtleSoupPuzzle } from '../data/logicGames';
 
 /**
  * Built-in DeepSeek Chat client for playful cozy villa interactions:
@@ -372,4 +380,70 @@ export async function generateChristmasWishIdea(
     return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 96), fromAi: true };
   }
   return { text: pickRandom(LOCAL_XMAS_WISHES), fromAi: false };
+}
+
+// === Scene 6: 1F Fireplace Turtle Soup Strict AI Host ===
+export async function judgeTurtleSoupWithAi(
+  puzzle: TurtleSoupPuzzle,
+  question: string,
+  recentQa: TurtleSoupQA[]
+): Promise<{ verdict: TurtleSoupVerdict; reply: string; fromAi: boolean }> {
+  const historyText =
+    recentQa.length > 0
+      ? recentQa
+          .slice(0, 4)
+          .map((q) => `问：${q.question} -> 判：${q.verdict}`)
+          .join('\n')
+      : '暂无历史提问';
+
+  const reply = await callDeepSeekChat(
+    [
+      {
+        role: 'system',
+        content:
+          '你是治愈系像素大别墅里的严格「海龟汤（情境推理）」主持人。你必须根据【汤面】与【汤底】对玩家的“是/否”类猜测给出严谨判定。输出格式必须严格以以下四个标签之一开头：[YES] 或 [NO] 或 [IRRELEVANT] 或 [CLOSE]，紧跟一句不超过28字的简短引导（绝不直接剧透完整汤底）。例如：[YES] 是的，方向很准，再想想是谁留下的。',
+      },
+      {
+        role: 'user',
+        content: `【汤面】${puzzle.surface}\n【汤底】${puzzle.truth}\n【最近问答】${historyText}\n【玩家提问】${question}`,
+      },
+    ],
+    { maxTokens: 120, temperature: 0.35, throttleKey: 'turtle_soup', throttleMs: 1200 }
+  );
+
+  if (reply) {
+    const trimmed = reply.trim();
+    const tagMatch = trimmed.match(/^\[(YES|NO|IRRELEVANT|CLOSE)\]\s*(.*)$/i);
+    if (tagMatch) {
+      const tag = tagMatch[1].toUpperCase();
+      const body = tagMatch[2].trim().slice(0, 64);
+      const verdict: TurtleSoupVerdict =
+        tag === 'YES'
+          ? 'yes'
+          : tag === 'NO'
+            ? 'no'
+            : tag === 'CLOSE'
+              ? 'close'
+              : 'irrelevant';
+      const defaultMsg: Record<TurtleSoupVerdict, string> = {
+        yes: '是的！你的推理方向很准确～',
+        no: '不是哦，可以换个角度再试试看。',
+        irrelevant: '这条线索与真相主线无关哦。',
+        close: '太棒了，你已经非常接近完整真相！',
+      };
+      return { verdict, reply: body || defaultMsg[verdict], fromAi: true };
+    }
+    if (trimmed.startsWith('接近') || trimmed.includes('接近真相')) {
+      return { verdict: 'close', reply: trimmed.slice(0, 64), fromAi: true };
+    }
+    if (trimmed.startsWith('是') || trimmed.startsWith('对')) {
+      return { verdict: 'yes', reply: trimmed.slice(0, 64), fromAi: true };
+    }
+    if (trimmed.startsWith('不是') || trimmed.startsWith('否')) {
+      return { verdict: 'no', reply: trimmed.slice(0, 64), fromAi: true };
+    }
+    return { verdict: 'irrelevant', reply: trimmed.slice(0, 64), fromAi: true };
+  }
+
+  return judgeTurtleSoupLocally(puzzle, question);
 }

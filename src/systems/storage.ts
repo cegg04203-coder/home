@@ -139,6 +139,8 @@ export function getDefaultSave(): PersistedSave {
     bottleLetters: [],
     fishCaught: {},
     wishCards: [],
+    mastermindBestSteps: null,
+    turtleSoupSolvedIds: [],
   };
 }
 
@@ -310,6 +312,18 @@ export function sanitizeSave(
     bottleLetters: validBottleLetters,
     fishCaught: validFishCaught,
     wishCards: validWishCards,
+    mastermindBestSteps:
+      typeof parsed.mastermindBestSteps === 'number' &&
+      Number.isFinite(parsed.mastermindBestSteps) &&
+      parsed.mastermindBestSteps >= 1 &&
+      parsed.mastermindBestSteps <= 8
+        ? Math.floor(parsed.mastermindBestSteps)
+        : fallback.mastermindBestSteps ?? null,
+    turtleSoupSolvedIds: Array.isArray(parsed.turtleSoupSolvedIds)
+      ? parsed.turtleSoupSolvedIds
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .slice(0, 30)
+      : fallback.turtleSoupSolvedIds ?? [],
   };
 }
 
