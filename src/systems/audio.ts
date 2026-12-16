@@ -297,6 +297,53 @@ export class CozyAudioEngine {
     });
   }
 
+  public playPigOink(excited = false): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const bursts = excited ? [0, 0.14] : [0];
+    bursts.forEach((offset, idx) => {
+      const t0 = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(excited ? 190 + idx * 35 : 175, t0);
+      osc.frequency.exponentialRampToValueAtTime(excited ? 310 + idx * 40 : 245, t0 + 0.08);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 620;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+    });
+  }
+
+  public playPigBathBubbles(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    [520, 680, 840, 1020, 1240].forEach((f, i) => {
+      const t0 = now + i * 0.07;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.35, t0 + 0.07);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.08, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.1);
+    });
+  }
+
   public playElevatorDoorSlide(opening = true): void {
     const ctx = this.ensureContext();
     if (this.state.masterMute) return;

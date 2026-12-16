@@ -278,6 +278,29 @@ export interface ChatMessage {
   celebration?: boolean;
 }
 
+export type PigAccessory = 'none' | 'bowtie' | 'xmas_scarf' | 'flower';
+export type PigPose = 'idle' | 'walk' | 'sleep' | 'eat' | 'roll' | 'sniff' | 'bath';
+
+export interface PigletState {
+  name: string;
+  floor: FloorId;
+  x: number;
+  y: number;
+  dir: 'left' | 'right';
+  pose: PigPose;
+  poseUntil: number;
+  hunger: number; // 0..100
+  affection: number; // 0..1000
+  dirty: boolean;
+  followingPlayer: boolean;
+  accessory: PigAccessory;
+  bubbleText: string;
+  bubbleUntil: number;
+  sniffSpot: { floor: FloorId; x: number; y: number; active: boolean } | null;
+  treasures: Record<string, number>;
+  lastUpdatedAt: number;
+}
+
 export interface WorldSyncState {
   timeOfDay: TimeOfDay;
   autoTimeOfDay: boolean;
@@ -301,6 +324,7 @@ export interface WorldSyncState {
   fishCaught: Record<string, number>;
   wishCards: ChristmasWishCard[];
   christmasGiftClaimedBy: string[];
+  piglet: PigletState;
   catLastPetAt: number;
   lastWishAt: number;
 }
@@ -329,6 +353,7 @@ export interface PersistedSave {
   wishCards?: ChristmasWishCard[];
   mastermindBestSteps?: number | null;
   turtleSoupSolvedIds?: string[];
+  piglet?: Partial<PigletState>;
 }
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
@@ -380,7 +405,8 @@ export type InteractionKind =
   | 'tree_hollow'
   | 'sparklers'
   | 'turtle_soup'
-  | 'mastermind';
+  | 'mastermind'
+  | 'piglet';
 
 export interface SeatSlot {
   id: string;

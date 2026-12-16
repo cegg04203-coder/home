@@ -300,6 +300,19 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       occluder: true,
       colliders: [{ x: 10.1, y: 15.5, w: 1.0, h: 1.0 }],
     },
+    {
+      id: 'f1_pig_pen',
+      floor: 1,
+      spriteKey: 'pig_pen',
+      label: '🐷 小猪窝与陶瓷食盆（互动 / 养成）',
+      x: 19.8,
+      y: 18.4,
+      scale: 1.0,
+      occluder: false,
+      interaction: 'piglet',
+      interactionRadius: 2.8,
+      colliders: [{ x: 18.9, y: 17.6, w: 1.7, h: 1.5 }],
+    },
 
     // === 5. 开放式厨房与餐厅 ===
     {

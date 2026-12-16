@@ -1440,6 +1440,248 @@ body {
   color: var(--wood-dark);
 }
 
+/* === Mini Pet Piglet Care & Treasure Encyclopedia === */
+.pig-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, #fff6f8, #fdebf0);
+  border: 1.5px solid rgba(214, 118, 144, 0.38);
+  border-radius: 13px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.pig-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pig-avatar-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  background: #fff;
+  border: 2px solid #e69aa9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  flex-shrink: 0;
+}
+
+.pig-avatar-badge.dirty {
+  background: #f3e6d6;
+  border-color: #9e724e;
+}
+
+.pig-name-input {
+  width: 112px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(111, 72, 40, 0.3);
+  background: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--wood-dark);
+}
+
+.pig-lv-pill {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffe0e6;
+  color: #a6344c;
+}
+
+.pig-status-sub {
+  font-size: 12px;
+  color: #705242;
+  margin-top: 4px;
+}
+
+.pig-bars-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pig-bar-item {
+  background: #fffcf4;
+  border: 1px solid rgba(111, 72, 40, 0.22);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.pig-bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #6b4e36;
+  margin-bottom: 4px;
+}
+
+.pig-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #ece1ce;
+  overflow: hidden;
+}
+
+.pig-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.pig-bar-fill.hunger { background: linear-gradient(90deg, #f09e48, #e07638); }
+.pig-bar-fill.love { background: linear-gradient(90deg, #f288a4, #db5879); }
+
+.pig-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pig-act-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  padding: 9px 8px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(111, 72, 40, 0.26);
+  background: #fffdf8;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s;
+}
+
+.pig-act-btn:hover {
+  transform: translateY(-1px);
+  border-color: #d9788e;
+}
+
+.pig-act-btn.highlight {
+  background: #fff6df;
+  border-color: #e09a38;
+}
+
+.pig-act-btn span { font-size: 22px; line-height: 1.1; }
+.pig-act-btn strong { font-size: 12.5px; color: var(--wood-dark); }
+.pig-act-btn small { font-size: 11px; color: #7a5f48; }
+
+.pig-section {
+  background: #f9f2e3;
+  border: 1.5px solid rgba(111, 72, 40, 0.2);
+  border-radius: 12px;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+}
+
+.pig-feed-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.pig-feed-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(111, 72, 40, 0.24);
+  background: #fffdf8;
+  cursor: pointer;
+}
+
+.pig-feed-btn:hover {
+  border-color: #e08e45;
+  background: #fff7e6;
+}
+
+.pf-icon { font-size: 22px; line-height: 1.1; }
+.pig-feed-btn strong { font-size: 12px; color: var(--wood-dark); }
+.pig-feed-btn small { font-size: 10px; color: #846850; }
+
+.pig-treasure-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.pig-treasure-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(111, 72, 40, 0.22);
+  background: #fffdf8;
+}
+
+.pig-treasure-card.locked {
+  opacity: 0.68;
+  background: #f2ead9;
+}
+
+.pt-icon {
+  font-size: 22px;
+  width: 30px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.pt-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.pt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--wood-dark);
+}
+
+.pt-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f2e2c2;
+  color: #7c4d24;
+}
+
+.pt-info small {
+  display: block;
+  font-size: 11px;
+  color: #7a6049;
+  line-height: 1.35;
+}
+
+@media (max-width: 600px) {
+  .pig-bars-grid,
+  .pig-actions-grid,
+  .pig-treasure-grid {
+    grid-template-columns: 1fr;
+  }
+  .pig-feed-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Connection status LED */
 .conn-pill {
   cursor: pointer;

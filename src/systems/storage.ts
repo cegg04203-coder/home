@@ -7,10 +7,14 @@ import type {
   GardenPlotState,
   HeadAccessory,
   PersistedSave,
+  PigAccessory,
+  PigletState,
   SeedType,
   StickyNote,
   Painting,
 } from '../types';
+
+import { createDefaultPiglet } from '../data/pigletData';
 
 const VALID_SEEDS: SeedType[] = ['sunflower', 'tulip', 'lavender', 'holly'];
 
@@ -141,6 +145,7 @@ export function getDefaultSave(): PersistedSave {
     wishCards: [],
     mastermindBestSteps: null,
     turtleSoupSolvedIds: [],
+    piglet: createDefaultPiglet(),
   };
 }
 
@@ -324,6 +329,32 @@ export function sanitizeSave(
           .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
           .slice(0, 30)
       : fallback.turtleSoupSolvedIds ?? [],
+    piglet: (() => {
+      const def = createDefaultPiglet();
+      const raw = parsed.piglet as Partial<PigletState> | undefined;
+      if (!raw || typeof raw !== 'object') return def;
+      const validAcc: PigAccessory =
+        raw.accessory === 'bowtie' || raw.accessory === 'xmas_scarf' || raw.accessory === 'flower'
+          ? raw.accessory
+          : 'none';
+      const treasures: Record<string, number> = {};
+      if (raw.treasures && typeof raw.treasures === 'object') {
+        for (const [k, v] of Object.entries(raw.treasures)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+            treasures[k.slice(0, 24)] = Math.floor(v);
+          }
+        }
+      }
+      return {
+        ...def,
+        name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 14) : def.name,
+        hunger: typeof raw.hunger === 'number' ? Math.max(0, Math.min(100, Math.round(raw.hunger))) : def.hunger,
+        affection: typeof raw.affection === 'number' ? Math.max(0, Math.min(1000, Math.round(raw.affection))) : def.affection,
+        dirty: Boolean(raw.dirty),
+        accessory: validAcc,
+        treasures,
+      };
+    })(),
   };
 }
 

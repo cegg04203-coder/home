@@ -14,6 +14,8 @@ import {
   type HeadAccessory,
   HeldItem,
   Painting,
+  type PigAccessory,
+  type PigletState,
   PlayerState,
   type SeedType,
   StickyNote,
@@ -66,6 +68,12 @@ import {
   evaluateMastermindGuess,
   getTurtleSoupPuzzle,
 } from './data/logicGames';
+import {
+  PIG_FEED_OPTIONS,
+  PIG_TREASURES,
+  createDefaultPiglet,
+  getPigAffectionLevel,
+} from './data/pigletData';
 
 const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
@@ -125,6 +133,11 @@ class VillaApp {
   };
 
   private lastNetSyncAt = 0;
+  private lastPigNetSyncAt = 0;
+  private pigWanderGoal: { floor: FloorId; x: number; y: number } | null = null;
+  private pigWanderCooldown = 2.5;
+  private pigSniffCooldown = 14;
+  private pigTargetPos: { x: number; y: number } | null = null;
   private lastTimeMs = performance.now();
   private pendingCanvasResize = false;
 
@@ -194,6 +207,16 @@ class VillaApp {
       fishCaught: { ...save.fishCaught },
       wishCards: save.wishCards ?? [],
       christmasGiftClaimedBy: save.unlockedChristmasGift ? [save.nickname] : [],
+      piglet: {
+        ...createDefaultPiglet(),
+        ...(save.piglet ?? {}),
+        floor: 1,
+        x: 18.7,
+        y: 17.8,
+        pose: 'idle',
+        followingPlayer: false,
+        sniffSpot: null,
+      },
       catLastPetAt: 0,
       lastWishAt: 0,
     };
@@ -333,6 +356,12 @@ class VillaApp {
     this.world.bottleLetters = imported.bottleLetters ?? [];
     this.world.fishCaught = { ...(imported.fishCaught ?? {}) };
     this.world.wishCards = imported.wishCards ?? [];
+    if (imported.piglet) {
+      this.world.piglet = {
+        ...this.world.piglet,
+        ...imported.piglet,
+      };
+    }
     this.mastermindBestSteps = imported.mastermindBestSteps ?? this.mastermindBestSteps;
     this.turtleSoupSolvedIds = imported.turtleSoupSolvedIds ?? this.turtleSoupSolvedIds;
     savePersistedState(imported);
@@ -409,6 +438,7 @@ class VillaApp {
           fishCaught: packet.world.fishCaught ?? this.world.fishCaught,
           wishCards: packet.world.wishCards ?? this.world.wishCards,
           christmasGiftClaimedBy: packet.world.christmasGiftClaimedBy ?? this.world.christmasGiftClaimedBy,
+          piglet: packet.world.piglet ?? this.world.piglet,
         };
         this.audio.applyRadioState(this.world.radio);
         this.persistLocalSave();
@@ -615,6 +645,19 @@ class VillaApp {
           }
         }
         this.featureModals.refreshIfOpen();
+        break;
+      }
+      case 'PIGLET_UPDATE': {
+        const prevFloor = this.world.piglet.floor;
+        this.pigTargetPos = { x: packet.piglet.x, y: packet.piglet.y };
+        this.world.piglet = {
+          ...packet.piglet,
+          x: prevFloor !== packet.piglet.floor ? packet.piglet.x : this.world.piglet.x,
+          y: prevFloor !== packet.piglet.floor ? packet.piglet.y : this.world.piglet.y,
+        };
+        if (this.featureModals.openState) {
+          this.featureModals.refreshIfOpen();
+        }
         break;
       }
       case 'GARDEN_UPDATE': {
@@ -1258,6 +1301,48 @@ class VillaApp {
         this.audio.playPop(600);
         this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
       },
+      getPigletState: () => this.world.piglet,
+      onPigletRename: (name) => {
+        const clean = name.trim().slice(0, 12);
+        if (!clean) return;
+        this.updatePigletState({ name: clean }, true);
+        this.toast(`🐷 小猪改名为「${clean}」啦！`);
+      },
+      onPigletFeed: (foodId) => this.feedPiglet(foodId),
+      onPigletPet: () => this.petPiglet(),
+      onPigletBath: () => this.bathePiglet(),
+      onPigletToggleFollow: () => {
+        const next = !this.world.piglet.followingPlayer;
+        this.updatePigletState(
+          {
+            followingPlayer: next,
+            pose: next ? 'walk' : 'idle',
+            poseUntil: 0,
+            bubbleText: next ? '好耶！跟着你去散步啦 🐷✨' : '我自己在屋里溜达一会儿～',
+            bubbleUntil: Date.now() + 3600,
+          },
+          false
+        );
+        this.audio.playPigOink(next);
+        this.toast(next ? `🐷 「${this.world.piglet.name}」开始跟着你散步啦（支持跨楼层/去户外）！` : `🐷 「${this.world.piglet.name}」改为自由活动模式`);
+      },
+      onPigletAccessory: (acc: PigAccessory) => {
+        this.updatePigletState({ accessory: acc }, true);
+        this.audio.playPop(680);
+        this.toast('🎀 已为小猪换上新饰品！');
+      },
+      onPigletSniffOrDig: () => {
+        if (this.world.piglet.sniffSpot?.active) {
+          this.digPigletTreasure();
+          return;
+        }
+        const fl = this.world.piglet.floor;
+        if (fl !== 'yard' && fl !== 'lake') {
+          this.toast('👃 请先点击「带它一起散步」，带小猪出门去「🌿 庭院」或「🌊 湖畔林地」即可嗅探松露宝藏！');
+          return;
+        }
+        this.spawnPigSniffSpot(fl);
+      },
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
         this.persistLocalSave();
@@ -1575,6 +1660,35 @@ class VillaApp {
         return;
       }
 
+      if (
+        this.world.piglet.sniffSpot?.active &&
+        this.world.piglet.sniffSpot.floor === this.localPlayer.floor &&
+        Math.hypot(tile.x - this.world.piglet.sniffSpot.x, tile.y - this.world.piglet.sniffSpot.y) < 1.8
+      ) {
+        const dPlayer = Math.hypot(
+          this.localPlayer.x - this.world.piglet.sniffSpot.x,
+          this.localPlayer.y - this.world.piglet.sniffSpot.y
+        );
+        if (dPlayer <= 3.0) {
+          this.digPigletTreasure();
+          return;
+        }
+      }
+
+      if (
+        this.world.piglet.floor === this.localPlayer.floor &&
+        Math.hypot(tile.x - this.world.piglet.x, tile.y - this.world.piglet.y) < 1.6
+      ) {
+        const dPlayer = Math.hypot(
+          this.localPlayer.x - this.world.piglet.x,
+          this.localPlayer.y - this.world.piglet.y
+        );
+        if (dPlayer <= 3.1) {
+          this.featureModals.openPiglet();
+          return;
+        }
+      }
+
       let clickedFurn: FurnitureInstance | null = null;
       let bestDist = 2.1;
       const xmasOn = isChristmasActive(this.world.christmasMode);
@@ -1857,6 +1971,23 @@ class VillaApp {
       this.audio.playPop(460);
       return;
     }
+    const pig = this.world.piglet;
+    if (
+      pig.sniffSpot?.active &&
+      pig.sniffSpot.floor === this.localPlayer.floor &&
+      Math.hypot(this.localPlayer.x - pig.sniffSpot.x, this.localPlayer.y - pig.sniffSpot.y) <= 2.6
+    ) {
+      this.digPigletTreasure();
+      return;
+    }
+    if (
+      pig.floor === this.localPlayer.floor &&
+      Math.hypot(this.localPlayer.x - pig.x, this.localPlayer.y - pig.y) <= 2.5 &&
+      !this.nearestFurniture
+    ) {
+      this.featureModals.openPiglet();
+      return;
+    }
     if (this.nearestFurniture) {
       this.interactWith(this.nearestFurniture);
     } else {
@@ -1895,6 +2026,9 @@ class VillaApp {
         break;
       case 'mastermind':
         this.featureModals.openMastermind();
+        break;
+      case 'piglet':
+        this.featureModals.openPiglet();
         break;
       case 'picnic_blanket': {
         if (this.localPlayer.heldItem !== 'none') {
@@ -2626,6 +2760,14 @@ class VillaApp {
       wishCards: this.world.wishCards,
       mastermindBestSteps: this.mastermindBestSteps,
       turtleSoupSolvedIds: this.turtleSoupSolvedIds,
+      piglet: {
+        name: this.world.piglet.name,
+        hunger: this.world.piglet.hunger,
+        affection: this.world.piglet.affection,
+        dirty: this.world.piglet.dirty,
+        accessory: this.world.piglet.accessory,
+        treasures: { ...this.world.piglet.treasures },
+      },
     };
   }
 
@@ -2810,16 +2952,30 @@ class VillaApp {
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;
     const keySuffix = isMobileUi ? '' : ' (E)';
 
+    const pig = this.world.piglet;
+    const nearSniff =
+      pig.sniffSpot?.active &&
+      pig.sniffSpot.floor === this.localPlayer.floor &&
+      Math.hypot(this.localPlayer.x - pig.sniffSpot.x, this.localPlayer.y - pig.sniffSpot.y) <= 2.6;
+    const nearPig =
+      pig.floor === this.localPlayer.floor &&
+      Math.hypot(this.localPlayer.x - pig.x, this.localPlayer.y - pig.y) <= 2.5;
+
     if (this.localPlayer.seatId) {
       const label = this.localPlayer.pose === 'sleep' ? `🛏️ 起床${keySuffix}` : `🛋️ 起身${keySuffix}`;
       this.hud.updateActionButton(label, this.localPlayer.heldItem, diningCtx);
+    } else if (nearSniff) {
+      this.hud.updateActionButton(`⛏️ 挖掘小猪宝藏${keySuffix}`, this.localPlayer.heldItem, diningCtx);
     } else if (nearest) {
       const short = nearest.label.split('（')[0];
       this.hud.updateActionButton(`✨ ${short}${keySuffix}`, this.localPlayer.heldItem, diningCtx);
+    } else if (nearPig) {
+      this.hud.updateActionButton(`🐷 ${pig.name}${keySuffix}`, this.localPlayer.heldItem, diningCtx);
     } else {
       this.hud.updateActionButton(`✨ 交互${keySuffix}`, this.localPlayer.heldItem, diningCtx);
     }
 
+    this.updatePigletAi(dt);
     this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
     this.updatePartnerEdgeIndicator();
     const activePlayers = this.remotePlayer ? [this.localPlayer, this.remotePlayer] : [this.localPlayer];
@@ -2852,6 +3008,297 @@ class VillaApp {
     );
 
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  private updatePigletState(patch: Partial<PigletState>, saveToCloud = false, reliable = true): void {
+    this.world.piglet = {
+      ...this.world.piglet,
+      ...patch,
+      lastUpdatedAt: Date.now(),
+    };
+    if (saveToCloud) {
+      this.persistLocalSave();
+    }
+    this.network.send({ type: 'PIGLET_UPDATE', piglet: this.world.piglet }, { reliable });
+  }
+
+  private feedPiglet(foodId: 'carrot' | 'apple' | 'cake' | 'sweet_potato'): void {
+    const def = PIG_FEED_OPTIONS.find((f) => f.id === foodId) ?? PIG_FEED_OPTIONS[0];
+    const pig = this.world.piglet;
+    const nextHunger = Math.min(100, pig.hunger + def.hungerGain);
+    const nextAffection = Math.min(1000, pig.affection + def.affectionGain);
+    const prevLv = getPigAffectionLevel(pig.affection);
+    const nextLv = getPigAffectionLevel(nextAffection);
+
+    this.audio.playPigOink(true);
+    if (pig.floor === this.localPlayer.floor) {
+      this.renderer.spawnBurst(pig.x, pig.y, 'heart', 6);
+      this.renderer.spawnBurst(pig.x, pig.y, 'sparkle', 6);
+    }
+    this.updatePigletState(
+      {
+        hunger: nextHunger,
+        affection: nextAffection,
+        pose: 'eat',
+        poseUntil: Date.now() + 2600,
+        bubbleText: def.reaction,
+        bubbleUntil: Date.now() + 3600,
+      },
+      true
+    );
+    this.toast(
+      nextLv > prevLv
+        ? `🎉 投喂${def.name}成功！与「${pig.name}」的亲密度升到 Lv.${nextLv} ❤️`
+        : `${def.icon} 投喂了${def.name}，「${pig.name}」开心得拱食转圈～`
+    );
+  }
+
+  private petPiglet(): void {
+    const pig = this.world.piglet;
+    const nextAffection = Math.min(1000, pig.affection + 10);
+    this.audio.playPigOink(true);
+    if (pig.floor === this.localPlayer.floor) {
+      this.renderer.spawnBurst(pig.x, pig.y, 'heart', 8);
+    }
+    this.updatePigletState(
+      {
+        affection: nextAffection,
+        pose: 'roll',
+        poseUntil: Date.now() + 2600,
+        bubbleText: '哼哼~ 挠肚皮好舒服呀 🐷💕',
+        bubbleUntil: Date.now() + 3600,
+      },
+      true
+    );
+    this.toast(`🤚 挠了挠「${pig.name}」的圆肚皮，它四脚朝天打滚冒爱心啦～`);
+  }
+
+  private bathePiglet(): void {
+    const pig = this.world.piglet;
+    const wasDirty = pig.dirty;
+    const nextAffection = Math.min(1000, pig.affection + (wasDirty ? 16 : 8));
+    this.audio.playPigBathBubbles();
+    if (pig.floor === this.localPlayer.floor) {
+      this.renderer.spawnBurst(pig.x, pig.y, 'sparkle', 10);
+      this.renderer.spawnBurst(pig.x, pig.y, 'heart', 5);
+    }
+    this.updatePigletState(
+      {
+        dirty: false,
+        affection: nextAffection,
+        pose: 'bath',
+        poseUntil: Date.now() + 2600,
+        bubbleText: wasDirty ? '洗香香变回粉嫩小猪啦 🫧✨' : '泡泡浴真舒服，哼唧～ 🫧',
+        bubbleUntil: Date.now() + 3600,
+      },
+      true
+    );
+    this.toast(wasDirty ? `🫧 洗掉了泥巴，「${pig.name}」又变回粉嫩小香猪啦！` : `🫧 给「${pig.name}」洗了个香喷喷的泡泡浴！`);
+  }
+
+  private spawnPigSniffSpot(floor: FloorId): void {
+    const pig = this.world.piglet;
+    const map = getFloorMap(floor);
+    const sx = Math.max(map.bounds.minX + 1.2, Math.min(map.bounds.maxX - 1.2, pig.x + (Math.random() - 0.5) * 3.0));
+    const sy = Math.max(map.bounds.minY + 1.2, Math.min(map.bounds.maxY - 1.2, pig.y + (Math.random() - 0.5) * 3.0));
+    this.audio.playPigOink(false);
+    this.updatePigletState(
+      {
+        pose: 'sniff',
+        poseUntil: Date.now() + 4000,
+        sniffSpot: { floor, x: sx, y: sy, active: true },
+        bubbleText: '鼻子嗅到地里有宝贝！👃❗',
+        bubbleUntil: Date.now() + 4200,
+      },
+      false
+    );
+    this.toast(`👃 「${pig.name}」在${formatFloorCode(floor)}嗅到了可疑土堆！走近按 E 或点击土堆挖掘宝藏吧～`);
+  }
+
+  private digPigletTreasure(): void {
+    const pig = this.world.piglet;
+    if (!pig.sniffSpot?.active) return;
+    const spot = pig.sniffSpot;
+    const picked = PIG_TREASURES[Math.floor(Math.random() * PIG_TREASURES.length)];
+    const nextTreasures = {
+      ...pig.treasures,
+      [picked.id]: (pig.treasures[picked.id] ?? 0) + 1,
+    };
+    const nextAffection = Math.min(1000, pig.affection + 18);
+    this.audio.playCelebration();
+    if (this.localPlayer.floor === spot.floor) {
+      this.renderer.spawnBurst(spot.x, spot.y, 'confetti', 16);
+      this.renderer.spawnBurst(spot.x, spot.y, 'star', 8);
+    }
+    this.updatePigletState(
+      {
+        sniffSpot: null,
+        treasures: nextTreasures,
+        affection: nextAffection,
+        pose: 'roll',
+        poseUntil: Date.now() + 2000,
+        bubbleText: `挖到 ${picked.icon} ${picked.name} 啦！`,
+        bubbleUntil: Date.now() + 4000,
+      },
+      true
+    );
+    this.broadcastSystemNotice(`🐷 ${this.localPlayer.name} 和「${pig.name}」一起挖出了 ${picked.icon}【${picked.name}】，已收录进小猪寻宝图鉴！`);
+    this.toast(`🎉 挖到了 ${picked.icon} ${picked.name}（${picked.rarity}）！已收录进小猪寻宝图鉴～`);
+  }
+
+  private updatePigletAi(dt: number): void {
+    const pig = this.world.piglet;
+    const role = this.network.getRole();
+
+    // Guest smoothly interpolates toward authoritative host piglet position
+    if (role === 'guest') {
+      if (this.pigTargetPos) {
+        const k = 1 - Math.exp(-10 * dt);
+        pig.x += (this.pigTargetPos.x - pig.x) * k;
+        pig.y += (this.pigTargetPos.y - pig.y) * k;
+      }
+      return;
+    }
+
+    const now = Date.now();
+    // Temporary animation poses (eat, roll, bath, sniff) hold until poseUntil
+    if (pig.poseUntil > now && (pig.pose === 'eat' || pig.pose === 'roll' || pig.pose === 'bath' || pig.pose === 'sniff')) {
+      return;
+    }
+
+    let moved = false;
+    let stateChanged = false;
+
+    if (pig.followingPlayer) {
+      // Cross-floor / cross-area following behind local player
+      if (pig.floor !== this.localPlayer.floor) {
+        pig.floor = this.localPlayer.floor;
+        pig.x = this.localPlayer.x - 1.1;
+        pig.y = this.localPlayer.y - 0.6;
+        stateChanged = true;
+      }
+      const dx = this.localPlayer.x - pig.x;
+      const dy = this.localPlayer.y - pig.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1.45) {
+        const spd = 3.6;
+        const step = Math.min(dist - 1.35, spd * dt);
+        pig.x += (dx / dist) * step;
+        pig.y += (dy / dist) * step;
+        pig.dir = dx - dy >= 0 ? 'right' : 'left';
+        pig.pose = 'walk';
+        moved = true;
+      } else if (pig.pose !== 'idle') {
+        pig.pose = 'idle';
+        stateChanged = true;
+      }
+
+      // Outdoor mud play & truffle sniffing when following in yard or lake!
+      if ((pig.floor === 'yard' || pig.floor === 'lake') && !pig.sniffSpot?.active) {
+        this.pigSniffCooldown -= dt;
+        if (this.pigSniffCooldown <= 0) {
+          this.pigSniffCooldown = 18 + Math.random() * 14;
+          if (!pig.dirty && Math.random() < 0.45) {
+            pig.dirty = true;
+            pig.bubbleText = '泥坑真好玩，变成小花猪啦 💩';
+            pig.bubbleUntil = now + 3500;
+            this.persistLocalSave();
+            stateChanged = true;
+          }
+          this.spawnPigSniffSpot(pig.floor);
+          return;
+        }
+      }
+    } else if (this.world.timeOfDay === 'night') {
+      // Late night -> autonomously walk back to 1F cozy wooden pen and sleep with Zzz & snot bubble!
+      if (pig.floor !== 1) {
+        pig.floor = 1;
+        pig.x = 18.7;
+        pig.y = 17.8;
+        stateChanged = true;
+      }
+      const penX = 19.0;
+      const penY = 18.0;
+      const dx = penX - pig.x;
+      const dy = penY - pig.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.25) {
+        const step = Math.min(dist, 2.2 * dt);
+        pig.x += (dx / dist) * step;
+        pig.y += (dy / dist) * step;
+        pig.dir = dx - dy >= 0 ? 'right' : 'left';
+        pig.pose = 'walk';
+        moved = true;
+      } else if (pig.pose !== 'sleep') {
+        pig.pose = 'sleep';
+        pig.dir = 'left';
+        stateChanged = true;
+      }
+    } else {
+      // Daytime / Dusk leisurely stroll around 1F living room (occasionally visiting the orange cat!)
+      if (pig.floor !== 1 && pig.floor !== 'yard') {
+        pig.floor = 1;
+        pig.x = 18.7;
+        pig.y = 17.8;
+        stateChanged = true;
+      }
+      if (!this.pigWanderGoal || this.pigWanderGoal.floor !== pig.floor) {
+        this.pigWanderCooldown -= dt;
+        if (this.pigWanderCooldown <= 0) {
+          this.pigWanderCooldown = 4.5 + Math.random() * 5.0;
+          if (pig.floor === 1 && Math.random() < 0.3) {
+            // Visit the 1F window orange cat!
+            this.pigWanderGoal = { floor: 1, x: 18.4, y: 5.2 };
+          } else if (pig.floor === 1) {
+            this.pigWanderGoal = {
+              floor: 1,
+              x: 15.2 + Math.random() * 4.5,
+              y: 12.2 + Math.random() * 6.0,
+            };
+          } else {
+            this.pigWanderGoal = {
+              floor: 'yard',
+              x: 7.5 + Math.random() * 6.5,
+              y: 9.0 + Math.random() * 7.0,
+            };
+          }
+        } else if (pig.pose !== 'idle') {
+          pig.pose = 'idle';
+          stateChanged = true;
+        }
+      } else {
+        const dx = this.pigWanderGoal.x - pig.x;
+        const dy = this.pigWanderGoal.y - pig.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.22) {
+          const step = Math.min(dist, 1.85 * dt);
+          pig.x += (dx / dist) * step;
+          pig.y += (dy / dist) * step;
+          pig.dir = dx - dy >= 0 ? 'right' : 'left';
+          pig.pose = 'walk';
+          moved = true;
+        } else {
+          // Arrived at goal -> check if near orange cat for adorable贴贴!
+          if (pig.floor === 1 && Math.hypot(pig.x - 19.3, pig.y - 4.3) < 2.2) {
+            pig.bubbleText = '蹭蹭小橘猫贴贴~ 🐱🐷';
+            pig.bubbleUntil = now + 3400;
+            this.audio.playPigOink(false);
+          }
+          this.pigWanderGoal = null;
+          pig.pose = 'idle';
+          stateChanged = true;
+        }
+      }
+    }
+
+    const perfNow = performance.now();
+    if (
+      this.network.isConnected() &&
+      (stateChanged || (moved && perfNow - this.lastPigNetSyncAt > 140))
+    ) {
+      this.lastPigNetSyncAt = perfNow;
+      this.network.send({ type: 'PIGLET_UPDATE', piglet: this.world.piglet }, { reliable: stateChanged });
+    }
   }
 
   private toggleBlanketCovered(): void {

@@ -13,6 +13,8 @@ import {
   type HeldItem,
   type MastermindState,
   type Painting,
+  type PigAccessory,
+  type PigletState,
   type RadioState,
   type SeedType,
   type StickyNote,
@@ -55,6 +57,12 @@ import {
   TURTLE_SOUP_PUZZLES,
   getTurtleSoupPuzzle,
 } from '../data/logicGames';
+import {
+  PIG_ACCESSORIES,
+  PIG_FEED_OPTIONS,
+  PIG_TREASURES,
+  getPigAffectionLevel,
+} from '../data/pigletData';
 
 interface CellarCurio {
   id: string;
@@ -226,6 +234,14 @@ export interface FeatureModalsHooks {
   onMastermindSetSecret: (secret: number[]) => void;
   onMastermindSubmitGuess: (guess: number[]) => void;
   onMastermindNewRound: () => void;
+  getPigletState: () => PigletState;
+  onPigletRename: (name: string) => void;
+  onPigletFeed: (foodId: 'carrot' | 'apple' | 'cake' | 'sweet_potato') => void;
+  onPigletPet: () => void;
+  onPigletBath: () => void;
+  onPigletToggleFollow: () => void;
+  onPigletAccessory: (acc: PigAccessory) => void;
+  onPigletSniffOrDig: () => void;
   onSelectCharacter: (character: CharacterId) => void;
   onSelectCostume: (costume: CostumeId) => void;
   onToggleFestiveHat: (enabled: boolean) => void;
@@ -275,7 +291,8 @@ export class VillaFeatureModals {
     | 'feedback'
     | 'xmas_tree'
     | 'turtle_soup'
-    | 'mastermind' = 'none';
+    | 'mastermind'
+    | 'piglet' = 'none';
   private activeGalleryIdx = 0;
   private activePlotIdx = 0;
   private currentQuoteIdx = 0;
@@ -410,6 +427,7 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'xmas_tree') this.openChristmasTree();
     else if (this.currentModal === 'turtle_soup') this.refreshTurtleSoupContentOnly();
     else if (this.currentModal === 'mastermind') this.openMastermind();
+    else if (this.currentModal === 'piglet') this.openPiglet();
   }
 
   public refreshFeedbackWallOnly(): void {
@@ -1786,6 +1804,165 @@ export class VillaFeatureModals {
       this.mastermindSecretDraft = [null, null, null, null];
       this.hooks.onMastermindNewRound();
       this.openMastermind();
+    });
+  }
+
+  // === A1i. 1F Mini Pet Piglet Care, Dress-up & Outdoor Treasure Encyclopedia ===
+  public openPiglet(): void {
+    this.currentModal = 'piglet';
+    this.overlay.classList.remove('hidden');
+
+    const pig = this.hooks.getPigletState();
+    const lv = getPigAffectionLevel(pig.affection);
+    const lvProg = pig.affection % 100;
+    const isOutdoor = pig.floor === 'yard' || pig.floor === 'lake';
+    const foundCount = PIG_TREASURES.filter((t) => (pig.treasures[t.id] ?? 0) > 0).length;
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🐷 迷你宠物猪 · 治愈养成与寻宝</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="pig-hero-card">
+        <div class="pig-hero-left">
+          <div class="pig-avatar-badge ${pig.dirty ? 'dirty' : ''}">
+            ${pig.dirty ? '🐷💩' : pig.pose === 'sleep' ? '🐷💤' : '🐷'}
+          </div>
+          <div>
+            <div class="inline-row" style="gap:6px; align-items:center; flex-wrap:wrap;">
+              <input type="text" id="pig-name-input" class="pig-name-input" value="${this.escape(pig.name)}" maxlength="12" placeholder="给小猪起个名字" />
+              <button type="button" class="chip-btn" id="pig-rename-btn">改名</button>
+              <span class="pig-lv-pill">❤️ 亲密 Lv.${lv}</span>
+            </div>
+            <div class="pig-status-sub">
+              所在区域：<strong>${formatFloorCode(pig.floor)}</strong> ·
+              状态：<strong>${pig.dirty ? '沾泥小花猪（快洗泡泡澡）' : pig.pose === 'sleep' ? '香甜熟睡中 💤' : '粉嫩干净 ✨'}</strong>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn-${pig.followingPlayer ? 'warm' : 'primary'}" id="pig-follow-btn" style="flex-shrink:0;">
+          ${pig.followingPlayer ? '🏠 取消跟随（自由散步）' : '🚶 带它一起散步'}
+        </button>
+      </div>
+
+      <div class="pig-bars-grid">
+        <div class="pig-bar-item">
+          <div class="pig-bar-head"><span>🥕 饱食度</span><strong>${pig.hunger}%</strong></div>
+          <div class="pig-bar-track"><div class="pig-bar-fill hunger" style="width:${pig.hunger}%"></div></div>
+        </div>
+        <div class="pig-bar-item">
+          <div class="pig-bar-head"><span>💕 亲密度进度 (Lv.${lv})</span><strong>${lvProg}/100</strong></div>
+          <div class="pig-bar-track"><div class="pig-bar-fill love" style="width:${lvProg}%"></div></div>
+        </div>
+      </div>
+
+      <div class="pig-actions-grid">
+        <button type="button" class="pig-act-btn" id="pig-pet-btn">
+          <span>🤚</span><strong>抚摸 / 挠肚皮</strong><small>四脚朝天打滚冒爱心</small>
+        </button>
+        <button type="button" class="pig-act-btn ${pig.dirty ? 'highlight' : ''}" id="pig-bath-btn">
+          <span>🫧</span><strong>泡泡洗澡</strong><small>${pig.dirty ? '洗掉泥巴变回粉嫩' : '香喷喷洗个泡泡浴'}</small>
+        </button>
+        <button type="button" class="pig-act-btn ${pig.sniffSpot?.active ? 'highlight' : ''}" id="pig-sniff-btn">
+          <span>${pig.sniffSpot?.active ? '⛏️' : '👃'}</span>
+          <strong>${pig.sniffSpot?.active ? '挖掘发现的宝藏！' : '嗅探松露与宝藏'}</strong>
+          <small>${pig.sniffSpot?.active ? '小猪在户外发现目标了' : isOutdoor ? '在草地林间嗅探寻宝' : '带去庭院/湖畔可触发'}</small>
+        </button>
+      </div>
+
+      <div class="pig-section">
+        <div class="sub-section-title" style="margin-bottom:6px;">🍽️ 投喂小猪美食（低头拱食 + 开心转圈）</div>
+        <div class="pig-feed-grid">
+          ${PIG_FEED_OPTIONS.map(
+            (f) => `
+              <button type="button" class="pig-feed-btn" data-pig-feed="${f.id}">
+                <span class="pf-icon">${f.icon}</span>
+                <strong>${f.name}</strong>
+                <small>+${f.hungerGain}饱食 · +${f.affectionGain}亲密</small>
+              </button>
+            `
+          ).join('')}
+        </div>
+      </div>
+
+      <div class="pig-section">
+        <div class="sub-section-title" style="margin-bottom:6px;">🎀 小猪穿戴饰品（实时显示 & 云存档）</div>
+        <div class="cal-mode-pills">
+          ${PIG_ACCESSORIES.map(
+            (a) =>
+              `<button type="button" class="tool-chip ${pig.accessory === a.id ? 'active' : ''}" data-pig-acc="${a.id}">${a.icon} ${a.name}</button>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div class="pig-section" style="margin-bottom:0;">
+        <div class="sub-section-title" style="margin-bottom:6px;">📖 小猪寻宝图鉴（已收集 ${foundCount} / ${PIG_TREASURES.length} 种）</div>
+        <div class="pig-treasure-grid">
+          ${PIG_TREASURES.map((t) => {
+            const cnt = pig.treasures[t.id] ?? 0;
+            const unlocked = cnt > 0;
+            return `
+              <div class="pig-treasure-card ${unlocked ? 'unlocked' : 'locked'}">
+                <div class="pt-icon">${unlocked ? t.icon : '❓'}</div>
+                <div class="pt-info">
+                  <div class="pt-head">
+                    <strong>${unlocked ? t.name : '未发现宝藏'}</strong>
+                    <span class="pt-tag">${unlocked ? `×${cnt}` : t.rarity}</span>
+                  </div>
+                  <small>${unlocked ? t.desc : '带小猪去庭院或湖畔散步嗅探即可发现～'}</small>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+
+    this.card.querySelector('#pig-rename-btn')!.addEventListener('click', () => {
+      const inp = this.card.querySelector<HTMLInputElement>('#pig-name-input')!;
+      const nextName = inp.value.trim();
+      if (nextName) {
+        this.hooks.onPigletRename(nextName);
+        this.openPiglet();
+      }
+    });
+
+    this.card.querySelector('#pig-follow-btn')!.addEventListener('click', () => {
+      this.hooks.onPigletToggleFollow();
+      this.openPiglet();
+    });
+
+    this.card.querySelector('#pig-pet-btn')!.addEventListener('click', () => {
+      this.hooks.onPigletPet();
+      this.openPiglet();
+    });
+
+    this.card.querySelector('#pig-bath-btn')!.addEventListener('click', () => {
+      this.hooks.onPigletBath();
+      this.openPiglet();
+    });
+
+    this.card.querySelector('#pig-sniff-btn')!.addEventListener('click', () => {
+      this.hooks.onPigletSniffOrDig();
+      this.openPiglet();
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-pig-feed]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.hooks.onPigletFeed(btn.dataset.pigFeed as 'carrot' | 'apple' | 'cake' | 'sweet_potato');
+        this.openPiglet();
+      });
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-pig-acc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.hooks.onPigletAccessory(btn.dataset.pigAcc as PigAccessory);
+        this.openPiglet();
+      });
     });
   }
 

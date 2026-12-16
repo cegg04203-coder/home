@@ -13,6 +13,7 @@ import type {
   MastermindState,
   MemoryGameState,
   PictionaryState,
+  PigletState,
   PlayerState,
   RadioState,
   SeedType,
@@ -99,6 +100,7 @@ export type NetPacket =
   | { type: 'MEMORY_UPDATE'; memory: MemoryGameState }
   | { type: 'TURTLE_SOUP_UPDATE'; turtleSoup: TurtleSoupState }
   | { type: 'MASTERMIND_UPDATE'; mastermind: MastermindState }
+  | { type: 'PIGLET_UPDATE'; piglet: PigletState }
   | { type: 'GARDEN_UPDATE'; gardenPlots: GardenPlotState[]; harvestedBouquets: Record<SeedType, number> }
   | { type: 'PICNIC_ITEMS'; picnicItems: TableItem[] }
   | { type: 'BOTTLE_LETTERS_UPDATE'; bottleLetters: BottleLetter[]; fishCaught: Record<string, number> }
@@ -156,6 +158,7 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'MEMORY_UPDATE',
   'TURTLE_SOUP_UPDATE',
   'MASTERMIND_UPDATE',
+  'PIGLET_UPDATE',
   'GARDEN_UPDATE',
   'PICNIC_ITEMS',
   'BOTTLE_LETTERS_UPDATE',
@@ -174,6 +177,7 @@ const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
   'MEMORY_UPDATE',
   'TURTLE_SOUP_UPDATE',
   'MASTERMIND_UPDATE',
+  'PIGLET_UPDATE',
   'GARDEN_UPDATE',
   'PICNIC_ITEMS',
   'BOTTLE_LETTERS_UPDATE',

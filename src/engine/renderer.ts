@@ -37,6 +37,7 @@ import {
   drawOldTreeHollow,
   drawPicnicBasket,
 } from './lakeRenderer';
+import { drawMiniPiglet, drawPigPen, drawPigSniffMound } from './pigletRenderer';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
 import { drawPixelFood } from './foodRenderer';
@@ -473,6 +474,8 @@ export class VillaRenderer {
             box = this.drawSparklerStand(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'study_cipher_desk') {
             box = this.drawStudyCipherDesk(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'pig_pen') {
+            box = drawPigPen(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'chair_nw_base') {
             box = this.drawDiningChairNwBase(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'portal_mat_out') {
@@ -608,6 +611,27 @@ export class VillaRenderer {
               scale: 0.98,
               showPlaceSetting: true,
             }),
+        });
+      }
+    }
+
+    // Mini Piglet & Outdoor Truffle/Treasure Sniff Mound (strict Y-sorted depth!)
+    if (world.piglet) {
+      const pig = world.piglet;
+      if (pig.sniffSpot?.active && pig.sniffSpot.floor === floor) {
+        const sniffIso = tileToIso(pig.sniffSpot.x, pig.sniffSpot.y);
+        drawQueue.push({
+          footY: sniffIso.y - 4,
+          draw: () => drawPigSniffMound(ctx, sniffIso, timeSec),
+        });
+      }
+      if (pig.floor === floor) {
+        const pigIso = tileToIso(pig.x, pig.y);
+        const pigNear =
+          Math.hypot(localPlayer.x - pig.x, localPlayer.y - pig.y) <= 2.6;
+        drawQueue.push({
+          footY: pigIso.y,
+          draw: () => drawMiniPiglet(ctx, pig, pigIso, pigNear, timeSec),
         });
       }
     }
