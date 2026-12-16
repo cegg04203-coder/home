@@ -7,6 +7,7 @@ import {
   type WeatherType,
 } from '../types';
 import { judgeTurtleSoupLocally, type TurtleSoupPuzzle } from '../data/logicGames';
+import { getAppLang } from '../i18n';
 
 /**
  * Built-in DeepSeek Chat client for playful cozy villa interactions:
@@ -327,23 +328,35 @@ export async function generateDriftBottleLetter(
   ctx: VillaEnvContext
 ): Promise<{ text: string; fromAi: boolean }> {
   const envDesc = describeEnv(ctx);
+  const lang = getAppLang();
+  const langRule =
+    lang === 'id'
+      ? '请务必使用自然温暖的印尼语（Bahasa Indonesia）书写，不超过38个印尼语单词，不要输出中文。'
+      : lang === 'bi'
+        ? '请用中印双语（先一句简短中文，再换行附一句自然印尼语 Bahasa Indonesia）书写，总长控制在95字以内。'
+        : '控制在58个中文字以内，文风轻盈浪漫，不加多余标题。';
   const reply = await callDeepSeekChat(
     [
       {
         role: 'system',
-        content:
-          '你是治愈系像素湖畔漂流瓶里的温柔匿名信作者。请结合当前时间与天气，随机写一封简短温暖的陌生旅人匿名信，或者一个适合双人讨论的治愈小问题。控制在58个中文字以内，文风轻盈浪漫，不加多余标题。',
+        content: `你是治愈系像素湖畔漂流瓶里的温柔匿名信作者。请结合当前时间与天气，随机写一封简短温暖的陌生旅人匿名信，或者一个适合双人讨论的治愈小问题。${langRule}`,
       },
       {
         role: 'user',
         content: `玩家${ctx.playerName || '旅人'}在湖畔栈桥钓起了一只神秘漂流瓶。当前场景：${envDesc}。请写下瓶中纸条内容：`,
       },
     ],
-    { maxTokens: 110, temperature: 0.92, throttleKey: 'drift_bottle', throttleMs: 2500 }
+    { maxTokens: 120, temperature: 0.92, throttleKey: 'drift_bottle', throttleMs: 2500 }
   );
 
   if (reply) {
-    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 110), fromAi: true };
+    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 160), fromAi: true };
+  }
+  if (lang === 'id') {
+    return {
+      text: 'Angin danau membawa salam hangat untuk kalian berdua hari ini—semoga selalu tenang dan bahagia.',
+      fromAi: false,
+    };
   }
   return { text: pickRandom(LOCAL_BOTTLE_LETTERS), fromAi: false };
 }
@@ -361,23 +374,35 @@ export async function generateChristmasWishIdea(
   ctx: VillaEnvContext & { partnerName?: string }
 ): Promise<{ text: string; fromAi: boolean }> {
   const envDesc = describeEnv(ctx);
+  const lang = getAppLang();
+  const langRule =
+    lang === 'id'
+      ? '请务必使用自然温暖的印尼语（Bahasa Indonesia）书写，不超过32个单词，可带1-2个emoji，只输出正文。'
+      : lang === 'bi'
+        ? '请用中印双语（先一句简短中文，再换行附一句自然印尼语 Bahasa Indonesia）书写，可带1-2个emoji。'
+        : '控制在48个中文字以内，可带1-2个温暖emoji，只输出正文。';
   const reply = await callDeepSeekChat(
     [
       {
         role: 'system',
-        content:
-          '你是治愈系像素大别墅里帮忙写「平安夜秘密圣诞心愿卡」的温柔小助手。请替玩家给同住伙伴写一段简短、真诚、治愈的平安夜/圣诞节祝福语，适合挂在客厅圣诞树上待次日互拆。控制在48个中文字以内，可带1-2个温暖emoji，只输出正文。',
+        content: `你是治愈系像素大别墅里帮忙写「平安夜秘密圣诞心愿卡」的温柔小助手。请替玩家给同住伙伴写一段简短、真诚、治愈的平安夜/圣诞节祝福语，适合挂在客厅圣诞树上待次日互拆。${langRule}`,
       },
       {
         role: 'user',
         content: `写信人：${ctx.playerName || '暖木旅人'}，收信伙伴：${ctx.partnerName || '亲爱的伙伴'}。当前场景：${envDesc}。请生成一段温暖的圣诞心愿卡正文：`,
       },
     ],
-    { maxTokens: 90, temperature: 0.92, throttleKey: 'xmas_wish', throttleMs: 2500 }
+    { maxTokens: 110, temperature: 0.92, throttleKey: 'xmas_wish', throttleMs: 2500 }
   );
 
   if (reply) {
-    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 96), fromAi: true };
+    return { text: reply.replace(/^["“]|["”]$/g, '').slice(0, 140), fromAi: true };
+  }
+  if (lang === 'id') {
+    return {
+      text: 'Selamat Natal! Semoga kehangatan vila ini selalu menemani hari-hari kita bersama 🎄❤️',
+      fromAi: false,
+    };
   }
   return { text: pickRandom(LOCAL_XMAS_WISHES), fromAi: false };
 }
@@ -396,12 +421,19 @@ export async function judgeTurtleSoupWithAi(
           .join('\n')
       : '暂无历史提问';
 
+  const lang = getAppLang();
+  const langRule =
+    lang === 'id'
+      ? '请用自然简洁的印尼语（Bahasa Indonesia）回复标签后的引导语（例如：[YES] Benar, arah tebakanmu tepat!）。'
+      : lang === 'bi'
+        ? '标签后的引导语请用中印双语简短回复（中文 + Bahasa Indonesia）。'
+        : '紧跟一句不超过28字的简短引导（绝不直接剧透完整汤底）。例如：[YES] 是的，方向很准，再想想是谁留下的。';
+
   const reply = await callDeepSeekChat(
     [
       {
         role: 'system',
-        content:
-          '你是治愈系像素大别墅里的严格「海龟汤（情境推理）」主持人。你必须根据【汤面】与【汤底】对玩家的“是/否”类猜测给出严谨判定。输出格式必须严格以以下四个标签之一开头：[YES] 或 [NO] 或 [IRRELEVANT] 或 [CLOSE]，紧跟一句不超过28字的简短引导（绝不直接剧透完整汤底）。例如：[YES] 是的，方向很准，再想想是谁留下的。',
+        content: `你是治愈系像素大别墅里的严格「海龟汤（情境推理）」主持人。你必须根据【汤面】与【汤底】对玩家的“是/否”类猜测给出严谨判定。输出格式必须严格以以下四个标签之一开头：[YES] 或 [NO] 或 [IRRELEVANT] 或 [CLOSE]，${langRule}`,
       },
       {
         role: 'user',

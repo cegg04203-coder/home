@@ -40,6 +40,7 @@ import {
   type VerseCategory,
 } from '../data/bilingualVerses';
 import { FISH_SPECIES, formatFishRarity, rollFishingCatch, type FishSpecies } from '../data/fishCatalog';
+import { FISH_NAME_ID, formatFloorName, tx } from '../i18n';
 import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../systems/timeOfDay';
 import {
   formatChineseDate,
@@ -1939,7 +1940,7 @@ export class VillaFeatureModals {
     this.card.className = 'modal-card modal-wide';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🐷 迷你宠物猪 · 治愈养成与寻宝</h3>
+        <h3>🐷 ${tx('迷你宠物猪 · 治愈养成与寻宝', 'Babi Mini · Rawat & Berburu Harta')}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
@@ -1955,8 +1956,8 @@ export class VillaFeatureModals {
               <span class="pig-lv-pill">❤️ 亲密 Lv.${lv}</span>
             </div>
             <div class="pig-status-sub">
-              所在区域：<strong>${formatFloorCode(pig.floor)}</strong> ·
-              状态：<strong>${pig.dirty ? '沾泥小花猪（快洗泡泡澡）' : pig.isSleeping || pig.pose === 'sleep' ? `香甜熟睡中 💤${pig.hasBlanket ? ' · 已盖小毛毯 🧸' : ''}` : '粉嫩干净 ✨'}</strong>
+              ${tx('所在区域', 'Lokasi')}：<strong>${formatFloorName(pig.floor)}</strong> ·
+              ${tx('状态', 'Status')}：<strong>${pig.dirty ? tx('沾泥小花猪（快洗泡泡澡）', 'Kotor lumpur (ayo mandi busa!)') : pig.isSleeping || pig.pose === 'sleep' ? `${tx('香甜熟睡中 💤', 'Tidur nyenyak 💤')}${pig.hasBlanket ? ` · ${tx('已盖小毛毯 🧸', 'Berselimut 🧸')}` : ''}` : tx('粉嫩干净 ✨', 'Bersih & manis ✨')}</strong>
             </div>
           </div>
         </div>
@@ -2800,40 +2801,43 @@ export class VillaFeatureModals {
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🌳 老树树洞 · 纪念册与鱼类图鉴</h3>
+        <h3>🌳 ${tx('老树树洞 · 纪念册与鱼类图鉴', 'Lubang Pohon · Album & Ensiklopedia Ikan')}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
       <div class="album-tab-row">
         <button type="button" class="album-tab-btn ${this.albumTab === 'bottles' ? 'active' : ''}" data-album-tab="bottles">
-          🍾 漂流瓶来信 (${bottleLetters.length})
+          🍾 ${tx('漂流瓶来信', 'Botol Pesan')} (${bottleLetters.length})
         </button>
         <button type="button" class="album-tab-btn ${this.albumTab === 'fish' ? 'active' : ''}" data-album-tab="fish">
-          🐟 湖畔鱼类图鉴 (${discoveredCount}/${FISH_SPECIES.length})
+          🐟 ${tx('湖畔鱼类图鉴', 'Ensiklopedia Ikan')} (${discoveredCount}/${FISH_SPECIES.length})
         </button>
       </div>
 
       ${
         this.albumTab === 'fish'
           ? `
-        <p class="modal-desc">共收录 ${FISH_SPECIES.length} 种湖畔鱼类（★ 普通 / ★★ 稀有 / ★★★ 传说鱼王），不同昼夜、天气与深水区会遇见不同稀客！</p>
+        <p class="modal-desc">${tx(`共收录 ${FISH_SPECIES.length} 种湖畔鱼类（★ 普通 / ★★ 稀有 / ★★★ 传说鱼王），不同昼夜、天气与深水区会遇见不同稀客！`, `Tersedia ${FISH_SPECIES.length} spesies ikan danau (★ Biasa / ★★ Langka / ★★★ Legendaris) sesuai waktu & cuaca!`)}</p>
         <div class="fish-dex-grid">
           ${FISH_SPECIES.map((sp) => {
             const rec = fishRecords[sp.id];
             const caught = (rec?.count ?? 0) > 0;
+            const idMeta = FISH_NAME_ID[sp.id];
+            const fishName = caught ? tx(sp.name, idMeta?.name ?? sp.name) : tx('未解锁鱼种', 'Belum Terbuka');
+            const fishDesc = caught ? tx(sp.desc, idMeta?.desc ?? sp.desc, ' / ') : `${tx('线索', 'Petunjuk')}：${sp.conditionHint}`;
             return `
               <div class="fish-dex-card ${caught ? 'unlocked' : 'locked'} r${sp.rarity}">
                 <div class="fdx-top">
                   <span class="fdx-icon">${caught ? sp.icon : '❓'}</span>
                   <div class="fdx-meta">
-                    <strong>${caught ? sp.name : '未解锁鱼种'}</strong>
+                    <strong>${fishName}</strong>
                     <span class="fish-rarity-badge r${sp.rarity}">${formatFishRarity(sp.rarity)}</span>
                   </div>
                 </div>
-                <div class="fdx-hint">${caught ? sp.desc : `线索：${sp.conditionHint}`}</div>
+                <div class="fdx-hint">${fishDesc}</div>
                 ${
                   caught
-                    ? `<div class="fdx-stats"><span>钓获 ×${rec.count}</span><span>最大 ${rec.maxCm > 0 ? `${rec.maxCm.toFixed(1)}cm` : '--'}</span></div>`
+                    ? `<div class="fdx-stats"><span>${tx('钓获', 'Tangkap')} ×${rec.count}</span><span>${tx('最大', 'Maks')} ${rec.maxCm > 0 ? `${rec.maxCm.toFixed(1)}cm` : '--'}</span></div>`
                     : ''
                 }
               </div>

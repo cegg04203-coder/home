@@ -1,4 +1,5 @@
 import type { PigAccessory, PigletState } from '../types';
+import { PIG_DREAM_LINES_ID, getAppLang } from '../i18n';
 
 export interface PigFeedOption {
   id: 'carrot' | 'apple' | 'cake' | 'sweet_potato';
@@ -118,7 +119,11 @@ export const PIG_DREAM_LINES: string[] = [
 ];
 
 export function pickRandomPigDreamLine(): string {
-  return PIG_DREAM_LINES[Math.floor(Math.random() * PIG_DREAM_LINES.length)];
+  const lang = getAppLang();
+  const idx = Math.floor(Math.random() * PIG_DREAM_LINES.length);
+  if (lang === 'id') return PIG_DREAM_LINES_ID[idx] ?? PIG_DREAM_LINES[idx];
+  if (lang === 'bi') return `${PIG_DREAM_LINES[idx]} (${PIG_DREAM_LINES_ID[idx]})`;
+  return PIG_DREAM_LINES[idx];
 }
 
 export function createDefaultPiglet(): PigletState {

@@ -4998,3 +4998,59 @@ body.window-view-active #hud-root {
 .wv-swipe-hint.fade-out {
   opacity: 0;
 }
+
+/* === Language Switcher & Indonesian / Bilingual Mobile Overflow Protection === */
+.lang-switcher-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: rgba(244, 232, 208, 0.85);
+  border: 1.5px solid rgba(111, 72, 40, 0.25);
+}
+.lang-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--wood-dark);
+}
+.lang-btn-group {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.lang-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(111, 72, 40, 0.25);
+  background: #fffcf4;
+  color: var(--wood-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lang-btn.active {
+  background: var(--wood-dark);
+  color: #fff6e5;
+  border-color: var(--wood-dark);
+}
+
+@media (max-width: 768px) {
+  body.lang-id .hud-pill,
+  body.lang-bi .hud-pill {
+    font-size: 10.5px;
+    padding: 4px 7px;
+  }
+  body.lang-id .big-action-btn,
+  body.lang-bi .big-action-btn {
+    font-size: 12px;
+    padding: 9px 12px;
+    max-width: 175px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

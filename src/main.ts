@@ -78,6 +78,7 @@ import {
 } from './data/pigletData';
 import { sanitizeTreeConfig } from './data/xmasTreeData';
 import { getBookmarkById } from './data/bilingualVerses';
+import { tx } from './i18n';
 
 const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
@@ -819,6 +820,13 @@ class VillaApp {
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
       onOpenFeedback: () => this.featureModals.openFeedback(),
+      onLangChange: () => {
+        this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+        this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
+        this.featureModals.refreshIfOpen();
+        this.windowView?.syncEnv();
+        this.toast(tx('🌐 语言已切换', '🌐 Bahasa diperbarui'));
+      },
       onChangeNickname: (name) => {
         this.localPlayer.name = name;
         this.persistLocalSave();

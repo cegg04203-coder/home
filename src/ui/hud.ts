@@ -15,6 +15,14 @@ import { formatLocalClock, getTimeOfDayMeta } from '../systems/timeOfDay';
 import { formatShortDate } from '../systems/calendar';
 import { getFoodDef } from '../data/foodCatalog';
 import type { CloudStatusSnapshot } from '../systems/cloudSave';
+import {
+  HUD_TEXT,
+  applyLangBodyClass,
+  getAppLang,
+  setAppLang,
+  tx,
+  type AppLang,
+} from '../i18n';
 
 export interface DiningHudContext {
   seatedAtDining: boolean;
@@ -44,6 +52,7 @@ export interface HudCallbacks {
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
   onOpenFeedback: () => void;
+  onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
   onCreateRoom: (customCode?: string) => void;
@@ -104,6 +113,7 @@ export class VillaHud {
   constructor(root: HTMLElement, cb: HudCallbacks) {
     this.root = root;
     this.cb = cb;
+    applyLangBodyClass();
     this.buildDom();
     this.detectMobileMode();
     window.addEventListener('resize', () => this.detectMobileMode());
@@ -562,6 +572,21 @@ export class VillaHud {
     }
   }
 
+  public refreshLanguageLabels(): void {
+    const wardrobeBtn = this.root.querySelector<HTMLButtonElement>('#hud-wardrobe-btn');
+    if (wardrobeBtn) wardrobeBtn.textContent = `👗 ${HUD_TEXT.wardrobe()}`;
+    const scenicBtn = this.root.querySelector<HTMLButtonElement>('#hud-scenic-btn');
+    if (scenicBtn) {
+      const isScenic = document.body.classList.contains('scenic-mode');
+      scenicBtn.textContent = isScenic ? `👁️ ${HUD_TEXT.scenicOff()}` : `👁️ ${HUD_TEXT.scenicOn()}`;
+    }
+    const followBtn = this.root.querySelector<HTMLButtonElement>('#hud-follow-btn');
+    if (followBtn) {
+      const active = followBtn.classList.contains('active');
+      followBtn.textContent = active ? `🚶 ${HUD_TEXT.following()}` : `🚶 ${HUD_TEXT.follow()}`;
+    }
+  }
+
   public openRoomModal(): void {
     this.roomModalOpen = true;
     this.roomModalOverlay.classList.remove('hidden');
@@ -582,8 +607,17 @@ export class VillaHud {
 
     this.roomModalCard.innerHTML = `
       <div class="modal-header">
-        <h3>🤝 双人实时联机房间与存档</h3>
+        <h3>🤝 ${HUD_TEXT.roomModalTitle()}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="lang-switcher-bar" id="lang-switcher-bar">
+        <span class="lang-label">🌐 ${tx('界面语言', 'Bahasa')}</span>
+        <div class="lang-btn-group">
+          <button type="button" class="lang-btn ${getAppLang() === 'zh' ? 'active' : ''}" data-set-lang="zh">🇨🇳 中文</button>
+          <button type="button" class="lang-btn ${getAppLang() === 'id' ? 'active' : ''}" data-set-lang="id">🇮🇩 Bahasa Indonesia</button>
+          <button type="button" class="lang-btn ${getAppLang() === 'bi' ? 'active' : ''}" data-set-lang="bi">🌐 中印双语</button>
+        </div>
       </div>
 
       ${
@@ -717,6 +751,16 @@ export class VillaHud {
     `;
 
     this.roomModalCard.querySelector('[data-close]')!.addEventListener('click', () => this.closeRoomModal());
+
+    this.roomModalCard.querySelectorAll<HTMLButtonElement>('[data-set-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLang = btn.dataset.setLang as AppLang;
+        setAppLang(nextLang);
+        this.refreshLanguageLabels();
+        this.renderRoomModal();
+        this.cb.onLangChange?.(nextLang);
+      });
+    });
 
     this.roomModalCard.querySelector('#rm-save-nick')!.addEventListener('click', () => {
       const val = this.roomModalCard.querySelector<HTMLInputElement>('#rm-nickname')!.value.trim();
