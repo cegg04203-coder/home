@@ -421,6 +421,8 @@ export type InteractionKind =
   | 'dining_table'
   | 'fridge'
   | 'window'
+  | 'window_yard'
+  | 'window_lake'
   | 'cat'
   | 'seat'
   | 'bed'

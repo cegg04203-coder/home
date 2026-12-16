@@ -4908,3 +4908,93 @@ textarea:focus {
   color: var(--ink-soft);
   font-weight: 700;
 }
+
+/* === 1F First-Person Parallax Window Panorama View === */
+body.window-view-active #hud-root {
+  display: none !important;
+}
+.window-view-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: #1a120d;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.window-view-overlay.hidden {
+  display: none;
+}
+.window-view-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+.window-view-canvas:active {
+  cursor: grabbing;
+}
+.window-view-hud {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 2;
+}
+.wv-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wv-exit-btn,
+.wv-pure-btn {
+  pointer-events: auto;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 240, 210, 0.55);
+  background: rgba(42, 26, 16, 0.82);
+  color: #fff6e5;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.wv-env-pill {
+  pointer-events: auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(42, 26, 16, 0.72);
+  border: 1px solid rgba(255, 240, 210, 0.35);
+  color: #ffefd2;
+  font-size: 12px;
+  font-weight: 600;
+}
+.window-view-overlay.pure-scenic .wv-left,
+.window-view-overlay.pure-scenic .wv-swipe-hint {
+  opacity: 0;
+  pointer-events: none;
+}
+.wv-swipe-hint {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(42, 26, 16, 0.72);
+  color: #fff6e5;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+  z-index: 2;
+}
+.wv-swipe-hint.fade-out {
+  opacity: 0;
+}

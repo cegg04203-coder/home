@@ -51,6 +51,7 @@ import {
 } from './ui/minigames';
 import { VillaFeatureModals } from './ui/modals';
 import { DiningFirstPersonView } from './ui/diningView';
+import { WindowPanoramaView } from './ui/windowView';
 import { getFoodDef } from './data/foodCatalog';
 import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './systems/pictionaryJudge';
 import {
@@ -103,6 +104,7 @@ class VillaApp {
   private miniGames!: MiniGamesModal;
   private featureModals!: VillaFeatureModals;
   private diningView!: DiningFirstPersonView;
+  private windowView!: WindowPanoramaView;
 
   private localPlayer: PlayerState;
   private unlockedChristmasGift = false;
@@ -468,6 +470,7 @@ class VillaApp {
         this.syncRemoteXmasTreeMusic(Boolean(this.world.xmasTreeMusicPlaying));
         this.persistLocalSave();
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+        this.windowView?.syncEnv();
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
         this.miniGames.refresh();
         this.featureModals.refreshIfOpen();
@@ -499,6 +502,7 @@ class VillaApp {
         this.world.autoTimeOfDay = packet.autoTimeOfDay ?? this.world.autoTimeOfDay;
         this.persistLocalSave();
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+        this.windowView?.syncEnv();
         this.featureModals.refreshIfOpen();
         break;
       }
@@ -1690,6 +1694,7 @@ class VillaApp {
         this.world.autoTimeOfDay = autoTimeOfDay;
         this.persistLocalSave();
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+        this.windowView?.syncEnv();
         this.network.send({ type: 'ENV_UPDATE', timeOfDay, weather, autoTimeOfDay });
         const todMeta = getTimeOfDayMeta(timeOfDay);
         const wLabel = weather === 'clear' ? '晴朗' : weather === 'rain' ? '细雨' : '轻雪';
@@ -1734,6 +1739,16 @@ class VillaApp {
       onClose: () => {},
     });
 
+    this.windowView = new WindowPanoramaView({
+      getEnv: () => ({
+        timeOfDay: this.world.timeOfDay,
+        weather: this.world.weather,
+      }),
+      onClose: () => {
+        this.audio.playPop(460);
+      },
+    });
+
     this.hud.updateConnection(this.network.status, this.localPlayer.floor);
   }
 
@@ -1743,7 +1758,8 @@ class VillaApp {
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
 
       if (e.key === 'Escape') {
-        if (this.diningView?.openState) this.diningView.close();
+        if (this.windowView?.isOpen) this.windowView.close();
+        else if (this.diningView?.openState) this.diningView.close();
         else if (this.miniGames.openState) this.miniGames.close();
         else if (this.featureModals.openState) this.featureModals.close();
         else if (this.hud.roomModalOpen) this.hud.closeRoomModal();
@@ -1898,7 +1914,8 @@ class VillaApp {
       this.miniGames.openState ||
       this.featureModals.openState ||
       this.hud.roomModalOpen ||
-      Boolean(this.diningView?.openState)
+      Boolean(this.diningView?.openState) ||
+      Boolean(this.windowView?.isOpen)
     );
   }
 
@@ -2275,6 +2292,14 @@ class VillaApp {
         break;
       case 'window':
         this.featureModals.openWindowControl();
+        break;
+      case 'window_yard':
+        this.audio.playPop(620);
+        this.windowView.open('yard');
+        break;
+      case 'window_lake':
+        this.audio.playPop(620);
+        this.windowView.open('lake');
         break;
       case 'bookshelf':
         this.featureModals.openBookshelf();
@@ -2711,6 +2736,7 @@ class VillaApp {
         this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
         this.hud.updateFloor(this.localPlayer.floor, this.network.status);
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+        this.windowView?.syncEnv();
         this.syncPlayerNow(true);
         this.audio.playElevatorDing(true);
         this.toast(
