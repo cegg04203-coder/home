@@ -74,6 +74,7 @@ import {
   createDefaultPiglet,
   getPigAffectionLevel,
 } from './data/pigletData';
+import { sanitizeTreeConfig } from './data/xmasTreeData';
 
 const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
@@ -208,6 +209,7 @@ class VillaApp {
       wishCards: save.wishCards ?? [],
       christmasGiftClaimedBy: save.unlockedChristmasGift ? [save.nickname] : [],
       xmasTreeMusicPlaying: false,
+      treeConfig: sanitizeTreeConfig(save.treeConfig),
       piglet: {
         ...createDefaultPiglet(),
         ...(save.piglet ?? {}),
@@ -357,6 +359,9 @@ class VillaApp {
     this.world.bottleLetters = imported.bottleLetters ?? [];
     this.world.fishCaught = { ...(imported.fishCaught ?? {}) };
     this.world.wishCards = imported.wishCards ?? [];
+    if (imported.treeConfig) {
+      this.world.treeConfig = sanitizeTreeConfig(imported.treeConfig);
+    }
     if (imported.piglet) {
       this.world.piglet = {
         ...this.world.piglet,
@@ -440,6 +445,7 @@ class VillaApp {
           wishCards: packet.world.wishCards ?? this.world.wishCards,
           christmasGiftClaimedBy: packet.world.christmasGiftClaimedBy ?? this.world.christmasGiftClaimedBy,
           xmasTreeMusicPlaying: Boolean(packet.world.xmasTreeMusicPlaying),
+          treeConfig: sanitizeTreeConfig(packet.world.treeConfig ?? this.world.treeConfig),
           piglet: packet.world.piglet ?? this.world.piglet,
         };
         this.audio.applyRadioState(this.world.radio);
@@ -543,6 +549,12 @@ class VillaApp {
       }
       case 'XMAS_MUSIC_UPDATE': {
         this.syncRemoteXmasTreeMusic(packet.playing, packet.byName);
+        break;
+      }
+      case 'TREE_CONFIG_UPDATE': {
+        this.world.treeConfig = sanitizeTreeConfig(packet.treeConfig);
+        this.persistLocalSave();
+        this.featureModals.notifyTreeCollab(packet.byName, packet.editedSlot);
         break;
       }
       case 'PAINTINGS_UPDATE': {
@@ -762,6 +774,7 @@ class VillaApp {
         }
       },
       onOpenXmasTreeModal: () => this.featureModals.openChristmasTree(),
+      onOpenTreeDesigner: () => this.featureModals.openTreeDesigner(),
       onOpenWardrobe: () => this.featureModals.openWardrobe(),
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
@@ -1358,6 +1371,18 @@ class VillaApp {
           return;
         }
         this.spawnPigSniffSpot(fl);
+      },
+      getTreeConfig: () => this.world.treeConfig,
+      onUpdateTreeConfig: (next, editedSlot) => {
+        this.world.treeConfig = sanitizeTreeConfig(next);
+        this.audio.playPop(680);
+        this.persistLocalSave();
+        this.network.send({
+          type: 'TREE_CONFIG_UPDATE',
+          treeConfig: this.world.treeConfig,
+          byName: this.localPlayer.name,
+          editedSlot,
+        });
       },
       onSelectCharacter: (character: CharacterId) => {
         this.localPlayer.outfit = character;
@@ -2781,6 +2806,7 @@ class VillaApp {
         accessory: this.world.piglet.accessory,
         treasures: { ...this.world.piglet.treasures },
       },
+      treeConfig: this.world.treeConfig,
     };
   }
 
@@ -2960,6 +2986,7 @@ class VillaApp {
       hasEmptyPlate: this.world.tableItems.some((t) => (t.bitesLeft ?? 3) === 0),
       sleepingInBed: this.localPlayer.pose === 'sleep',
       blanketCovered: this.localPlayer.blanketCovered !== false,
+      nearXmasTree: nearest?.interaction === 'xmas_tree',
     };
 
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;

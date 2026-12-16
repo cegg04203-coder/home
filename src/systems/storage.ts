@@ -15,6 +15,7 @@ import type {
 } from '../types';
 
 import { createDefaultPiglet } from '../data/pigletData';
+import { createDefaultTreeConfig, sanitizeTreeConfig } from '../data/xmasTreeData';
 
 const VALID_SEEDS: SeedType[] = ['sunflower', 'tulip', 'lavender', 'holly'];
 
@@ -146,6 +147,7 @@ export function getDefaultSave(): PersistedSave {
     mastermindBestSteps: null,
     turtleSoupSolvedIds: [],
     piglet: createDefaultPiglet(),
+    treeConfig: createDefaultTreeConfig(),
   };
 }
 
@@ -355,6 +357,7 @@ export function sanitizeSave(
         treasures,
       };
     })(),
+    treeConfig: sanitizeTreeConfig(parsed.treeConfig ?? fallback.treeConfig),
   };
 }
 

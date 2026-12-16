@@ -22,6 +22,7 @@ export interface DiningHudContext {
   hasEmptyPlate: boolean;
   sleepingInBed?: boolean;
   blanketCovered?: boolean;
+  nearXmasTree?: boolean;
 }
 
 export interface HudCallbacks {
@@ -38,6 +39,7 @@ export interface HudCallbacks {
   onStopXmasMusic: () => void;
   onUnlockXmasMusic: () => void;
   onOpenXmasTreeModal: () => void;
+  onOpenTreeDesigner: () => void;
   onOpenWardrobe: () => void;
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
@@ -82,6 +84,7 @@ export class VillaHud {
   private clearPlatesBtnEl!: HTMLButtonElement;
   private fpDiningBtnEl!: HTMLButtonElement;
   private blanketToggleBtnEl!: HTMLButtonElement;
+  private treeDesignDockBtnEl!: HTMLButtonElement;
   private heldBadgeEl!: HTMLDivElement;
   private eatHeldBtnEl!: HTMLButtonElement;
   private restoreHudBtn!: HTMLButtonElement;
@@ -145,7 +148,8 @@ export class VillaHud {
       <button type="button" class="partner-edge-indicator hidden" id="partner-edge-indicator" title="点击一键跟随伙伴"></button>
       <div class="xmas-music-banner hidden" id="xmas-music-banner">
         <button type="button" class="xmb-stop-btn" id="xmb-stop-btn">🎄 正在播放：We Wish You a Merry Christmas · 点击停止</button>
-        <button type="button" class="xmb-wish-btn" id="xmb-wish-btn" title="打开圣诞树心愿卡与礼盒">🎁 心愿/礼盒</button>
+        <button type="button" class="xmb-wish-btn" id="xmb-design-btn" title="自主设计圣诞树">🎨 装扮</button>
+        <button type="button" class="xmb-wish-btn" id="xmb-wish-btn" title="打开圣诞树心愿卡与礼盒">🎁 心愿</button>
       </div>
       <button type="button" class="xmas-unlock-bubble hidden" id="xmas-unlock-bubble">🎵 点击同步聆听圣诞八音盒</button>
 
@@ -191,6 +195,7 @@ export class VillaHud {
           <button type="button" class="dining-action-btn view" id="dining-fp-btn">👁️ 面对面餐桌视角</button>
         </div>
         <button type="button" class="dining-action-btn blanket hidden" id="bed-blanket-btn">🛌 掀开被子</button>
+        <button type="button" class="dining-action-btn tree-design hidden" id="tree-design-dock-btn">🎨 装扮圣诞树</button>
         <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
         <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
       </div>
@@ -212,6 +217,7 @@ export class VillaHud {
     this.clearPlatesBtnEl = this.root.querySelector('#dining-clear-btn')!;
     this.fpDiningBtnEl = this.root.querySelector('#dining-fp-btn')!;
     this.blanketToggleBtnEl = this.root.querySelector('#bed-blanket-btn')!;
+    this.treeDesignDockBtnEl = this.root.querySelector('#tree-design-dock-btn')!;
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
     this.eatHeldBtnEl = this.root.querySelector('#eat-held-btn')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
@@ -236,7 +242,9 @@ export class VillaHud {
     this.clearPlatesBtnEl.addEventListener('click', () => this.cb.onClearEmptyPlates());
     this.fpDiningBtnEl.addEventListener('click', () => this.cb.onOpenDiningView());
     this.blanketToggleBtnEl.addEventListener('click', () => this.cb.onToggleBlanket());
+    this.treeDesignDockBtnEl.addEventListener('click', () => this.cb.onOpenTreeDesigner());
     this.root.querySelector('#xmb-stop-btn')!.addEventListener('click', () => this.cb.onStopXmasMusic());
+    this.root.querySelector('#xmb-design-btn')!.addEventListener('click', () => this.cb.onOpenTreeDesigner());
     this.root.querySelector('#xmb-wish-btn')!.addEventListener('click', () => this.cb.onOpenXmasTreeModal());
     this.xmasUnlockBubbleEl.addEventListener('click', () => this.cb.onUnlockXmasMusic());
 
@@ -522,6 +530,8 @@ export class VillaHud {
     } else {
       this.blanketToggleBtnEl.classList.add('hidden');
     }
+
+    this.treeDesignDockBtnEl.classList.toggle('hidden', !dining?.nearXmasTree);
   }
 
   public appendChatMessage(msg: ChatMessage): void {

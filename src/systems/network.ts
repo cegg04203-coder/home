@@ -4,6 +4,7 @@ import type {
   ChannelType,
   ChatMessage,
   ChristmasMode,
+  ChristmasTreeConfig,
   ChristmasWishCard,
   ConnectionStatus,
   EmoteId,
@@ -94,6 +95,7 @@ export type NetPacket =
   | { type: 'PAINTINGS_UPDATE'; paintings: Painting[] }
   | { type: 'XMAS_TREE_CHEER'; byName: string }
   | { type: 'XMAS_MUSIC_UPDATE'; playing: boolean; byName: string }
+  | { type: 'TREE_CONFIG_UPDATE'; treeConfig: ChristmasTreeConfig; byName: string; editedSlot?: number }
   | { type: 'RADIO_UPDATE'; radio: RadioState }
   | { type: 'GOMOKU_UPDATE'; gomoku: GomokuState }
   | { type: 'PICTIONARY_UPDATE'; pictionary: PictionaryState }
@@ -169,6 +171,7 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'FIREWORK_BURST',
   'XMAS_TREE_CHEER',
   'XMAS_MUSIC_UPDATE',
+  'TREE_CONFIG_UPDATE',
   'STAR_WISH',
 ]);
 
@@ -184,6 +187,7 @@ const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
   'PICNIC_ITEMS',
   'BOTTLE_LETTERS_UPDATE',
   'WISH_CARDS_UPDATE',
+  'TREE_CONFIG_UPDATE',
   'NOTES_UPDATE',
   'CALENDAR_UPDATE',
   'PAINTINGS_UPDATE',

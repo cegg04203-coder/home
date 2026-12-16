@@ -38,6 +38,8 @@ import {
   drawPicnicBasket,
 } from './lakeRenderer';
 import { drawMiniPiglet, drawPigPen, drawPigSniffMound } from './pigletRenderer';
+import { drawCustomChristmasTree } from './xmasTreeRenderer';
+import { createDefaultTreeConfig } from '../data/xmasTreeData';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
 import { drawPixelFood } from './foodRenderer';
@@ -491,7 +493,8 @@ export class VillaRenderer {
               world.timeOfDay,
               festPhase,
               world.wishCards?.length ?? 0,
-              Boolean(world.xmasTreeMusicPlaying)
+              Boolean(world.xmasTreeMusicPlaying),
+              world.treeConfig
             );
           } else if (furn.spriteKey === 'xmas_sparklers') {
             box = this.drawSparklerStand(ctx, iso, isHighlighted, timeSec);
@@ -2026,173 +2029,19 @@ export class VillaRenderer {
     tod: TimeOfDay,
     festPhase: FestivalPhase = 'none',
     wishCount = 0,
-    musicPlaying = false
+    musicPlaying = false,
+    treeConfig?: import('../types').ChristmasTreeConfig
   ): ScreenBox {
     const cx = Math.round(iso.x);
     const cy = Math.round(iso.y);
-
-    // Warm cream woven tree skirt & soft shadow
-    ctx.fillStyle = 'rgba(42, 24, 12, 0.25)';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy - 2, 42, 18, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#e8d7bc';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy - 4, 34, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#b44943';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    if (highlighted) {
-      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
-      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy - 2, 46, 20, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Sturdy warm wooden trunk
-    ctx.fillStyle = '#3a241b';
-    ctx.fillRect(cx - 8, cy - 26, 16, 22);
-    ctx.fillStyle = '#7c4e2d';
-    ctx.fillRect(cx - 6, cy - 24, 12, 18);
-
-    // 4 tiered lush evergreen pine layers (warm muted Nordic pine palette!)
-    const tiers = [
-      { y: cy - 24, halfW: 40, h: 32 },
-      { y: cy - 48, halfW: 33, h: 30 },
-      { y: cy - 72, halfW: 25, h: 28 },
-      { y: cy - 94, halfW: 16, h: 24 },
-    ];
-    for (const t of tiers) {
-      // Dark pine outline
-      ctx.fillStyle = '#233527';
-      ctx.beginPath();
-      ctx.moveTo(cx, t.y - t.h - 2);
-      ctx.lineTo(cx + t.halfW + 2, t.y + 2);
-      ctx.lineTo(cx - t.halfW - 2, t.y + 2);
-      ctx.closePath();
-      ctx.fill();
-
-      // Deep pine shadow base
-      ctx.fillStyle = '#2f5a41';
-      ctx.beginPath();
-      ctx.moveTo(cx, t.y - t.h);
-      ctx.lineTo(cx + t.halfW, t.y);
-      ctx.lineTo(cx - t.halfW, t.y);
-      ctx.closePath();
-      ctx.fill();
-
-      // Sunlit left foliage facet
-      ctx.fillStyle = '#417655';
-      ctx.beginPath();
-      ctx.moveTo(cx, t.y - t.h);
-      ctx.lineTo(cx + t.halfW * 0.28, t.y);
-      ctx.lineTo(cx - t.halfW + 3, t.y);
-      ctx.closePath();
-      ctx.fill();
-
-      // Subtle snow/pine tip highlights
-      ctx.fillStyle = '#629873';
-      ctx.fillRect(cx - Math.round(t.halfW * 0.55), t.y - 6, 6, 3);
-      ctx.fillRect(cx - Math.round(t.halfW * 0.2), t.y - 12, 5, 3);
-    }
-
-    // Warm golden star topper with gentle shimmer
-    const starGlow = tod === 'night' ? 1.0 : tod === 'dusk' ? 0.78 : 0.45;
-    ctx.fillStyle = `rgba(255, 232, 138, ${0.42 * starGlow})`;
-    ctx.beginPath();
-    ctx.arc(cx, cy - 121, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f8d35e';
-    ctx.fillRect(cx - 2, cy - 128, 4, 14);
-    ctx.fillRect(cx - 7, cy - 123, 14, 4);
-    ctx.fillStyle = '#fff9d6';
-    ctx.fillRect(cx - 1, cy - 123, 2, 4);
-
-    // Delicate twinkling holiday fairy bulbs (warm gold, cranberry red, frost cream)
-    const bulbs: Array<[number, number, string]> = [
-      [-18, -32, '#ffd97a'], [4, -36, '#e05b52'], [22, -30, '#fff3c4'],
-      [-12, -56, '#e05b52'], [10, -54, '#ffd97a'], [20, -48, '#a8dcf5'],
-      [-8, -78, '#fff3c4'], [8, -74, '#e05b52'], [-16, -42, '#a8dcf5'],
-      [0, -96, '#ffd97a'], [-6, -90, '#e05b52'], [6, -88, '#fff3c4'],
-    ];
-    bulbs.forEach(([ox, oy, col], i) => {
-      const waltzPulse = musicPlaying
-        ? 0.5 + 0.5 * Math.sin((timeSec * Math.PI * 2) / 1.14 + (i % 3) * ((Math.PI * 2) / 3))
-        : 0.55 + 0.45 * Math.sin(timeSec * 3.6 + i * 1.15);
-      const bx = cx + ox;
-      const by = cy + oy;
-      if (musicPlaying || tod !== 'day' || waltzPulse > 0.7) {
-        const haloColor =
-          musicPlaying && i % 2 === 1
-            ? `rgba(142, 240, 191, ${0.42 * waltzPulse})`
-            : `rgba(255, 224, 145, ${(musicPlaying ? 0.52 : 0.34 * starGlow) * waltzPulse})`;
-        ctx.fillStyle = haloColor;
-        ctx.beginPath();
-        ctx.arc(bx, by, musicPlaying ? 9 : 7, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = col;
-      ctx.fillRect(bx - 1.5, by - 1.5, 3, 3);
+    drawCustomChristmasTree(ctx, cx, cy, 1, treeConfig ?? createDefaultTreeConfig(), {
+      tod,
+      timeSec,
+      highlighted,
+      festPhase,
+      wishCount,
+      musicPlaying,
     });
-
-    // Tiny golden sealed wish-card envelopes hanging on the branches!
-    if (wishCount > 0 || festPhase === 'eve') {
-      const cardOffsets: Array<[number, number]> = [
-        [-14, -46],
-        [14, -40],
-        [-7, -68],
-        [9, -64],
-      ];
-      const showN = Math.min(cardOffsets.length, Math.max(wishCount, festPhase === 'eve' ? 2 : 0));
-      for (let i = 0; i < showN; i++) {
-        const [ox, oy] = cardOffsets[i];
-        const sway = Math.round(Math.sin(timeSec * 2.6 + i * 1.3));
-        ctx.fillStyle = '#3a241b';
-        ctx.fillRect(cx + ox + sway - 4, cy + oy - 3, 8, 6);
-        ctx.fillStyle = '#fff3cf';
-        ctx.fillRect(cx + ox + sway - 3, cy + oy - 2, 6, 4);
-        ctx.fillStyle = '#d44943';
-        ctx.fillRect(cx + ox + sway - 1, cy + oy - 1, 2, 2);
-      }
-    }
-
-    // Two cozy wrapped gift boxes resting under the tree (extra sparkling center gift on 12/25 Christmas Day!)
-    // Left cranberry gift with gold ribbon
-    ctx.fillStyle = '#3a241b';
-    ctx.fillRect(cx - 24, cy - 12, 16, 13);
-    ctx.fillStyle = '#c44b45';
-    ctx.fillRect(cx - 23, cy - 11, 14, 11);
-    ctx.fillStyle = '#f5cf74';
-    ctx.fillRect(cx - 17, cy - 11, 2, 11);
-    ctx.fillRect(cx - 23, cy - 7, 14, 2);
-
-    // Right cream gift with sage ribbon
-    ctx.fillStyle = '#3a241b';
-    ctx.fillRect(cx + 9, cy - 10, 14, 11);
-    ctx.fillStyle = '#f2e4c9';
-    ctx.fillRect(cx + 10, cy - 9, 12, 9);
-    ctx.fillStyle = '#4e7f5a';
-    ctx.fillRect(cx + 15, cy - 9, 2, 9);
-    ctx.fillRect(cx + 10, cy - 5, 12, 2);
-
-    if (festPhase === 'day') {
-      const bob = Math.round(Math.sin(timeSec * 4) * 1);
-      ctx.fillStyle = '#3a241b';
-      ctx.fillRect(cx - 7, cy - 9 + bob, 15, 12);
-      ctx.fillStyle = '#e6b84c';
-      ctx.fillRect(cx - 6, cy - 8 + bob, 13, 10);
-      ctx.fillStyle = '#c93e3e';
-      ctx.fillRect(cx - 1, cy - 8 + bob, 3, 10);
-      ctx.fillRect(cx - 6, cy - 4 + bob, 13, 2);
-      ctx.fillStyle = '#fff5c4';
-      ctx.fillRect(cx - 2, cy - 11 + bob, 5, 3);
-    }
-
     return { x: cx - 42, y: cy - 130, w: 84, h: 136, footY: cy };
   }
 

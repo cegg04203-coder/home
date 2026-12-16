@@ -5,6 +5,7 @@ import {
   type CalendarEvent,
   type CharacterId,
   type ChristmasMode,
+  type ChristmasTreeConfig,
   type ChristmasWishCard,
   type CostumeId,
   type FloorId,
@@ -19,6 +20,11 @@ import {
   type SeedType,
   type StickyNote,
   type TimeOfDay,
+  type TreeBaseItemId,
+  type TreeFoliageStyle,
+  type TreeLightMode,
+  type TreeOrnamentId,
+  type TreeTopperStyle,
   type TurtleSoupState,
   type TurtleSoupVerdict,
   type WeatherType,
@@ -63,6 +69,16 @@ import {
   PIG_TREASURES,
   getPigAffectionLevel,
 } from '../data/pigletData';
+import {
+  TREE_BASE_ITEM_OPTIONS,
+  TREE_CANOPY_SLOTS,
+  TREE_FOLIAGE_OPTIONS,
+  TREE_LIGHT_OPTIONS,
+  TREE_ORNAMENT_OPTIONS,
+  TREE_TOPPER_OPTIONS,
+  createRandomTreeConfig,
+} from '../data/xmasTreeData';
+import { drawCustomChristmasTree } from '../engine/xmasTreeRenderer';
 
 interface CellarCurio {
   id: string;
@@ -242,6 +258,8 @@ export interface FeatureModalsHooks {
   onPigletToggleFollow: () => void;
   onPigletAccessory: (acc: PigAccessory) => void;
   onPigletSniffOrDig: () => void;
+  getTreeConfig: () => ChristmasTreeConfig;
+  onUpdateTreeConfig: (next: ChristmasTreeConfig, editedSlot?: number) => void;
   onSelectCharacter: (character: CharacterId) => void;
   onSelectCostume: (costume: CostumeId) => void;
   onToggleFestiveHat: (enabled: boolean) => void;
@@ -292,7 +310,8 @@ export class VillaFeatureModals {
     | 'xmas_tree'
     | 'turtle_soup'
     | 'mastermind'
-    | 'piglet' = 'none';
+    | 'piglet'
+    | 'tree_designer' = 'none';
   private activeGalleryIdx = 0;
   private activePlotIdx = 0;
   private currentQuoteIdx = 0;
@@ -303,6 +322,10 @@ export class VillaFeatureModals {
   private mastermindDraft: Array<number | null> = [null, null, null, null];
   private mastermindSecretDraft: Array<number | null> = [null, null, null, null];
   private mastermindRaceTimer: number | null = null;
+  private selectedOrnament: TreeOrnamentId | null = 'red_ball';
+  private selectedTreeSlot: number | null = 0;
+  private treeCollabSlot: { slotIdx: number; byName: string; until: number } | null = null;
+  private treeDesignerRaf: number | null = null;
   private lastRadioFortune = '';
   private radioFortuneBusy = false;
   private calViewYear = new Date().getFullYear();
@@ -368,10 +391,18 @@ export class VillaFeatureModals {
     }
   }
 
+  private clearTreeDesignerRaf(): void {
+    if (this.treeDesignerRaf !== null) {
+      cancelAnimationFrame(this.treeDesignerRaf);
+      this.treeDesignerRaf = null;
+    }
+  }
+
   public close(): void {
     const wasElevator = this.currentModal === 'elevator';
     this.clearFishingTimers();
     this.clearMastermindRaceTimer();
+    this.clearTreeDesignerRaf();
     if (this.craftRafId !== null) {
       cancelAnimationFrame(this.craftRafId);
       this.craftRafId = null;
@@ -409,6 +440,8 @@ export class VillaFeatureModals {
         }
       } else if (this.currentModal === 'turtle_soup') {
         this.refreshTurtleSoupContentOnly();
+      } else if (this.currentModal === 'tree_designer') {
+        this.syncTreeDesignerControlsOnly();
       }
       return;
     }
@@ -428,6 +461,23 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'turtle_soup') this.refreshTurtleSoupContentOnly();
     else if (this.currentModal === 'mastermind') this.openMastermind();
     else if (this.currentModal === 'piglet') this.openPiglet();
+    else if (this.currentModal === 'tree_designer') this.syncTreeDesignerControlsOnly();
+  }
+
+  public notifyTreeCollab(byName: string, editedSlot?: number): void {
+    if (editedSlot !== undefined) {
+      this.treeCollabSlot = { slotIdx: editedSlot, byName, until: Date.now() + 2600 };
+    }
+    if (this.currentModal === 'tree_designer') {
+      const badge = this.card.querySelector('#td-collab-badge');
+      if (badge) {
+        badge.textContent =
+          editedSlot !== undefined
+            ? `💚 ${byName} 刚装扮了第 ${editedSlot + 1} 号挂点`
+            : `💚 ${byName} 刚更新了圣诞树外观`;
+      }
+      this.syncTreeDesignerControlsOnly();
+    }
   }
 
   public refreshFeedbackWallOnly(): void {
@@ -1011,6 +1061,7 @@ export class VillaFeatureModals {
           <button type="button" class="tool-chip ${effectivePhase === 'eve' ? 'active' : ''}" data-tree-phase="eve">🍎 12/24 平安夜（挂心愿 & 平安果）</button>
           <button type="button" class="tool-chip ${effectivePhase === 'day' ? 'active' : ''}" data-tree-phase="day">🎁 12/25 圣诞节（拆心愿 & 领穿搭）</button>
         </div>
+        <button type="button" class="chip-btn" id="xmas-open-designer">🎨 装扮圣诞树</button>
         <button type="button" class="chip-btn" id="xmas-open-cal">📅 节日日历</button>
       </div>
 
@@ -1134,6 +1185,7 @@ export class VillaFeatureModals {
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#xmas-open-designer')?.addEventListener('click', () => this.openTreeDesigner());
     this.card.querySelector('#xmas-open-cal')!.addEventListener('click', () => this.openCalendar());
 
     this.card.querySelectorAll<HTMLButtonElement>('[data-tree-phase]').forEach((btn) => {
@@ -1963,6 +2015,237 @@ export class VillaFeatureModals {
         this.hooks.onPigletAccessory(btn.dataset.pigAcc as PigAccessory);
         this.openPiglet();
       });
+    });
+  }
+
+  // === A1j. Co-op 1:1 Pixel Christmas Tree Designer Studio ===
+  private syncTreeDesignerControlsOnly(): void {
+    if (this.currentModal !== 'tree_designer') return;
+    const cfg = this.hooks.getTreeConfig();
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-foliage]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tdFoliage === cfg.foliage);
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-topper]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tdTopper === cfg.topper);
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-lights]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tdLights === cfg.lights);
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-base]').forEach((b) => {
+      b.classList.toggle('active', cfg.baseItems.includes(b.dataset.tdBase as TreeBaseItemId));
+    });
+    const plaque = this.card.querySelector<HTMLInputElement>('#td-plaque-input');
+    if (plaque && document.activeElement !== plaque && plaque.value !== cfg.plaqueText) {
+      plaque.value = cfg.plaqueText;
+    }
+  }
+
+  public openTreeDesigner(): void {
+    this.currentModal = 'tree_designer';
+    this.overlay.classList.remove('hidden');
+    this.clearTreeDesignerRaf();
+
+    const cfg = this.hooks.getTreeConfig();
+    const env = this.hooks.getEnv();
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🎨 自主装扮 1F 圣诞树 · 双人协作设计台</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      <div class="td-layout">
+        <div class="td-preview-col">
+          <div id="td-collab-badge" class="td-collab-badge">✨ 点选右侧挂件再点击树冠 14 个槽位即可挂上（支持双人实时协作）</div>
+          <div class="td-canvas-wrap">
+            <canvas id="td-tree-canvas" width="260" height="340"></canvas>
+          </div>
+          <div class="inline-row" style="gap:6px; justify-content:center; flex-wrap:wrap; margin-top:6px;">
+            <button type="button" class="chip-btn" id="td-random-btn">🎲 随机灵感搭配</button>
+            <button type="button" class="chip-btn" id="td-clear-ornaments">🗑️ 清空挂件</button>
+          </div>
+        </div>
+
+        <div class="td-controls-col">
+          <div class="td-section">
+            <div class="sub-section-title">1. 树身风格</div>
+            <div class="cal-mode-pills">
+              ${TREE_FOLIAGE_OPTIONS.map(
+                (f) => `<button type="button" class="tool-chip ${cfg.foliage === f.id ? 'active' : ''}" data-td-foliage="${f.id}"><span class="td-dot" style="background:${f.swatch}"></span>${f.name}</button>`
+              ).join('')}
+            </div>
+          </div>
+
+          <div class="td-section">
+            <div class="sub-section-title">2. 树顶星 & 灯串模式</div>
+            <div class="cal-mode-pills" style="margin-bottom:6px;">
+              ${TREE_TOPPER_OPTIONS.map(
+                (t) => `<button type="button" class="tool-chip ${cfg.topper === t.id ? 'active' : ''}" data-td-topper="${t.id}">${t.icon} ${t.name}</button>`
+              ).join('')}
+            </div>
+            <div class="cal-mode-pills">
+              ${TREE_LIGHT_OPTIONS.map(
+                (l) => `<button type="button" class="tool-chip ${cfg.lights === l.id ? 'active' : ''}" data-td-lights="${l.id}">${l.icon} ${l.name}</button>`
+              ).join('')}
+            </div>
+          </div>
+
+          <div class="td-section">
+            <div class="sub-section-title">3. 选好挂件后点击左侧树上 14 个圆圈挂点</div>
+            <div class="td-orn-tray">
+              ${TREE_ORNAMENT_OPTIONS.map(
+                (o) => `<button type="button" class="td-orn-btn ${this.selectedOrnament === o.id ? 'active' : ''}" data-td-orn="${o.id}" title="${o.name}"><span>${o.icon}</span><small>${o.name}</small></button>`
+              ).join('')}
+              <button type="button" class="td-orn-btn ${this.selectedOrnament === null ? 'active' : ''}" data-td-orn="none" title="取下挂件"><span>🧹</span><small>取下挂件</small></button>
+            </div>
+          </div>
+
+          <div class="td-section" style="margin-bottom:0;">
+            <div class="sub-section-title">4. 树下礼盒（最多 3 个）& 纪念木牌</div>
+            <div class="cal-mode-pills" style="margin-bottom:7px;">
+              ${TREE_BASE_ITEM_OPTIONS.map(
+                (b) => `<button type="button" class="tool-chip ${cfg.baseItems.includes(b.id) ? 'active' : ''}" data-td-base="${b.id}">${b.icon} ${b.name}</button>`
+              ).join('')}
+            </div>
+            <div class="inline-row" style="gap:6px;">
+              <input type="text" id="td-plaque-input" value="${this.escape(cfg.plaqueText)}" maxlength="20" placeholder="树下木牌签名（如 2026 圣诞快乐）" style="flex:1;" />
+              <button type="button" class="btn-primary" id="td-save-done" style="padding:7px 14px; flex-shrink:0;">✅ 完成摆设</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const canvas = this.card.querySelector<HTMLCanvasElement>('#td-tree-canvas')!;
+    const pctx = canvas.getContext('2d')!;
+    pctx.imageSmoothingEnabled = false;
+    const treeCx = 130;
+    const treeCy = 294;
+    const treeScale = 2.15;
+
+    const renderLoop = (nowMs: number) => {
+      if (this.currentModal !== 'tree_designer') return;
+      const curCfg = this.hooks.getTreeConfig();
+      const tSec = nowMs / 1000;
+      pctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Cozy twilight indoor frame behind tree
+      const bg = pctx.createLinearGradient(0, 0, 0, canvas.height);
+      bg.addColorStop(0, '#36231a');
+      bg.addColorStop(1, '#583928');
+      pctx.fillStyle = bg;
+      pctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawCustomChristmasTree(pctx, treeCx, treeCy, treeScale, curCfg, {
+        tod: env.timeOfDay,
+        timeSec: tSec,
+        designerMode: true,
+        selectedSlot: this.selectedTreeSlot,
+        collabSlot: this.treeCollabSlot,
+      });
+      this.treeDesignerRaf = requestAnimationFrame(renderLoop);
+    };
+    this.treeDesignerRaf = requestAnimationFrame(renderLoop);
+
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+      let bestIdx = -1;
+      let bestD = 22;
+      TREE_CANOPY_SLOTS.forEach((slot, idx) => {
+        const sx = treeCx + slot.x * treeScale;
+        const sy = treeCy + slot.y * treeScale;
+        const d = Math.hypot(px - sx, py - sy);
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx !== -1) {
+        this.selectedTreeSlot = bestIdx;
+        const cur = this.hooks.getTreeConfig();
+        const nextOrns = [...cur.ornaments];
+        nextOrns[bestIdx] = this.selectedOrnament;
+        this.hooks.onUpdateTreeConfig({ ...cur, ornaments: nextOrns }, bestIdx);
+      }
+    });
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#td-save-done')!.addEventListener('click', () => this.close());
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-foliage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cur = this.hooks.getTreeConfig();
+        this.hooks.onUpdateTreeConfig({ ...cur, foliage: btn.dataset.tdFoliage as TreeFoliageStyle });
+        this.syncTreeDesignerControlsOnly();
+      });
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-topper]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cur = this.hooks.getTreeConfig();
+        this.hooks.onUpdateTreeConfig({ ...cur, topper: btn.dataset.tdTopper as TreeTopperStyle });
+        this.syncTreeDesignerControlsOnly();
+      });
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-lights]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cur = this.hooks.getTreeConfig();
+        this.hooks.onUpdateTreeConfig({ ...cur, lights: btn.dataset.tdLights as TreeLightMode });
+        this.syncTreeDesignerControlsOnly();
+      });
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-orn]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.tdOrn!;
+        this.selectedOrnament = val === 'none' ? null : (val as TreeOrnamentId);
+        this.card.querySelectorAll<HTMLButtonElement>('[data-td-orn]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+      });
+    });
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-td-base]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.tdBase as TreeBaseItemId;
+        const cur = this.hooks.getTreeConfig();
+        const exists = cur.baseItems.includes(id);
+        let nextBase: TreeBaseItemId[];
+        if (exists) {
+          nextBase = cur.baseItems.filter((x) => x !== id);
+        } else {
+          if (cur.baseItems.length >= 3) {
+            this.hooks.onToast('树下最多摆 3 个礼盒/小火车摆件哦～');
+            return;
+          }
+          nextBase = [...cur.baseItems, id];
+        }
+        this.hooks.onUpdateTreeConfig({ ...cur, baseItems: nextBase });
+        this.syncTreeDesignerControlsOnly();
+      });
+    });
+
+    const plaqueInp = this.card.querySelector<HTMLInputElement>('#td-plaque-input')!;
+    plaqueInp.addEventListener('input', () => {
+      const cur = this.hooks.getTreeConfig();
+      this.hooks.onUpdateTreeConfig({ ...cur, plaqueText: plaqueInp.value.slice(0, 20) });
+    });
+
+    this.card.querySelector('#td-random-btn')!.addEventListener('click', () => {
+      const cur = this.hooks.getTreeConfig();
+      const rnd = createRandomTreeConfig();
+      this.hooks.onUpdateTreeConfig({ ...rnd, plaqueText: cur.plaqueText || rnd.plaqueText });
+      this.syncTreeDesignerControlsOnly();
+    });
+
+    this.card.querySelector('#td-clear-ornaments')!.addEventListener('click', () => {
+      const cur = this.hooks.getTreeConfig();
+      this.hooks.onUpdateTreeConfig({ ...cur, ornaments: new Array(14).fill(null) });
+      this.syncTreeDesignerControlsOnly();
     });
   }
 

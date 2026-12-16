@@ -301,6 +301,35 @@ export interface PigletState {
   lastUpdatedAt: number;
 }
 
+export type TreeFoliageStyle = 'classic_green' | 'snowy_pine' | 'dreamy_pink' | 'amber_gold';
+export type TreeTopperStyle = 'gold_star' | 'crystal_snowflake' | 'piglet_topper' | 'cat_topper';
+export type TreeLightMode = 'warm_steady' | 'rainbow_twinkle' | 'music_pulse';
+export type TreeOrnamentId =
+  | 'red_ball'
+  | 'gold_ball'
+  | 'candy_cane'
+  | 'gingerbread'
+  | 'gold_bell'
+  | 'red_bow'
+  | 'stocking'
+  | 'pinecone'
+  | 'mini_pig'
+  | 'cat_face'
+  | 'strawberry_cake'
+  | 'firefly_jar'
+  | 'vinyl'
+  | 'snowman';
+export type TreeBaseItemId = 'cranberry_gift' | 'cream_gift' | 'gold_gift' | 'mini_train';
+
+export interface ChristmasTreeConfig {
+  foliage: TreeFoliageStyle;
+  topper: TreeTopperStyle;
+  lights: TreeLightMode;
+  ornaments: Array<TreeOrnamentId | null>; // 14 canopy slots
+  baseItems: TreeBaseItemId[]; // max 3 items
+  plaqueText: string;
+}
+
 export interface WorldSyncState {
   timeOfDay: TimeOfDay;
   autoTimeOfDay: boolean;
@@ -325,6 +354,7 @@ export interface WorldSyncState {
   wishCards: ChristmasWishCard[];
   christmasGiftClaimedBy: string[];
   xmasTreeMusicPlaying?: boolean;
+  treeConfig: ChristmasTreeConfig;
   piglet: PigletState;
   catLastPetAt: number;
   lastWishAt: number;
@@ -355,6 +385,7 @@ export interface PersistedSave {
   mastermindBestSteps?: number | null;
   turtleSoupSolvedIds?: string[];
   piglet?: Partial<PigletState>;
+  treeConfig?: ChristmasTreeConfig;
 }
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
