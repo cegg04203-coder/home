@@ -181,9 +181,18 @@ export interface MemoryCardItem {
 }
 
 export type MemoryGridSize = '4x6' | '5x6' | '6x6';
+export type MemoryThemeId =
+  | 'christmas'
+  | 'bakery'
+  | 'pets'
+  | 'botanical'
+  | 'villa'
+  | 'camping'
+  | 'desserts'
+  | 'nature';
 
 export interface MemoryGameState {
-  theme: 'villa' | 'christmas' | 'desserts' | 'nature';
+  theme: MemoryThemeId;
   gridSize: MemoryGridSize;
   turnMode: 'bonus_turn' | 'alternate';
   phase: 'playing' | 'finished';

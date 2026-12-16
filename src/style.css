@@ -3346,13 +3346,24 @@ textarea:focus {
 }
 
 .mem-card-icon {
-  font-size: clamp(24px, 4.5vw, 34px);
+  width: 74%;
+  height: 74%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(32px, 6vw, 46px);
   line-height: 1;
-  filter: drop-shadow(0 2px 3px rgba(58, 36, 27, 0.2));
+  filter: drop-shadow(0 2px 3px rgba(58, 36, 27, 0.22));
+}
+
+.mem-svg-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .memory-board-grid.grid-6x6 .mem-card-icon {
-  font-size: clamp(20px, 3.8vw, 30px);
+  font-size: clamp(26px, 4.8vw, 38px);
 }
 
 .mem-card-name {
@@ -3927,10 +3938,12 @@ textarea:focus {
     font-size: 14px;
   }
   .mem-card-icon {
-    font-size: clamp(19px, 5.5vw, 26px);
+    width: 76%;
+    height: 76%;
+    font-size: clamp(24px, 7.2vw, 34px);
   }
   .memory-board-grid.grid-6x6 .mem-card-icon {
-    font-size: clamp(16px, 4.6vw, 22px);
+    font-size: clamp(20px, 6vw, 28px);
   }
 }
 

@@ -1,11 +1,13 @@
+import type { MemoryThemeId } from '../types';
+
 export interface MemoryCardDesign {
   key: string;
   icon: string;
   name: string;
   accent: string;
+  /** Optional crisp 32x32 SVG illustration for unmistakable high-contrast silhouettes */
+  svg?: string;
 }
-
-export type MemoryThemeId = 'villa' | 'christmas' | 'desserts' | 'nature';
 
 export interface MemoryDeckTheme {
   id: MemoryThemeId;
@@ -15,44 +17,17 @@ export interface MemoryDeckTheme {
   cards: MemoryCardDesign[];
 }
 
+const s = (body: string) =>
+  `<svg viewBox="0 0 32 32" class="mem-svg-icon" aria-hidden="true">${body}</svg>`;
+
 /**
- * Each theme holds 22 distinct, crisp cross-platform icons so even 6x6 (18 pairs)
- * draws a fresh rich random subset on every shuffle!
+ * 6 curated pure-image themes (existing Christmas + 5 rich new themes, 20–22 distinct items each)
+ * so even 6x6 (36 cards / 18 pairs) draws a fresh, zero-duplicate set on every shuffle!
  */
-export const MEMORY_DECKS: Record<MemoryThemeId, MemoryDeckTheme> = {
-  villa: {
-    id: 'villa',
-    label: '🏠 别墅日常',
-    badge: '暖木生活',
-    backBg: 'linear-gradient(135deg, #6e3d28, #462417)',
-    cards: [
-      { key: 'cat', icon: '🐱', name: '窗边橘猫', accent: '#e58e49' },
-      { key: 'fire', icon: '🔥', name: '暖木壁炉', accent: '#d96543' },
-      { key: 'latte', icon: '☕', name: '手冲拿铁', accent: '#99603a' },
-      { key: 'radio', icon: '📻', name: '复古收音机', accent: '#b47a44' },
-      { key: 'fridge', icon: '🧊', name: '便签冰箱', accent: '#6b98a8' },
-      { key: 'bed', icon: '🛏️', name: '双人暖床', accent: '#75966f' },
-      { key: 'scope', icon: '🔭', name: '观星望远镜', accent: '#c99c45' },
-      { key: 'chair', icon: '🛋️', name: '藤编躺椅', accent: '#b88456' },
-      { key: 'vase', icon: '🏺', name: '时光珍藏', accent: '#8e6248' },
-      { key: 'lamp', icon: '💡', name: '暖黄壁灯', accent: '#e4b34e' },
-      { key: 'books', icon: '📚', name: '阁楼书架', accent: '#7c5d85' },
-      { key: 'palette', icon: '🎨', name: '自由画板', accent: '#d66d75' },
-      { key: 'frame', icon: '🖼️', name: '走廊画框', accent: '#a87c4f' },
-      { key: 'piano', icon: '🎹', name: '木质琴键', accent: '#524b47' },
-      { key: 'clock', icon: '🕰️', name: '复古座钟', accent: '#b5843f' },
-      { key: 'tulip', icon: '🌷', name: '窗台郁金香', accent: '#df6b88' },
-      { key: 'candle', icon: '🕯️', name: '香薰蜡烛', accent: '#e09e48' },
-      { key: 'dining', icon: '🍽️', name: '暖木餐桌', accent: '#876348' },
-      { key: 'guitar', icon: '🎸', name: '民谣吉他', accent: '#c46f3d' },
-      { key: 'key', icon: '🔑', name: '别墅铜钥匙', accent: '#cfa044' },
-      { key: 'headphone', icon: '🎧', name: '地下室耳机', accent: '#566d8c' },
-      { key: 'vinyl', icon: '💿', name: '暖木黑胶', accent: '#6e7c85' },
-    ],
-  },
+export const MEMORY_DECKS: Record<string, MemoryDeckTheme> = {
   christmas: {
     id: 'christmas',
-    label: '🎄 圣诞冬日',
+    label: '🎄 圣诞冬日限定',
     badge: '节日限定',
     backBg: 'linear-gradient(135deg, #7e282d, #47161a)',
     cards: [
@@ -80,64 +55,612 @@ export const MEMORY_DECKS: Record<MemoryThemeId, MemoryDeckTheme> = {
       { key: 'spark', icon: '✨', name: '初雪星光', accent: '#dfb54c' },
     ],
   },
-  desserts: {
-    id: 'desserts',
-    label: '🍰 甜品果蔬',
+
+  bakery: {
+    id: 'bakery',
+    label: '🍰 暖木烘焙与下午茶',
     badge: '下午茶',
     backBg: 'linear-gradient(135deg, #8a4b5a, #522934)',
     cards: [
-      { key: 'shortcake', icon: '🍰', name: '草莓蛋糕', accent: '#e06773' },
-      { key: 'croissant', icon: '🥐', name: '黄油可颂', accent: '#d49046' },
-      { key: 'pudding', icon: '🍮', name: '焦糖布丁', accent: '#d9a145' },
-      { key: 'strawberry', icon: '🍓', name: '鲜甜草莓', accent: '#d64e5b' },
-      { key: 'peach', icon: '🍑', name: '水蜜桃', accent: '#e89378' },
-      { key: 'cherry', icon: '🍒', name: '红樱桃', accent: '#c23f52' },
-      { key: 'tea', icon: '🍵', name: '抹茶热饮', accent: '#6c9c64' },
-      { key: 'pancake', icon: '🥞', name: '蜂蜜松饼', accent: '#cc883d' },
-      { key: 'cookie', icon: '🍪', name: '曲奇饼干', accent: '#a87043' },
-      { key: 'icecream', icon: '🍨', name: '香草圣代', accent: '#8ca8c7' },
-      { key: 'donut', icon: '🍩', name: '糖霜甜甜圈', accent: '#cf6f8e' },
-      { key: 'choco', icon: '🍫', name: '醇香黑巧', accent: '#754632' },
-      { key: 'grape', icon: '🍇', name: '紫提子', accent: '#7c5ca6' },
-      { key: 'orange', icon: '🍊', name: '蜂蜜甜橙', accent: '#e68a39' },
-      { key: 'melon', icon: '🍉', name: '冰镇西瓜', accent: '#d95763' },
-      { key: 'pineapple', icon: '🍍', name: '黄金凤梨', accent: '#d6a438' },
-      { key: 'kiwi', icon: '🥝', name: '翠绿奇异果', accent: '#6b9e4f' },
-      { key: 'lemon', icon: '🍋', name: '清新柠檬', accent: '#dbbf3b' },
-      { key: 'honey', icon: '🍯', name: '槐花蜂蜜', accent: '#d99834' },
-      { key: 'dango', icon: '🍡', name: '三色团子', accent: '#d4829c' },
-      { key: 'pretzel', icon: '🥨', name: '海盐碱水结', accent: '#ad6d3b' },
-      { key: 'apple', icon: '🍎', name: '红富士苹果', accent: '#cf4848' },
+      { key: 'strawberry_cake', icon: '🍰', name: '草莓奶油蛋糕', accent: '#e06773' },
+      { key: 'croissant', icon: '🥐', name: '牛角包', accent: '#d49046' },
+      { key: 'matcha_latte', icon: '🍵', name: '抹茶拿铁', accent: '#5e9658' },
+      {
+        key: 'pink_macaron',
+        icon: '🩷',
+        name: '粉色马卡龙',
+        accent: '#e07a9b',
+        svg: s(
+          `<ellipse cx="16" cy="11" rx="10" ry="5" fill="#f7a1bd" stroke="#3a241b" stroke-width="1.6"/>
+           <rect x="6" y="14" width="20" height="4" rx="2" fill="#fff5e6" stroke="#3a241b" stroke-width="1.5"/>
+           <ellipse cx="16" cy="21" rx="10" ry="5" fill="#eb88a8" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="13" cy="10" rx="4" ry="1.3" fill="#ffd2e2"/>`
+        ),
+      },
+      { key: 'caramel_pudding', icon: '🍮', name: '焦糖布丁', accent: '#d9a145' },
+      {
+        key: 'cinnamon_roll',
+        icon: '🌀',
+        name: '肉桂卷',
+        accent: '#b8743c',
+        svg: s(
+          `<ellipse cx="16" cy="17" rx="11" ry="8" fill="#d99452" stroke="#3a241b" stroke-width="1.8"/>
+           <path d="M16 17c-2 0-3-1.5-2-3s4-1.5 5 0c1.5 2-1 5-4 5s-6-2.5-5.5-5.5c.6-3.2 4.5-4.5 7.5-3" fill="none" stroke="#6b3a1e" stroke-width="2" stroke-linecap="round"/>
+           <path d="M10 11c2-1.5 5-1.8 8-1 2 .5 3.5 1.8 4 3" fill="none" stroke="#fff7e8" stroke-width="2.2" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'marshmallow_cocoa',
+        icon: '☕',
+        name: '棉花糖热可可',
+        accent: '#8a4c32',
+        svg: s(
+          `<path d="M22 14h3.5a2.5 2.5 0 0 1 0 5H22" fill="none" stroke="#3a241b" stroke-width="2.2"/>
+           <rect x="7" y="12" width="15" height="14" rx="3" fill="#c94a44" stroke="#3a241b" stroke-width="1.8"/>
+           <ellipse cx="14.5" cy="12" rx="7.5" ry="2.6" fill="#5e321c" stroke="#3a241b" stroke-width="1.5"/>
+           <rect x="9.5" y="8" width="4" height="4" rx="1" fill="#fffaf0" stroke="#3a241b" stroke-width="1.2"/>
+           <rect x="15" y="7.5" width="4" height="4" rx="1" fill="#fffaf0" stroke="#3a241b" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'egg_tart',
+        icon: '🥧',
+        name: '葡式蛋挞',
+        accent: '#e09e3e',
+        svg: s(
+          `<polygon points="5,15 27,15 24,25 8,25" fill="#d99248" stroke="#3a241b" stroke-width="1.8" stroke-linejoin="round"/>
+           <ellipse cx="16" cy="15" rx="11" ry="4.5" fill="#f2b85e" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="16" cy="15" rx="8" ry="3" fill="#ffd95e"/>
+           <ellipse cx="14" cy="14.5" rx="2.5" ry="1.1" fill="#7d421e"/>
+           <circle cx="19.5" cy="15.5" r="1.2" fill="#8f4c22"/>`
+        ),
+      },
+      { key: 'waffle', icon: '🧇', name: '格子华夫饼', accent: '#cf8e42' },
+      {
+        key: 'blueberry_pie',
+        icon: '🫐',
+        name: '蓝莓派',
+        accent: '#5768a8',
+        svg: s(
+          `<ellipse cx="16" cy="21" rx="12" ry="6" fill="#d99a52" stroke="#3a241b" stroke-width="1.8"/>
+           <ellipse cx="16" cy="17" rx="10.5" ry="5.5" fill="#5768b5" stroke="#3a241b" stroke-width="1.6"/>
+           <path d="M8 15l16 4M8 19l16-4M12 12l8 10M20 12l-8 10" stroke="#f0be78" stroke-width="2" stroke-linecap="round"/>
+           <circle cx="16" cy="17" r="2" fill="#3a4a94"/>`
+        ),
+      },
+      {
+        key: 'jam_toast',
+        icon: '🍞',
+        name: '果酱吐司',
+        accent: '#d96352',
+        svg: s(
+          `<path d="M7 12c0-3.5 3.5-5.5 9-5.5s9 2 9 5.5c0 1.8-.8 2.8-1.5 3.4V25a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-9.6C7.8 14.8 7 13.8 7 12z" fill="#f5deb3" stroke="#9c5d2c" stroke-width="2"/>
+           <rect x="10.5" y="13.5" width="11" height="10" rx="3" fill="#e04f4f" stroke="#7d2323" stroke-width="1.3"/>
+           <circle cx="14" cy="16.5" r="1.4" fill="#ff9e9e"/>`
+        ),
+      },
+      { key: 'donut', icon: '🍩', name: '糖霜甜甜圈', accent: '#d96f8e' },
+      { key: 'cookie', icon: '🍪', name: '曲奇饼干', accent: '#b37542' },
+      {
+        key: 'peach_oolong',
+        icon: '🍑',
+        name: '蜜桃乌龙',
+        accent: '#e88774',
+        svg: s(
+          `<rect x="9" y="10" width="14" height="17" rx="3" fill="#ffd9c4" stroke="#3a241b" stroke-width="1.8"/>
+           <rect x="10.5" y="14" width="11" height="11.5" rx="1.5" fill="#f29972"/>
+           <line x1="18" y1="4" x2="15" y2="14" stroke="#d94e67" stroke-width="2.2" stroke-linecap="round"/>
+           <circle cx="16" cy="20" r="3.2" fill="#ff6b7a" stroke="#3a241b" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'tiramisu',
+        icon: '🍫',
+        name: '提拉米苏',
+        accent: '#7a492e',
+        svg: s(
+          `<rect x="6" y="12" width="20" height="14" rx="2" fill="#faeed4" stroke="#3a241b" stroke-width="1.8"/>
+           <rect x="6" y="17" width="20" height="3.5" fill="#6e3c23"/>
+           <rect x="6" y="22.5" width="20" height="3.5" fill="#6e3c23"/>
+           <rect x="6" y="10" width="20" height="3.5" rx="1.5" fill="#592e18" stroke="#3a241b" stroke-width="1.4"/>
+           <circle cx="16" cy="8" r="2.2" fill="#4f9454" stroke="#3a241b" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'souffle',
+        icon: '🥞',
+        name: '舒芙蕾',
+        accent: '#e8b954',
+        svg: s(
+          `<ellipse cx="16" cy="24" rx="11" ry="3.5" fill="#fffaf0" stroke="#3a241b" stroke-width="1.6"/>
+           <rect x="8" y="15" width="16" height="9" rx="5" fill="#f7ce68" stroke="#3a241b" stroke-width="1.6"/>
+           <rect x="9" y="9" width="14" height="8" rx="4.5" fill="#ffe18c" stroke="#3a241b" stroke-width="1.6"/>
+           <rect x="13" y="7" width="6" height="3" rx="1" fill="#fff4c4" stroke="#3a241b" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'apple_pie',
+        icon: '🍎',
+        name: '苹果派',
+        accent: '#cc683b',
+        svg: s(
+          `<polygon points="5,22 25,11 26,23" fill="#f2be6b" stroke="#3a241b" stroke-width="1.8" stroke-linejoin="round"/>
+           <polygon points="7,22 24,14 25,22" fill="#d9603b"/>
+           <path d="M5 17l20-6v4l-20 7z" fill="#e6a24c" stroke="#3a241b" stroke-width="1.5"/>`
+        ),
+      },
+      {
+        key: 'canele',
+        icon: '🍮',
+        name: '可露丽',
+        accent: '#783e21',
+        svg: s(
+          `<path d="M10 10c0-2 2.5-3 6-3s6 1 6 3l2 14c0 2-3.5 3-8 3s-8-1-8-3z" fill="#70361b" stroke="#3a241b" stroke-width="1.8"/>
+           <line x1="13" y1="9" x2="12" y2="25" stroke="#4a200d" stroke-width="1.5"/>
+           <line x1="16" y1="8" x2="16" y2="26" stroke="#4a200d" stroke-width="1.5"/>
+           <line x1="19" y1="9" x2="20" y2="25" stroke="#4a200d" stroke-width="1.5"/>
+           <ellipse cx="16" cy="9" rx="4" ry="1.4" fill="#c97d42"/>`
+        ),
+      },
+      {
+        key: 'lemon_tart',
+        icon: '🍋',
+        name: '柠檬挞',
+        accent: '#e0c138',
+        svg: s(
+          `<circle cx="16" cy="17" r="10.5" fill="#e0a44f" stroke="#3a241b" stroke-width="1.8"/>
+           <circle cx="16" cy="17" r="8" fill="#ffe45e" stroke="#a68117" stroke-width="1.2"/>
+           <path d="M16 11l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#fffdf0"/>`
+        ),
+      },
+      {
+        key: 'sugar_jar',
+        icon: '🧂',
+        name: '方糖罐',
+        accent: '#78a5c4',
+        svg: s(
+          `<rect x="8" y="11" width="16" height="16" rx="3" fill="#d9eef7" stroke="#3a241b" stroke-width="1.8"/>
+           <rect x="9" y="7" width="14" height="4" rx="1.5" fill="#b87d4b" stroke="#3a241b" stroke-width="1.6"/>
+           <rect x="11" y="18" width="5" height="5" fill="#ffffff" stroke="#85a6b8" stroke-width="1.1"/>
+           <rect x="16" y="16" width="5" height="5" fill="#ffffff" stroke="#85a6b8" stroke-width="1.1"/>
+           <rect x="13" y="21" width="5" height="4.5" fill="#ffffff" stroke="#85a6b8" stroke-width="1.1"/>`
+        ),
+      },
     ],
   },
-  nature: {
-    id: 'nature',
-    label: '🌌 星空自然',
-    badge: '治愈自然',
+
+  pets: {
+    id: 'pets',
+    label: '🐱 萌宠与治愈小动物',
+    badge: '毛茸茸',
+    backBg: 'linear-gradient(135deg, #8c5a37, #57341d)',
+    cards: [
+      {
+        key: 'orange_cat',
+        icon: '🐱',
+        name: '橘猫',
+        accent: '#e58e49',
+        svg: s(
+          `<polygon points="7,13 9,5 14,10" fill="#eb8c3b" stroke="#3a241b" stroke-width="1.6"/>
+           <polygon points="25,13 23,5 18,10" fill="#eb8c3b" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="16" cy="18" rx="10" ry="8.5" fill="#f5a251" stroke="#3a241b" stroke-width="1.8"/>
+           <path d="M14 11v3M16 10.5v4M18 11v3" stroke="#b85a1c" stroke-width="1.5" stroke-linecap="round"/>
+           <circle cx="12.5" cy="17.5" r="1.4" fill="#3a241b"/><circle cx="19.5" cy="17.5" r="1.4" fill="#3a241b"/>
+           <polygon points="15,20 17,20 16,21.5" fill="#e06565"/>`
+        ),
+      },
+      {
+        key: 'calico_cat',
+        icon: '🐈',
+        name: '三花猫',
+        accent: '#d97a4a',
+        svg: s(
+          `<polygon points="7,13 9,5 14,10" fill="#eb8a3d" stroke="#3a241b" stroke-width="1.6"/>
+           <polygon points="25,13 23,5 18,10" fill="#3a2e2b" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="16" cy="18" rx="10" ry="8.5" fill="#fffaf0" stroke="#3a241b" stroke-width="1.8"/>
+           <path d="M7 14c3-2 6 0 6 4-3 1-5 0-6-4z" fill="#eb8a3d"/>
+           <path d="M25 14c-3-2-6 0-6 4 3 1 5 0 6-4z" fill="#453835"/>
+           <circle cx="12.5" cy="17.5" r="1.4" fill="#3a241b"/><circle cx="19.5" cy="17.5" r="1.4" fill="#3a241b"/>
+           <polygon points="15,20 17,20 16,21.5" fill="#e87989"/>`
+        ),
+      },
+      {
+        key: 'black_cat',
+        icon: '🐈‍⬛',
+        name: '黑猫',
+        accent: '#4a4754',
+        svg: s(
+          `<polygon points="7,13 9,5 14,10" fill="#2e2c36" stroke="#1a181f" stroke-width="1.6"/>
+           <polygon points="25,13 23,5 18,10" fill="#2e2c36" stroke="#1a181f" stroke-width="1.6"/>
+           <ellipse cx="16" cy="18" rx="10" ry="8.5" fill="#322f3b" stroke="#17151c" stroke-width="1.8"/>
+           <circle cx="12" cy="17.5" r="2.2" fill="#ffe169"/><circle cx="20" cy="17.5" r="2.2" fill="#ffe169"/>
+           <circle cx="12" cy="17.5" r="1" fill="#17151c"/><circle cx="20" cy="17.5" r="1" fill="#17151c"/>
+           <polygon points="15,20.5 17,20.5 16,22" fill="#e88999"/>`
+        ),
+      },
+      {
+        key: 'shiba_inu',
+        icon: '🐕',
+        name: '柴犬',
+        accent: '#d98f45',
+        svg: s(
+          `<polygon points="6,13 8,5 14,10" fill="#d9893d" stroke="#3a241b" stroke-width="1.6"/>
+           <polygon points="26,13 24,5 18,10" fill="#d9893d" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="16" cy="18" rx="10" ry="8.5" fill="#e3974b" stroke="#3a241b" stroke-width="1.8"/>
+           <ellipse cx="16" cy="21" rx="8" ry="5.5" fill="#fff7e8"/>
+           <circle cx="12.5" cy="15.5" r="1.3" fill="#fff7e8"/><circle cx="19.5" cy="15.5" r="1.3" fill="#fff7e8"/>
+           <circle cx="12.5" cy="17.5" r="1.4" fill="#3a241b"/><circle cx="19.5" cy="17.5" r="1.4" fill="#3a241b"/>
+           <ellipse cx="16" cy="20" rx="2" ry="1.4" fill="#3a241b"/>`
+        ),
+      },
+      {
+        key: 'corgi',
+        icon: '🐶',
+        name: '柯基',
+        accent: '#e08d42',
+        svg: s(
+          `<ellipse cx="9" cy="10" rx="3.2" ry="6" transform="rotate(-14 9 10)" fill="#e38f44" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="23" cy="10" rx="3.2" ry="6" transform="rotate(14 23 10)" fill="#e38f44" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="16" cy="18.5" rx="9.5" ry="8" fill="#eb9b50" stroke="#3a241b" stroke-width="1.8"/>
+           <path d="M14 11h4l-1 10h-2z" fill="#fffaf0"/>
+           <ellipse cx="16" cy="22" rx="7" ry="4.5" fill="#fffaf0"/>
+           <circle cx="12.5" cy="17.5" r="1.4" fill="#3a241b"/><circle cx="19.5" cy="17.5" r="1.4" fill="#3a241b"/>
+           <ellipse cx="16" cy="20.5" rx="2" ry="1.4" fill="#3a241b"/>`
+        ),
+      },
+      { key: 'lop_rabbit', icon: '🐰', name: '垂耳兔', accent: '#e0899f' },
+      { key: 'hedgehog', icon: '🦔', name: '小刺猬', accent: '#997252' },
+      { key: 'hamster', icon: '🐹', name: '仓鼠', accent: '#d99c5b' },
+      {
+        key: 'capybara',
+        icon: '🤎',
+        name: '水豚',
+        accent: '#8f6342',
+        svg: s(
+          `<ellipse cx="16" cy="18" rx="11" ry="8" fill="#a6744c" stroke="#3a241b" stroke-width="1.8"/>
+           <circle cx="10" cy="10" r="2.2" fill="#8f6342" stroke="#3a241b" stroke-width="1.4"/>
+           <circle cx="22" cy="10" r="2.2" fill="#8f6342" stroke="#3a241b" stroke-width="1.4"/>
+           <circle cx="16" cy="8.5" r="3" fill="#ff9e3d" stroke="#3a241b" stroke-width="1.2"/>
+           <line x1="10.5" y1="16.5" x2="13.5" y2="16.5" stroke="#3a241b" stroke-width="1.8" stroke-linecap="round"/>
+           <line x1="18.5" y1="16.5" x2="21.5" y2="16.5" stroke="#3a241b" stroke-width="1.8" stroke-linecap="round"/>
+           <ellipse cx="16" cy="20.5" rx="3" ry="1.8" fill="#5e3c24"/>`
+        ),
+      },
+      { key: 'penguin', icon: '🐧', name: '小企鹅', accent: '#56789c' },
+      { key: 'owl', icon: '🦉', name: '猫头鹰', accent: '#8c6646' },
+      { key: 'fox', icon: '🦊', name: '小狐狸', accent: '#de6f35' },
+      {
+        key: 'red_panda',
+        icon: '🐼',
+        name: '小熊猫',
+        accent: '#c45638',
+        svg: s(
+          `<circle cx="9" cy="10" r="3.5" fill="#fff5e6" stroke="#3a241b" stroke-width="1.5"/>
+           <circle cx="23" cy="10" r="3.5" fill="#fff5e6" stroke="#3a241b" stroke-width="1.5"/>
+           <ellipse cx="16" cy="18" rx="10" ry="8.5" fill="#d15f38" stroke="#3a241b" stroke-width="1.8"/>
+           <ellipse cx="12" cy="18" rx="2.8" ry="3.4" fill="#632b19"/><ellipse cx="20" cy="18" rx="2.8" ry="3.4" fill="#632b19"/>
+           <circle cx="12" cy="17.5" r="1.2" fill="#fff"/><circle cx="20" cy="17.5" r="1.2" fill="#fff"/>
+           <ellipse cx="16" cy="21" rx="4.5" ry="3" fill="#fff5e6"/>
+           <circle cx="16" cy="20" r="1.4" fill="#3a241b"/>`
+        ),
+      },
+      { key: 'sika_deer', icon: '🦌', name: '梅花鹿', accent: '#b87644' },
+      { key: 'seal', icon: '🦭', name: '小海豹', accent: '#8ca0b3' },
+      { key: 'squirrel', icon: '🐿️', name: '松鼠', accent: '#b86839' },
+      { key: 'duckling', icon: '🐥', name: '小黄鸭', accent: '#ebbf38' },
+      { key: 'alpaca', icon: '🦙', name: '羊驼', accent: '#d9c5a0' },
+      { key: 'sloth', icon: '🦥', name: '树懒', accent: '#8a735c' },
+      { key: 'puffer', icon: '🐡', name: '小刺豚', accent: '#db9c4b' },
+    ],
+  },
+
+  botanical: {
+    id: 'botanical',
+    label: '🌿 玻璃花房与森系植物',
+    badge: '花房绿植',
+    backBg: 'linear-gradient(135deg, #3c6943, #234228)',
+    cards: [
+      { key: 'sunflower', icon: '🌻', name: '向日葵', accent: '#e0a938' },
+      { key: 'red_tulip', icon: '🌷', name: '红郁金香', accent: '#de5b74' },
+      {
+        key: 'lavender',
+        icon: '🪻',
+        name: '薰衣草',
+        accent: '#8a67b8',
+        svg: s(
+          `<line x1="16" y1="28" x2="16" y2="10" stroke="#4f824e" stroke-width="2.2" stroke-linecap="round"/>
+           <circle cx="16" cy="7" r="2.4" fill="#9a72cf" stroke="#3a241b" stroke-width="1"/>
+           <circle cx="13.5" cy="11" r="2.4" fill="#8b62c2" stroke="#3a241b" stroke-width="1"/><circle cx="18.5" cy="11" r="2.4" fill="#a884db" stroke="#3a241b" stroke-width="1"/>
+           <circle cx="13.5" cy="15.5" r="2.4" fill="#7c54b5" stroke="#3a241b" stroke-width="1"/><circle cx="18.5" cy="15.5" r="2.4" fill="#9a72cf" stroke="#3a241b" stroke-width="1"/>
+           <path d="M16 25l-5-4M16 25l5-4" stroke="#5b9659" stroke-width="2" stroke-linecap="round"/>`
+        ),
+      },
+      { key: 'succulent', icon: '🪴', name: '多肉盆栽', accent: '#5d9661' },
+      { key: 'clover', icon: '🍀', name: '四叶草', accent: '#4d9954' },
+      {
+        key: 'lily_valley',
+        icon: '🤍',
+        name: '铃兰',
+        accent: '#7aa885',
+        svg: s(
+          `<path d="M10 26C10 14 14 7 23 7" fill="none" stroke="#4b8751" stroke-width="2.2" stroke-linecap="round"/>
+           <path d="M10 26c-4-4-4-11 0-14 2 4 2 10 0 14z" fill="#5da364" stroke="#3a241b" stroke-width="1.2"/>
+           <path d="M15 11a3 3 0 0 1 6 0l1 3h-8z" fill="#ffffff" stroke="#3a241b" stroke-width="1.3"/>
+           <path d="M12 18a3 3 0 0 1 6 0l1 3h-8z" fill="#ffffff" stroke="#3a241b" stroke-width="1.3"/>`
+        ),
+      },
+      { key: 'mushroom', icon: '🍄', name: '红白波点蘑菇', accent: '#d64b45' },
+      { key: 'maple_leaf', icon: '🍁', name: '红枫叶', accent: '#cc5838' },
+      { key: 'acorn', icon: '🌰', name: '橡果', accent: '#996438' },
+      { key: 'sakura', icon: '🌸', name: '樱花枝', accent: '#e396ad' },
+      {
+        key: 'flowering_cactus',
+        icon: '🌵',
+        name: '开花仙人掌',
+        accent: '#599658',
+        svg: s(
+          `<rect x="12" y="10" width="8" height="17" rx="4" fill="#599957" stroke="#3a241b" stroke-width="1.7"/>
+           <path d="M12 19H8.5a2 2 0 0 1-2-2v-3" fill="none" stroke="#599957" stroke-width="3.5" stroke-linecap="round"/>
+           <path d="M20 17h3.5a2 2 0 0 0 2-2v-3" fill="none" stroke="#599957" stroke-width="3.5" stroke-linecap="round"/>
+           <circle cx="16" cy="7.5" r="3.2" fill="#f56982" stroke="#3a241b" stroke-width="1.3"/>
+           <circle cx="16" cy="7.5" r="1.2" fill="#ffe169"/>`
+        ),
+      },
+      {
+        key: 'ginkgo',
+        icon: '💛',
+        name: '金黄银杏叶',
+        accent: '#e3b338',
+        svg: s(
+          `<path d="M16 27V18" stroke="#8c6723" stroke-width="2.2" stroke-linecap="round"/>
+           <path d="M16 19L6 13c1.5-5 6-7 9-5l1 3 1-3c3-2 7.5 0 9 5L16 19z" fill="#f5c842" stroke="#3a241b" stroke-width="1.7" stroke-linejoin="round"/>`
+        ),
+      },
+      {
+        key: 'dandelion',
+        icon: '🌼',
+        name: '蒲公英',
+        accent: '#8cb3c7',
+        svg: s(
+          `<line x1="16" y1="28" x2="16" y2="15" stroke="#56874e" stroke-width="2" stroke-linecap="round"/>
+           <circle cx="16" cy="12" r="7.5" fill="#f7fcff" stroke="#7da3b8" stroke-width="1.4" stroke-dasharray="2 1.5"/>
+           <circle cx="16" cy="12" r="2.2" fill="#b89863"/>
+           <circle cx="25" cy="7" r="1.5" fill="#ffffff" stroke="#7da3b8" stroke-width="1"/>`
+        ),
+      },
+      {
+        key: 'hydrangea',
+        icon: '💠',
+        name: '绣球花',
+        accent: '#6f99d9',
+        svg: s(
+          `<circle cx="16" cy="11" r="4" fill="#82b0f2" stroke="#3a241b" stroke-width="1.3"/>
+           <circle cx="11" cy="16" r="4" fill="#6b99e3" stroke="#3a241b" stroke-width="1.3"/>
+           <circle cx="21" cy="16" r="4" fill="#95bdfa" stroke="#3a241b" stroke-width="1.3"/>
+           <circle cx="16" cy="20" r="4" fill="#7aa6eb" stroke="#3a241b" stroke-width="1.3"/>
+           <path d="M9 24l7 3 7-3" fill="none" stroke="#4f8751" stroke-width="2.4" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'monstera',
+        icon: '🌿',
+        name: '龟背竹',
+        accent: '#3e7d4b',
+        svg: s(
+          `<path d="M16 28V16" stroke="#3a6b41" stroke-width="2.2" stroke-linecap="round"/>
+           <path d="M16 5c6 0 10 4.5 10 10 0 4.5-4 8-10 8s-10-3.5-10-8C6 9.5 10 5 16 5z" fill="#468f53" stroke="#3a241b" stroke-width="1.7"/>
+           <path d="M7 12h5M25 12h-5M8 17h4M24 17h-4" stroke="#f7ecd6" stroke-width="2" stroke-linecap="round"/>`
+        ),
+      },
+      { key: 'strawberry_plant', icon: '🍓', name: '草莓苗', accent: '#db4f5b' },
+      { key: 'pinecone', icon: '🌲', name: '松果', accent: '#6d5034' },
+      {
+        key: 'bluebell',
+        icon: '🔔',
+        name: '蓝风铃',
+        accent: '#5984cc',
+        svg: s(
+          `<path d="M11 27V11c0-3.5 3-5 6.5-5S22 8 22 10" fill="none" stroke="#4a824e" stroke-width="2" stroke-linecap="round"/>
+           <path d="M19 11h5l1 5c-2.5 1.5-4.5 1.5-7 0z" fill="#6396e6" stroke="#3a241b" stroke-width="1.4"/>
+           <path d="M15 17h5l1 5c-2.5 1.5-4.5 1.5-7 0z" fill="#7aa8f0" stroke="#3a241b" stroke-width="1.4"/>`
+        ),
+      },
+      { key: 'daisy', icon: '🌼', name: '雏菊', accent: '#e3ba42' },
+      {
+        key: 'flytrap',
+        icon: '🪷',
+        name: '捕蝇草',
+        accent: '#639e52',
+        svg: s(
+          `<rect x="11" y="20" width="10" height="7" rx="1.5" fill="#c46b45" stroke="#3a241b" stroke-width="1.6"/>
+           <path d="M16 20V14" stroke="#53944c" stroke-width="2.2"/>
+           <path d="M8 11c2-4 14-4 16 0-3 4-13 4-16 0z" fill="#65ab55" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="16" cy="11.5" rx="5.5" ry="2" fill="#d94e5d"/>`
+        ),
+      },
+    ],
+  },
+
+  villa: {
+    id: 'villa',
+    label: '🛋️ 暖木别墅日常好物',
+    badge: '暖木生活',
+    backBg: 'linear-gradient(135deg, #6e3d28, #462417)',
+    cards: [
+      { key: 'radio', icon: '📻', name: '复古收音机', accent: '#b47a44' },
+      {
+        key: 'mushroom_lamp',
+        icon: '💡',
+        name: '暖光蘑菇台灯',
+        accent: '#e08d45',
+        svg: s(
+          `<path d="M6 15c0-5.5 4.5-9 10-9s10 3.5 10 9z" fill="#f5b349" stroke="#3a241b" stroke-width="1.8"/>
+           <rect x="12.5" y="15" width="7" height="10" fill="#fff4d4" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="16" cy="25.5" rx="7" ry="2.2" fill="#d9943d" stroke="#3a241b" stroke-width="1.5"/>`
+        ),
+      },
+      { key: 'vinyl', icon: '💿', name: '黑胶唱片', accent: '#525b66' },
+      { key: 'yarn', icon: '🧶', name: '毛线球', accent: '#d65e68' },
+      { key: 'candle', icon: '🕯️', name: '香薰蜡烛', accent: '#e09e48' },
+      { key: 'polaroid', icon: '📷', name: '拍立得相机', accent: '#6b7d8c' },
+      {
+        key: 'coffee_kettle',
+        icon: '🫖',
+        name: '手冲咖啡壶',
+        accent: '#99603a',
+        svg: s(
+          `<polygon points="10,12 22,12 24,25 8,25" fill="#b87340" stroke="#3a241b" stroke-width="1.8" stroke-linejoin="round"/>
+           <path d="M10 15L4 12" stroke="#3a241b" stroke-width="2.2" stroke-linecap="round"/>
+           <path d="M22 14h3.5a2 2 0 0 1 0 5H23" fill="none" stroke="#3a241b" stroke-width="2"/>
+           <ellipse cx="16" cy="11.5" rx="6" ry="2" fill="#d9985b" stroke="#3a241b" stroke-width="1.5"/>
+           <circle cx="16" cy="8.5" r="1.8" fill="#3a241b"/>`
+        ),
+      },
+      {
+        key: 'plaid_pillow',
+        icon: '🛋️',
+        name: '格纹抱枕',
+        accent: '#c45a4d',
+        svg: s(
+          `<rect x="6" y="7" width="20" height="18" rx="4" fill="#d96452" stroke="#3a241b" stroke-width="1.8"/>
+           <line x1="12" y1="8" x2="12" y2="24" stroke="#fae5c3" stroke-width="2"/>
+           <line x1="20" y1="8" x2="20" y2="24" stroke="#fae5c3" stroke-width="2"/>
+           <line x1="7" y1="13" x2="25" y2="13" stroke="#fae5c3" stroke-width="2"/>
+           <line x1="7" y1="19" x2="25" y2="19" stroke="#fae5c3" stroke-width="2"/>`
+        ),
+      },
+      { key: 'diary', icon: '📔', name: '皮面日记本', accent: '#b8683c' },
+      { key: 'alarm_clock', icon: '⏰', name: '复古小闹钟', accent: '#cf4e4e' },
+      { key: 'fireplace_flame', icon: '🔥', name: '壁炉火苗', accent: '#e06d3d' },
+      { key: 'telescope', icon: '🔭', name: '黄铜望远镜', accent: '#c99c45' },
+      { key: 'tea_cup', icon: '☕', name: '陶瓷茶杯', accent: '#8f5e3e' },
+      { key: 'night_lamp', icon: '🏮', name: '小夜灯', accent: '#e3963e' },
+      { key: 'quill', icon: '🪶', name: '羽毛笔', accent: '#6c7c9e' },
+      {
+        key: 'gramophone',
+        icon: '🎺',
+        name: '留声机',
+        accent: '#c48f3d',
+        svg: s(
+          `<rect x="7" y="19" width="18" height="7" rx="1.5" fill="#7d4a28" stroke="#3a241b" stroke-width="1.7"/>
+           <path d="M18 19v-5l6-7h-2l-7 4v8" fill="#e0ad48" stroke="#3a241b" stroke-width="1.4"/>
+           <ellipse cx="22" cy="9" rx="5" ry="3.5" transform="rotate(-30 22 9)" fill="#f5cc6c" stroke="#3a241b" stroke-width="1.6"/>`
+        ),
+      },
+      {
+        key: 'wool_slippers',
+        icon: '🩴',
+        name: '羊毛拖鞋',
+        accent: '#c48f6a',
+        svg: s(
+          `<ellipse cx="11" cy="17" rx="4.2" ry="8" fill="#e8cfb2" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="11" cy="14" rx="3.8" ry="4" fill="#d4896a" stroke="#3a241b" stroke-width="1.4"/>
+           <ellipse cx="21" cy="18" rx="4.2" ry="8" fill="#e8cfb2" stroke="#3a241b" stroke-width="1.6"/>
+           <ellipse cx="21" cy="15" rx="3.8" ry="4" fill="#d4896a" stroke="#3a241b" stroke-width="1.4"/>`
+        ),
+      },
+      { key: 'hourglass', icon: '⏳', name: '沙漏', accent: '#c79748' },
+      { key: 'mini_plant', icon: '🌱', name: '小盆栽', accent: '#5e965d' },
+      {
+        key: 'music_box',
+        icon: '🎵',
+        name: '音乐盒',
+        accent: '#b8764a',
+        svg: s(
+          `<rect x="7" y="14" width="18" height="12" rx="2" fill="#a86438" stroke="#3a241b" stroke-width="1.8"/>
+           <polygon points="7,14 23,6 25,9 9,14" fill="#cf8a52" stroke="#3a241b" stroke-width="1.6"/>
+           <path d="M16 12V7l4-1v4" fill="none" stroke="#e0b248" stroke-width="1.8" stroke-linecap="round"/>`
+        ),
+      },
+    ],
+  },
+
+  camping: {
+    id: 'camping',
+    label: '🌌 星空露营与森林探险',
+    badge: '星空露营',
     backBg: 'linear-gradient(135deg, #2b3f66, #1a2642)',
     cards: [
-      { key: 'star', icon: '🌟', name: '猎户之星', accent: '#e6b84c' },
-      { key: 'meteor', icon: '🌠', name: '许愿流星', accent: '#6ea8d6' },
-      { key: 'moon', icon: '🌙', name: '弯弯新月', accent: '#d6b458' },
-      { key: 'sunflower', icon: '🌻', name: '向日葵', accent: '#e0a938' },
-      { key: 'leaf', icon: '🌿', name: '森林绿叶', accent: '#5c8f62' },
-      { key: 'pine', icon: '🌲', name: '雪林松树', accent: '#457355' },
-      { key: 'rainbow', icon: '🌈', name: '雨后彩虹', accent: '#d97a66' },
-      { key: 'shell', icon: '🐚', name: '海风贝壳', accent: '#c99375' },
-      { key: 'cloud', icon: '☁️', name: '软绵云朵', accent: '#7fa8c4' },
-      { key: 'mountain', icon: '🏔️', name: '雪山晨曦', accent: '#6d8ba8' },
-      { key: 'sakura', icon: '🌸', name: '春风樱花', accent: '#e396ad' },
-      { key: 'maple', icon: '🍁', name: '秋日红枫', accent: '#cc5c3b' },
-      { key: 'clover', icon: '🍀', name: '四叶草', accent: '#55995d' },
-      { key: 'butterfly', icon: '🦋', name: '蓝翼蝴蝶', accent: '#5c9ad4' },
-      { key: 'bee', icon: '🐝', name: '小蜜蜂', accent: '#d9a938' },
-      { key: 'mushroom', icon: '🍄', name: '林间蘑菇', accent: '#cf534e' },
-      { key: 'wave', icon: '🌊', name: '蔚蓝海浪', accent: '#4a8ec2' },
-      { key: 'sun', icon: '☀️', name: '午后暖阳', accent: '#e8a838' },
-      { key: 'hibiscus', icon: '🌺', name: '扶桑花', accent: '#db5c7b' },
-      { key: 'cactus', icon: '🌵', name: '小仙人掌', accent: '#5e965b' },
-      { key: 'bird', icon: '🐦', name: '青鸟', accent: '#5d8eb8' },
-      { key: 'gem', icon: '💎', name: '星辰水晶', accent: '#6ab6db' },
+      { key: 'tent', icon: '⛺', name: '三角露营帐篷', accent: '#e08944' },
+      { key: 'campfire', icon: '🔥', name: '野外篝火', accent: '#db643b' },
+      { key: 'crescent', icon: '🌙', name: '弯月', accent: '#e0bc4a' },
+      { key: 'saturn', icon: '🪐', name: '土星光环', accent: '#b8885c' },
+      { key: 'compass', icon: '🧭', name: '黄铜指南针', accent: '#c99944' },
+      { key: 'lantern', icon: '🏮', name: '复古煤油灯', accent: '#e08f3d' },
+      { key: 'balloon', icon: '🎈', name: '彩色热气球', accent: '#e05f58' },
+      { key: 'meteor', icon: '🌠', name: '流星', accent: '#6ea8d6' },
+      { key: 'cedar', icon: '🌲', name: '雪松', accent: '#447553' },
+      { key: 'canoe', icon: '🛶', name: '独木舟', accent: '#99643d' },
+      {
+        key: 'firefly_jar',
+        icon: '✨',
+        name: '萤火虫玻璃瓶',
+        accent: '#e0bf4c',
+        svg: s(
+          `<rect x="9" y="10" width="14" height="17" rx="3" fill="#2c3e5e" stroke="#3a241b" stroke-width="1.8"/>
+           <rect x="10.5" y="6.5" width="11" height="3.5" rx="1" fill="#b87e4b" stroke="#3a241b" stroke-width="1.5"/>
+           <circle cx="13" cy="17" r="2" fill="#fff282"/><circle cx="19" cy="14" r="1.6" fill="#ffe169"/>
+           <circle cx="17" cy="22" r="2.1" fill="#fff282"/><circle cx="12" cy="23" r="1.2" fill="#ffe169"/>`
+        ),
+      },
+      { key: 'picnic_basket', icon: '🧺', name: '野餐篮', accent: '#b87f48' },
+      { key: 'backpack', icon: '🎒', name: '登山背包', accent: '#c9524b' },
+      { key: 'flashlight', icon: '🔦', name: '手电筒', accent: '#6f849c' },
+      { key: 'guitar', icon: '🎸', name: '吉他', accent: '#c46f3d' },
+      {
+        key: 'marshmallow_stick',
+        icon: '🍡',
+        name: '棉花糖木棍',
+        accent: '#d99852',
+        svg: s(
+          `<line x1="6" y1="26" x2="24" y2="8" stroke="#8c582e" stroke-width="2.4" stroke-linecap="round"/>
+           <rect x="16.5" y="8" width="7" height="7" rx="2" transform="rotate(-45 20 11.5)" fill="#fff8eb" stroke="#3a241b" stroke-width="1.6"/>
+           <rect x="13" y="11.5" width="6" height="6" rx="1.5" transform="rotate(-45 16 14.5)" fill="#f7cfa0" stroke="#3a241b" stroke-width="1.5"/>`
+        ),
+      },
+      { key: 'north_star', icon: '⭐', name: '北极星', accent: '#e6be4c' },
+      { key: 'mountain', icon: '🏔️', name: '山峰', accent: '#6d8ba8' },
+      {
+        key: 'wood_signpost',
+        icon: '🪧',
+        name: '木头路牌',
+        accent: '#99643a',
+        svg: s(
+          `<rect x="14.5" y="7" width="3" height="21" fill="#7d4a26" stroke="#3a241b" stroke-width="1.5"/>
+           <polygon points="7,9 23,9 26,12.5 23,16 7,16" fill="#c4874d" stroke="#3a241b" stroke-width="1.6" stroke-linejoin="round"/>
+           <polygon points="25,18 9,18 6,21 9,24 25,24" fill="#b3763e" stroke="#3a241b" stroke-width="1.6" stroke-linejoin="round"/>`
+        ),
+      },
+      {
+        key: 'meteor_shower',
+        icon: '🌌',
+        name: '流星雨',
+        accent: '#597ac4',
+        svg: s(
+          `<rect x="5" y="6" width="22" height="20" rx="4" fill="#1d2b4f" stroke="#3a241b" stroke-width="1.6"/>
+           <line x1="8" y1="15" x2="15" y2="9" stroke="#ffe57f" stroke-width="2" stroke-linecap="round"/>
+           <line x1="14" y1="22" x2="23" y2="13" stroke="#9cd8ff" stroke-width="2" stroke-linecap="round"/>
+           <circle cx="15" cy="9" r="1.6" fill="#fff"/><circle cx="23" cy="13" r="1.8" fill="#fff"/>
+           <circle cx="10" cy="21" r="1.1" fill="#ffe57f"/>`
+        ),
+      },
     ],
   },
 };
+
+// Backward-compatible aliases for any legacy snapshots
+MEMORY_DECKS.desserts = MEMORY_DECKS.bakery;
+MEMORY_DECKS.nature = MEMORY_DECKS.camping;
+
+const SVG_BY_PAIR_KEY = new Map<string, string>();
+for (const deck of Object.values(MEMORY_DECKS)) {
+  for (const card of deck.cards) {
+    if (card.svg) SVG_BY_PAIR_KEY.set(card.key, card.svg);
+  }
+}
+
+export function renderMemoryCardIconHtml(pairKey: string, fallbackIcon: string): string {
+  const customSvg = SVG_BY_PAIR_KEY.get(pairKey);
+  if (customSvg) return customSvg;
+  return fallbackIcon;
+}

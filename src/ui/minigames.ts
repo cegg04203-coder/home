@@ -7,7 +7,8 @@ import type {
   PictionaryState,
 } from '../types';
 import { CHRISTMAS_PICTIONARY_WORDS, PICTIONARY_WORDS } from '../data/pictionaryWords';
-import { MEMORY_DECKS, type MemoryThemeId } from '../data/memoryDecks';
+import { MEMORY_DECKS, renderMemoryCardIconHtml } from '../data/memoryDecks';
+import type { MemoryThemeId } from '../types';
 import {
   generateAiHint,
   getSynonymsForWord,
@@ -374,10 +375,12 @@ export class MiniGamesModal {
           <div class="memory-controls-bar">
             <div class="memory-ctrl-group">
               <select id="mem-theme-select" class="cal-select" title="主题卡组">
-                <option value="villa">🏠 别墅日常</option>
                 <option value="christmas">🎄 圣诞冬日限定</option>
-                <option value="desserts">🍰 治愈甜品果蔬</option>
-                <option value="nature">🌌 星空与自然</option>
+                <option value="bakery">🍰 暖木烘焙与下午茶</option>
+                <option value="pets">🐱 萌宠与治愈小动物</option>
+                <option value="botanical">🌿 玻璃花房与森系植物</option>
+                <option value="villa">🛋️ 暖木别墅日常好物</option>
+                <option value="camping">🌌 星空露营与森林探险</option>
               </select>
               <select id="mem-grid-select" class="cal-select" title="棋盘规格">
                 <option value="4x6">4×6（24张 · 12对）</option>
@@ -694,6 +697,7 @@ export class MiniGamesModal {
       const role = this.hooks.getRole();
       if (role === 'guest') {
         this.hooks.onToast('联机模式下由房主洗牌发牌，同步保证双方牌面完全一致～');
+        this.renderMemory();
         return;
       }
       if (this.memMismatchTimer !== null) {
@@ -1333,14 +1337,15 @@ export class MiniGamesModal {
         slot.type = 'button';
         slot.className = 'mem-card-slot';
         slot.dataset.idx = String(idx);
-        // Pure-image front face (NO text label!)
+        // Pure-image front face (NO text label, ~72% card area!)
+        const visualHtml = renderMemoryCardIconHtml(card.pairKey, card.icon);
         slot.innerHTML = `
           <div class="mem-card-inner">
             <div class="mem-card-face mem-card-back" style="background:${deck.backBg};">
               <span class="mem-back-emblem">✦</span>
             </div>
             <div class="mem-card-face mem-card-front" style="border-color:${card.accent};">
-              <span class="mem-card-icon">${card.icon}</span>
+              <span class="mem-card-icon">${visualHtml}</span>
             </div>
           </div>
         `;
