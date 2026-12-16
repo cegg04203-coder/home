@@ -127,6 +127,7 @@ export type NetPacket =
   | { type: 'FIREWORK_BURST'; byName: string; floor: FloorId; tx: number; ty: number }
   | { type: 'CAT_PET'; byName: string; at: number; catLine?: string }
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
+  | { type: 'BILINGUAL_BOOKMARK_SHARE'; bookmarkId: string; byName: string }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
   | { type: 'ACK'; seq: number };

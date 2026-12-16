@@ -32,6 +32,13 @@ import {
 import { HEALING_QUOTES } from '../data/quotes';
 import { ALL_FLOOR_MAPS } from '../data/villaMaps';
 import { COSTUME_CATALOG } from '../engine/costumeBaker';
+import {
+  BILINGUAL_BOOKMARKS,
+  VERSE_CATEGORY_META,
+  getBookmarkById,
+  type BilingualBookmark,
+  type VerseCategory,
+} from '../data/bilingualVerses';
 import { FISH_SPECIES, formatFishRarity, rollFishingCatch, type FishSpecies } from '../data/fishCatalog';
 import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../systems/timeOfDay';
 import {
@@ -276,6 +283,9 @@ export interface FeatureModalsHooks {
   onPigletToggleBlanket: () => void;
   onPigletAccessory: (acc: PigAccessory) => void;
   onPigletSniffOrDig: () => void;
+  getFavoriteBookmarks: () => string[];
+  onToggleFavoriteBookmark: (bookmarkId: string) => void;
+  onShareBilingualBookmark: (bookmarkId: string) => void;
   getTreeConfig: () => ChristmasTreeConfig;
   onUpdateTreeConfig: (next: ChristmasTreeConfig, editedSlot?: number) => void;
   onSelectCharacter: (character: CharacterId) => void;
@@ -312,6 +322,7 @@ export class VillaFeatureModals {
     | 'fridge'
     | 'window'
     | 'bookshelf'
+    | 'bilingual_bookshelf'
     | 'gallery'
     | 'easel'
     | 'elevator'
@@ -333,6 +344,9 @@ export class VillaFeatureModals {
   private activeGalleryIdx = 0;
   private activePlotIdx = 0;
   private currentQuoteIdx = 0;
+  private activeVerseShelf: 'all' | 'fav' | VerseCategory = 'all';
+  private activeBookmarkId = BILINGUAL_BOOKMARKS[0].id;
+  private sharedBookmarkNotice: string | null = null;
   private currentConstellationIdx = 0;
   private activeCurioId = CELLAR_CURIOS[0].id;
   private feedbackTag: FeedbackTag = 'idea';
@@ -511,6 +525,7 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'turtle_soup') this.refreshTurtleSoupContentOnly();
     else if (this.currentModal === 'mastermind') this.openMastermind();
     else if (this.currentModal === 'piglet') this.openPiglet();
+    else if (this.currentModal === 'bilingual_bookshelf') this.renderBilingualBookshelf();
     else if (this.currentModal === 'tree_designer') this.syncTreeDesignerControlsOnly();
     else if (this.currentModal === 'fishing') this.syncFishingCoopBarOnly();
   }
@@ -4058,6 +4073,180 @@ export class VillaFeatureModals {
         (this.currentQuoteIdx + 1 + Math.floor(Math.random() * (HEALING_QUOTES.length - 1))) % HEALING_QUOTES.length;
       this.hooks.onPageTurnSfx();
       this.renderBookQuote();
+    });
+  }
+
+  // === 4b. 2F Bilingual Chinese-Indonesian Bookshelf ===
+  public openBilingualBookshelf(sharedBookmarkId?: string, sharedByName?: string): void {
+    this.currentModal = 'bilingual_bookshelf';
+    this.overlay.classList.remove('hidden');
+    if (sharedBookmarkId) {
+      this.activeVerseShelf = 'all';
+      this.activeBookmarkId = getBookmarkById(sharedBookmarkId).id;
+      this.sharedBookmarkNotice = sharedByName
+        ? `💌 ${sharedByName} 邀请你一起共读这张中印双语书签`
+        : '💌 收到伙伴分享的中印双语书签';
+    } else {
+      this.sharedBookmarkNotice = null;
+    }
+    this.hooks.onPageTurnSfx();
+    this.renderBilingualBookshelf();
+  }
+
+  private getFilteredBookmarks(): BilingualBookmark[] {
+    const favSet = new Set(this.hooks.getFavoriteBookmarks());
+    if (this.activeVerseShelf === 'fav') {
+      return BILINGUAL_BOOKMARKS.filter((b) => favSet.has(b.id));
+    }
+    if (this.activeVerseShelf === 'all') {
+      return BILINGUAL_BOOKMARKS;
+    }
+    return BILINGUAL_BOOKMARKS.filter((b) => b.category === this.activeVerseShelf);
+  }
+
+  private renderBilingualBookshelf(): void {
+    const favs = this.hooks.getFavoriteBookmarks();
+    const favSet = new Set(favs);
+    const list = this.getFilteredBookmarks();
+    const curIdx = Math.max(0, list.findIndex((b) => b.id === this.activeBookmarkId));
+    const bm = list[curIdx] ?? null;
+    if (bm) this.activeBookmarkId = bm.id;
+
+    const catMeta = bm ? VERSE_CATEGORY_META[bm.category] : null;
+    const isFav = bm ? favSet.has(bm.id) : false;
+
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>📖 暖木书架 · 中印双语经典句集</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+
+      ${
+        this.sharedBookmarkNotice
+          ? `<div class="bv-shared-banner">${this.escape(this.sharedBookmarkNotice)}</div>`
+          : ''
+      }
+
+      <div class="bv-shelf-tabs">
+        <button type="button" class="bv-tab-btn ${this.activeVerseShelf === 'all' ? 'active' : ''}" data-vshelf="all">
+          📚 全部 (${BILINGUAL_BOOKMARKS.length})
+        </button>
+        <button type="button" class="bv-tab-btn ${this.activeVerseShelf === 'love' ? 'active' : ''}" data-vshelf="love">
+          ❤️ 爱与陪伴
+        </button>
+        <button type="button" class="bv-tab-btn ${this.activeVerseShelf === 'peace' ? 'active' : ''}" data-vshelf="peace">
+          🌿 平安与安慰
+        </button>
+        <button type="button" class="bv-tab-btn ${this.activeVerseShelf === 'faith' ? 'active' : ''}" data-vshelf="faith">
+          ✨ 信心与力量
+        </button>
+        <button type="button" class="bv-tab-btn ${this.activeVerseShelf === 'fav' ? 'active' : ''}" data-vshelf="fav">
+          ⭐ 收藏 (${favs.length})
+        </button>
+      </div>
+
+      ${
+        bm && catMeta
+          ? `
+        <div class="bv-bookmark-card">
+          <div class="bv-card-top">
+            <div class="bv-ref-wrap">
+              <span class="bv-shelf-pill">${catMeta.icon} ${catMeta.titleZh} · ${catMeta.titleId}</span>
+              <strong class="bv-ref-title">${this.escape(bm.refZh)} · ${this.escape(bm.refId)}</strong>
+            </div>
+            <button type="button" class="bv-fav-btn ${isFav ? 'active' : ''}" id="bv-fav-btn" title="收藏书签">
+              ${isFav ? '⭐ 已收藏' : '☆ 收藏书签'}
+            </button>
+          </div>
+
+          <div class="bv-verse-zh">${this.escape(bm.textZh)}</div>
+          <div class="bv-verse-id">“${this.escape(bm.textId)}”</div>
+
+          <div class="bv-keywords-box">
+            <span class="bv-kw-label">🔤 印尼语关键词小贴士：</span>
+            ${bm.keywords
+              .map(
+                (kw) =>
+                  `<span class="bv-kw-chip"><strong>${this.escape(kw.word)}</strong> = ${this.escape(kw.meaning)}</span>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="bv-nav-row">
+          <button type="button" class="btn-secondary" id="bv-prev-btn">⬅️ 上一张</button>
+          <button type="button" class="btn-warm" id="bv-random-btn">🎲 随机抽取今日书签</button>
+          <button type="button" class="btn-secondary" id="bv-next-btn">下一张 ➡️</button>
+        </div>
+
+        <div class="bv-footer-row">
+          <span class="bv-page-num">第 ${curIdx + 1} / ${list.length} 张</span>
+          <button type="button" class="btn-primary" id="bv-share-btn">💌 分享当前书签给伙伴</button>
+        </div>
+      `
+          : `
+        <div class="empty-tip" style="padding:26px 12px; text-align:center; color:#755844;">
+          ⭐ 书签收藏夹还是空的哦～ 点击任意卡片右上角的「☆ 收藏书签」即可永久收藏！
+        </div>
+      `
+      }
+    `;
+
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-vshelf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeVerseShelf = btn.dataset.vshelf as 'all' | 'fav' | VerseCategory;
+        this.sharedBookmarkNotice = null;
+        this.hooks.onPageTurnSfx();
+        const nextList = this.getFilteredBookmarks();
+        if (nextList.length > 0 && !nextList.some((b) => b.id === this.activeBookmarkId)) {
+          this.activeBookmarkId = nextList[0].id;
+        }
+        this.renderBilingualBookshelf();
+      });
+    });
+
+    this.card.querySelector('#bv-fav-btn')?.addEventListener('click', () => {
+      if (!bm) return;
+      this.hooks.onToggleFavoriteBookmark(bm.id);
+      this.renderBilingualBookshelf();
+    });
+
+    this.card.querySelector('#bv-prev-btn')?.addEventListener('click', () => {
+      if (list.length === 0) return;
+      const nextIdx = (curIdx - 1 + list.length) % list.length;
+      this.activeBookmarkId = list[nextIdx].id;
+      this.sharedBookmarkNotice = null;
+      this.hooks.onPageTurnSfx();
+      this.renderBilingualBookshelf();
+    });
+
+    this.card.querySelector('#bv-next-btn')?.addEventListener('click', () => {
+      if (list.length === 0) return;
+      const nextIdx = (curIdx + 1) % list.length;
+      this.activeBookmarkId = list[nextIdx].id;
+      this.sharedBookmarkNotice = null;
+      this.hooks.onPageTurnSfx();
+      this.renderBilingualBookshelf();
+    });
+
+    this.card.querySelector('#bv-random-btn')?.addEventListener('click', () => {
+      if (list.length === 0) return;
+      let picked = list[Math.floor(Math.random() * list.length)];
+      if (list.length > 1 && picked.id === this.activeBookmarkId) {
+        picked = list[(curIdx + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length];
+      }
+      this.activeBookmarkId = picked.id;
+      this.sharedBookmarkNotice = null;
+      this.hooks.onPageTurnSfx();
+      this.renderBilingualBookshelf();
+    });
+
+    this.card.querySelector('#bv-share-btn')?.addEventListener('click', () => {
+      if (!bm) return;
+      this.hooks.onShareBilingualBookmark(bm.id);
     });
   }
 

@@ -391,6 +391,7 @@ export interface PersistedSave {
   turtleSoupSolvedIds?: string[];
   piglet?: Partial<PigletState>;
   treeConfig?: ChristmasTreeConfig;
+  favoriteBookmarks?: string[];
 }
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
@@ -428,6 +429,7 @@ export type InteractionKind =
   | 'gallery_slot'
   | 'easel'
   | 'bookshelf'
+  | 'bilingual_bookshelf'
   | 'telescope'
   | 'collection_cabinet'
   | 'xmas_tree'

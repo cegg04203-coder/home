@@ -502,6 +502,8 @@ export class VillaRenderer {
             box = this.drawSparklerStand(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'study_cipher_desk') {
             box = this.drawStudyCipherDesk(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'bilingual_bookshelf') {
+            box = this.drawBilingualBookshelf(ctx, iso, isHighlighted, timeSec, world.timeOfDay);
           } else if (furn.spriteKey === 'pig_pen') {
             box = drawPigPen(
               ctx,
@@ -2109,6 +2111,106 @@ export class VillaRenderer {
   }
 
   /** Custom Hi-Bit 2.5D Warm-Oak Study Desk with 4-Color Cipher Box & Deduction Notebook for 2F Study! */
+  private drawBilingualBookshelf(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number,
+    tod: TimeOfDay
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+
+    // Floor shadow
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 1, 34, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 1, 38, 17, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Walnut outer frame
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 28, cy - 78, 56, 78);
+    ctx.fillStyle = '#6f4225';
+    ctx.fillRect(cx - 26, cy - 76, 52, 74);
+    // Top walnut bevel crown
+    ctx.fillStyle = '#99623b';
+    ctx.fillRect(cx - 29, cy - 80, 58, 5);
+
+    // Two recessed dark walnut shelf bays
+    ctx.fillStyle = '#3d2417';
+    ctx.fillRect(cx - 22, cy - 70, 44, 28);
+    ctx.fillRect(cx - 22, cy - 36, 44, 28);
+
+    // Upper shelf colorful book spines
+    const upperBooks: Array<[number, number, string]> = [
+      [-20, 19, '#c94c4c'],
+      [-15, 22, '#e6c88a'],
+      [-10, 17, '#4d8066'],
+      [-5, 21, '#4f789e'],
+      [1, 18, '#d99f4c'],
+      [6, 22, '#9e6288'],
+      [11, 19, '#5e8f6b'],
+      [16, 16, '#c7684b'],
+    ];
+    for (const [ox, h, col] of upperBooks) {
+      ctx.fillStyle = col;
+      ctx.fillRect(cx + ox, cy - 43 - h, 4, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillRect(cx + ox + 1, cy - 41 - h, 2, 2);
+    }
+
+    // Lower shelf colorful book spines + open golden bookmark plaque
+    const lowerBooks: Array<[number, number, string]> = [
+      [-20, 20, '#4f789e'],
+      [-15, 17, '#c94c4c'],
+      [-10, 22, '#d99f4c'],
+      [-4, 18, '#4d8066'],
+      [1, 21, '#b85c5c'],
+      [7, 16, '#e6c88a'],
+    ];
+    for (const [ox, h, col] of lowerBooks) {
+      ctx.fillStyle = col;
+      ctx.fillRect(cx + ox, cy - 9 - h, 4, h);
+    }
+    // Small brass Bible bookmark sign on lower right
+    ctx.fillStyle = '#e5bd67';
+    ctx.fillRect(cx + 13, cy - 22, 8, 12);
+    ctx.fillStyle = '#8b572a';
+    ctx.fillRect(cx + 16, cy - 19, 2, 6);
+    ctx.fillRect(cx + 15, cy - 18, 4, 2);
+
+    // Warm yellow shelf reading lamp on top left
+    const lampAlpha = tod === 'night' ? 0.36 : tod === 'dusk' ? 0.28 : 0.16;
+    ctx.fillStyle = `rgba(255, 224, 136, ${lampAlpha})`;
+    ctx.beginPath();
+    ctx.arc(cx - 14, cy - 86, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3a241b';
+    ctx.fillRect(cx - 16, cy - 88, 5, 8);
+    ctx.fillStyle = '#ffe58f';
+    ctx.fillRect(cx - 19, cy - 91, 11, 6);
+
+    // Little trailing green plant on top right
+    ctx.fillStyle = '#b56e45';
+    ctx.fillRect(cx + 12, cy - 87, 8, 7);
+    ctx.fillStyle = '#4f8f54';
+    ctx.fillRect(cx + 10, cy - 93, 12, 7);
+    ctx.fillStyle = '#74b56a';
+    ctx.fillRect(cx + 12, cy - 95, 7, 4);
+    ctx.fillRect(cx + 19, cy - 86, 3, 6);
+
+    return { x: cx - 34, y: cy - 96, w: 68, h: 100, footY: cy };
+  }
+
   private drawStudyCipherDesk(
     ctx: CanvasRenderingContext2D,
     iso: Vec2,

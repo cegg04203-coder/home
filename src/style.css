@@ -4773,3 +4773,138 @@ textarea:focus {
 .dining-topic-ribbon.hidden {
   display: none;
 }
+
+/* === 2F Bilingual Chinese-Indonesian Bookshelf === */
+.bv-shared-banner {
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: #fff3d6;
+  border: 1.5px solid #e6b84c;
+  color: #6b4316;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  text-align: center;
+}
+.bv-shelf-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.bv-tab-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(111, 72, 40, 0.25);
+  background: #f5ead6;
+  color: var(--wood-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bv-tab-btn.active {
+  background: var(--wood-dark);
+  color: #fff6e5;
+  border-color: var(--wood-dark);
+}
+.bv-bookmark-card {
+  background: linear-gradient(180deg, #fffdf7 0%, #f9f0dc 100%);
+  border: 2px solid #c9a673;
+  border-radius: 14px;
+  padding: 14px 15px;
+  box-shadow: 0 4px 14px rgba(72, 42, 18, 0.1);
+  margin-bottom: 10px;
+}
+.bv-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.bv-ref-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bv-shelf-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #8c5a2b;
+}
+.bv-ref-title {
+  font-size: 14px;
+  color: var(--wood-dark);
+}
+.bv-fav-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(180, 120, 40, 0.38);
+  background: #fff8e6;
+  color: #7a4f16;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bv-fav-btn.active {
+  background: #ffe08a;
+  border-color: #d69820;
+  color: #5c3704;
+}
+.bv-verse-zh {
+  font-size: 16px;
+  line-height: 1.65;
+  font-weight: 700;
+  color: #3a241b;
+  margin-bottom: 8px;
+}
+.bv-verse-id {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #6b4b32;
+  font-style: italic;
+  padding-left: 10px;
+  border-left: 3px solid #d4a66a;
+  margin-bottom: 11px;
+}
+.bv-keywords-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(111, 72, 40, 0.25);
+  font-size: 11.5px;
+}
+.bv-kw-label {
+  font-weight: 700;
+  color: #7c5432;
+}
+.bv-kw-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #efe2c8;
+  color: #4a2f1a;
+}
+.bv-nav-row {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 1fr;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.bv-nav-row button {
+  padding: 8px 6px;
+  font-size: 12px;
+}
+.bv-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bv-page-num {
+  font-size: 12px;
+  color: var(--ink-soft);
+  font-weight: 700;
+}

@@ -76,6 +76,7 @@ import {
   pickRandomPigDreamLine,
 } from './data/pigletData';
 import { sanitizeTreeConfig } from './data/xmasTreeData';
+import { getBookmarkById } from './data/bilingualVerses';
 
 const PLAYER_SPEED = 4.6;
 const PLAYER_RADIUS = 0.34;
@@ -107,6 +108,7 @@ class VillaApp {
   private unlockedChristmasGift = false;
   private mastermindBestSteps: number | null = null;
   private turtleSoupSolvedIds: string[] = [];
+  private favoriteBookmarks: string[] = [];
   private remotePlayer: PlayerState | null = null;
   private remoteTarget: { x: number; y: number } | null = null;
   private world: WorldSyncState;
@@ -161,6 +163,7 @@ class VillaApp {
     this.unlockedChristmasGift = Boolean(save.unlockedChristmasGift);
     this.mastermindBestSteps = save.mastermindBestSteps ?? null;
     this.turtleSoupSolvedIds = save.turtleSoupSolvedIds ?? [];
+    this.favoriteBookmarks = save.favoriteBookmarks ?? [];
     this.localPlayer = {
       id: `p-${Math.random().toString(36).slice(2, 8)}`,
       name: save.nickname,
@@ -381,6 +384,7 @@ class VillaApp {
     }
     this.mastermindBestSteps = imported.mastermindBestSteps ?? this.mastermindBestSteps;
     this.turtleSoupSolvedIds = imported.turtleSoupSolvedIds ?? this.turtleSoupSolvedIds;
+    this.favoriteBookmarks = imported.favoriteBookmarks ?? this.favoriteBookmarks;
     savePersistedState(imported);
     this.hud?.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
     this.hud?.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -771,6 +775,13 @@ class VillaApp {
           this.renderer.spawnBurst(19.6, 11.6, 'star', 10);
         }
         this.pushSystemChat(`🌠 ${packet.byName} 在三楼观星露台对着流星许愿：「${packet.wishText}」`, true);
+        break;
+      }
+      case 'BILINGUAL_BOOKMARK_SHARE': {
+        const bm = getBookmarkById(packet.bookmarkId);
+        this.audio.triggerPageRustle(0.32);
+        this.toast(`📖 ${packet.byName} 分享了双语书签：${bm.refZh} · ${bm.refId}`);
+        this.featureModals.openBilingualBookshelf(bm.id, packet.byName);
         break;
       }
     }
@@ -1456,6 +1467,30 @@ class VillaApp {
           return;
         }
         this.spawnPigSniffSpot(fl);
+      },
+      getFavoriteBookmarks: () => this.favoriteBookmarks,
+      onToggleFavoriteBookmark: (bookmarkId) => {
+        const exists = this.favoriteBookmarks.includes(bookmarkId);
+        this.favoriteBookmarks = exists
+          ? this.favoriteBookmarks.filter((id) => id !== bookmarkId)
+          : [...this.favoriteBookmarks, bookmarkId].slice(0, 40);
+        this.audio.playPop(exists ? 480 : 720);
+        this.persistLocalSave();
+        this.toast(exists ? '已取消收藏该双语书签' : '⭐ 已收藏进中印双语书签收藏夹（已同步云存档）');
+      },
+      onShareBilingualBookmark: (bookmarkId) => {
+        const bm = getBookmarkById(bookmarkId);
+        this.audio.playPop(700);
+        if (this.network.isConnected()) {
+          this.network.send({
+            type: 'BILINGUAL_BOOKMARK_SHARE',
+            bookmarkId: bm.id,
+            byName: this.localPlayer.name,
+          });
+          this.toast(`💌 已将「${bm.refZh}」分享给联机伙伴一起共读！`);
+        } else {
+          this.toast('💡 联机模式下点击即可把这张书签推送给伙伴屏幕一起共读哦～');
+        }
       },
       getTreeConfig: () => this.world.treeConfig,
       onUpdateTreeConfig: (next, editedSlot) => {
@@ -2159,6 +2194,9 @@ class VillaApp {
         break;
       case 'piglet':
         this.featureModals.openPiglet();
+        break;
+      case 'bilingual_bookshelf':
+        this.featureModals.openBilingualBookshelf();
         break;
       case 'picnic_blanket': {
         if (this.localPlayer.heldItem !== 'none') {
@@ -2907,6 +2945,7 @@ class VillaApp {
         treasures: { ...this.world.piglet.treasures },
       },
       treeConfig: this.world.treeConfig,
+      favoriteBookmarks: this.favoriteBookmarks,
     };
   }
 

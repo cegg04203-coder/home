@@ -149,6 +149,7 @@ export function getDefaultSave(): PersistedSave {
     turtleSoupSolvedIds: [],
     piglet: createDefaultPiglet(),
     treeConfig: createDefaultTreeConfig(),
+    favoriteBookmarks: [],
   };
 }
 
@@ -381,6 +382,9 @@ export function sanitizeSave(
       };
     })(),
     treeConfig: sanitizeTreeConfig(parsed.treeConfig ?? fallback.treeConfig),
+    favoriteBookmarks: Array.isArray(parsed.favoriteBookmarks)
+      ? parsed.favoriteBookmarks.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 40)
+      : fallback.favoriteBookmarks ?? [],
   };
 }
 
