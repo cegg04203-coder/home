@@ -21,11 +21,14 @@ import { getCostumeDef } from './engine/costumeBaker';
 import { isoToTile, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap } from './data/villaMaps';
 import {
+  decodeSaveCode,
+  encodeSaveCode,
   exportSaveJson,
   importSaveJson,
   loadPersistedSave,
   savePersistedState,
 } from './systems/storage';
+import { VillaCloudSave } from './systems/cloudSave';
 import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { isChristmasActive } from './systems/calendar';
 import { CozyAudioEngine } from './systems/audio';
@@ -60,6 +63,7 @@ class VillaApp {
   private renderer!: VillaRenderer;
   private audio = new CozyAudioEngine();
   private network!: VillaNetwork;
+  private cloudSave!: VillaCloudSave;
   private hud!: VillaHud;
   private miniGames!: MiniGamesModal;
   private featureModals!: VillaFeatureModals;
@@ -164,6 +168,7 @@ class VillaApp {
     this.renderer.updateLighting(0, this.localPlayer.floor, this.world.timeOfDay, true);
 
     this.setupNetwork();
+    this.setupCloudSave();
     this.setupModalsAndHud();
     this.setupInputListeners();
     this.setupMobileViewportGuard();
@@ -231,6 +236,46 @@ class VillaApp {
       player: this.localPlayer,
       world: this.world,
     }));
+  }
+
+  private setupCloudSave(): void {
+    this.cloudSave = new VillaCloudSave({
+      getLocalSave: () => loadPersistedSave(),
+      onCloudSaveRestored: (imported, manual) => {
+        this.applyImportedSave(imported, true);
+        if (manual) {
+          this.toast('☁️ 已从云端暗号存档覆盖恢复全部进度！');
+        }
+      },
+      onStatusChange: (status) => {
+        this.hud?.updateCloudStatus(status);
+      },
+      onToast: (msg) => this.toast(msg),
+    });
+  }
+
+  private applyImportedSave(imported: ReturnType<typeof loadPersistedSave>, skipCloudUpload = false): void {
+    this.localPlayer.name = imported.nickname;
+    this.localPlayer.outfit = imported.outfit;
+    this.localPlayer.costume = imported.costume;
+    this.localPlayer.festiveHat = imported.festiveHat;
+    this.world.autoTimeOfDay = imported.autoTimeOfDay;
+    this.world.timeOfDay = imported.autoTimeOfDay ? getSystemTimeOfDay() : imported.timeOfDay;
+    this.world.christmasMode = imported.christmasMode;
+    this.world.weather = imported.weather;
+    this.world.bedsideLamps = imported.bedsideLamps;
+    this.world.notes = imported.notes;
+    this.world.calendarEvents = imported.calendarEvents;
+    this.world.paintings = imported.paintings;
+    savePersistedState(imported);
+    this.hud?.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+    this.hud?.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
+    this.featureModals?.refreshIfOpen();
+    this.syncPlayerNow();
+    this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world });
+    if (!skipCloudUpload) {
+      this.cloudSave?.scheduleAutoUpload(imported);
+    }
   }
 
   private handlePacket(packet: NetPacket): void {
@@ -487,29 +532,42 @@ class VillaApp {
         try {
           const text = await file.text();
           const imported = importSaveJson(text);
-          this.localPlayer.name = imported.nickname;
-          this.localPlayer.outfit = imported.outfit;
-          this.localPlayer.costume = imported.costume;
-          this.localPlayer.festiveHat = imported.festiveHat;
-          this.world.autoTimeOfDay = imported.autoTimeOfDay;
-          this.world.timeOfDay = imported.autoTimeOfDay ? getSystemTimeOfDay() : imported.timeOfDay;
-          this.world.christmasMode = imported.christmasMode;
-          this.world.weather = imported.weather;
-          this.world.bedsideLamps = imported.bedsideLamps;
-          this.world.notes = imported.notes;
-          this.world.calendarEvents = imported.calendarEvents;
-          this.world.paintings = imported.paintings;
-          savePersistedState(imported);
-          this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
-          this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
-          this.syncPlayerNow();
-          this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world });
+          this.applyImportedSave(imported);
           this.hud.closeRoomModal();
           this.toast('✅ 存档导入成功并已同步到小屋！');
         } catch (err) {
           this.toast(`导入失败：${(err as Error).message}`);
         }
       },
+      onCopySaveCode: async () => {
+        const code = encodeSaveCode(this.buildSaveObject());
+        try {
+          await navigator.clipboard.writeText(code);
+          this.toast('📋 已复制单行存档码！可粘贴到微信收藏备份');
+        } catch {
+          this.toast('复制失败，请使用「导出 JSON 存档」');
+        }
+      },
+      onImportSaveCode: (raw) => {
+        try {
+          const imported = decodeSaveCode(raw);
+          this.applyImportedSave(imported);
+          this.hud.closeRoomModal();
+          this.toast('✨ 存档码恢复成功，已同步全部小屋数据！');
+        } catch (err) {
+          this.toast(`存档码无效：${(err as Error).message}`);
+        }
+      },
+      onConfigureCloudSave: (enabled, secretKey) => {
+        this.cloudSave.configure(enabled, secretKey);
+      },
+      onForceCloudPush: () => {
+        this.cloudSave.forceUploadNow(this.buildSaveObject());
+      },
+      onForceCloudPull: () => {
+        this.cloudSave.forcePullNow();
+      },
+      getCloudSaveStatus: () => this.cloudSave.getStatus(),
       onJoystickMove: (dx, dy) => {
         this.joyVec.x = dx;
         this.joyVec.y = dy;
@@ -1601,6 +1659,7 @@ class VillaApp {
   private buildSaveObject() {
     return {
       version: 4,
+      updatedAt: Date.now(),
       nickname: this.localPlayer.name,
       outfit: this.localPlayer.outfit,
       costume: this.localPlayer.costume,
@@ -1617,7 +1676,9 @@ class VillaApp {
   }
 
   private persistLocalSave(): void {
-    savePersistedState(this.buildSaveObject());
+    const saveObj = this.buildSaveObject();
+    savePersistedState(saveObj);
+    this.cloudSave?.scheduleAutoUpload(saveObj);
   }
 
   private syncPlayerNow(reliable = false): void {

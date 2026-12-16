@@ -190,6 +190,7 @@ export interface WorldSyncState {
 
 export interface PersistedSave {
   version: number;
+  updatedAt?: number;
   nickname: string;
   outfit: CharacterId;
   costume: CostumeId;

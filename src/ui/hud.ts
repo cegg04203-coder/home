@@ -14,6 +14,7 @@ import { getCostumeDef } from '../engine/costumeBaker';
 import { formatLocalClock, getTimeOfDayMeta } from '../systems/timeOfDay';
 import { formatShortDate } from '../systems/calendar';
 import { getFoodDef } from '../data/foodCatalog';
+import type { CloudStatusSnapshot } from '../systems/cloudSave';
 
 export interface DiningHudContext {
   seatedAtDining: boolean;
@@ -40,6 +41,12 @@ export interface HudCallbacks {
   onDisconnectRoom: () => void;
   onExportSave: () => void;
   onImportSaveFile: (file: File) => void;
+  onCopySaveCode: () => void;
+  onImportSaveCode: (code: string) => void;
+  onConfigureCloudSave: (enabled: boolean, secretKey: string) => void;
+  onForceCloudPush: () => void;
+  onForceCloudPull: () => void;
+  getCloudSaveStatus: () => CloudStatusSnapshot;
   onJoystickMove: (dx: number, dy: number) => void;
   onToast: (msg: string) => void;
   getPlayerProfile: () => { name: string; outfit: CharacterId; costume: CostumeId };
@@ -476,6 +483,15 @@ export class VillaHud {
     this.chatListEl.scrollTop = this.chatListEl.scrollHeight;
   }
 
+  public updateCloudStatus(cloud: CloudStatusSnapshot): void {
+    if (!this.roomModalOpen) return;
+    const el = this.roomModalCard.querySelector<HTMLDivElement>('#rm-cloud-status');
+    if (el) {
+      el.textContent = cloud.text;
+      el.className = `cloud-status-line ${cloud.state}`;
+    }
+  }
+
   public openRoomModal(): void {
     this.roomModalOpen = true;
     this.roomModalOverlay.classList.remove('hidden');
@@ -582,8 +598,40 @@ export class VillaHud {
       </div>
 
       <div class="room-section" style="margin-bottom:0;">
-        <h4>💾 小屋存档（便签、画作、昵称自动存入本地）</h4>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <h4>💾 小屋存档（本地自动兜底 + 云端暗号同步）</h4>
+        <div class="cloud-save-box">
+          <div class="inline-row" style="margin-bottom:6px;">
+            <input type="text" id="rm-cloud-key" value="${this.escape(this.cb.getCloudSaveStatus().secretKey)}" maxlength="48" placeholder="☁️ 输入云端同步暗号（如 专属昵称/纪念日）" />
+          </div>
+          <div class="inline-row" style="justify-content:space-between; margin-bottom:6px; flex-wrap:wrap;">
+            <label class="cloud-toggle-label">
+              <input type="checkbox" id="rm-cloud-enable" ${this.cb.getCloudSaveStatus().enabled ? 'checked' : ''} />
+              <span>启用自动云存档（改后 2.5s 自动上传）</span>
+            </label>
+          </div>
+          <div id="rm-cloud-status" class="cloud-status-line ${this.cb.getCloudSaveStatus().state}">
+            ${this.escape(this.cb.getCloudSaveStatus().text)}
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+            <button type="button" class="btn-warm" id="rm-cloud-push" style="font-size:12px; padding:6px 8px;">☁️ 强制上传到云端</button>
+            <button type="button" class="btn-secondary" id="rm-cloud-pull" style="font-size:12px; padding:6px 8px;">⬇️ 从云端覆盖恢复</button>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+          <button type="button" class="btn-primary" id="rm-copy-savecode" style="font-size:12.5px; padding:7px 8px;">📋 复制存档码</button>
+          <button type="button" class="btn-secondary" id="rm-toggle-paste" style="font-size:12.5px; padding:7px 8px;">📥 粘贴存档码恢复</button>
+        </div>
+
+        <div id="rm-paste-box" class="cloud-paste-box hidden">
+          <textarea id="rm-paste-input" rows="2" placeholder="在此粘贴 VILLA150:... 存档码文本..."></textarea>
+          <div class="inline-row" style="justify-content:flex-end; margin-top:6px;">
+            <button type="button" class="btn-secondary" id="rm-paste-cancel" style="padding:5px 10px; font-size:12px;">取消</button>
+            <button type="button" class="btn-primary" id="rm-paste-apply" style="padding:5px 12px; font-size:12px;">✨ 立即恢复</button>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
           <button type="button" class="btn-secondary" id="rm-export">⬇️ 导出 JSON 存档</button>
           <label class="btn-secondary file-label">
             ⬆️ 导入 JSON 存档
@@ -660,6 +708,62 @@ export class VillaHud {
     importInput.addEventListener('change', () => {
       const f = importInput.files?.[0];
       if (f) this.cb.onImportSaveFile(f);
+    });
+
+    const cloudKeyInp = this.roomModalCard.querySelector<HTMLInputElement>('#rm-cloud-key')!;
+    const cloudEnableChk = this.roomModalCard.querySelector<HTMLInputElement>('#rm-cloud-enable')!;
+    const syncCloudCfg = () => {
+      this.cb.onConfigureCloudSave(cloudEnableChk.checked, cloudKeyInp.value);
+    };
+    cloudEnableChk.addEventListener('change', syncCloudCfg);
+    cloudKeyInp.addEventListener('change', syncCloudCfg);
+    cloudKeyInp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!cloudEnableChk.checked && cloudKeyInp.value.trim()) {
+          cloudEnableChk.checked = true;
+        }
+        syncCloudCfg();
+      }
+    });
+
+    this.roomModalCard.querySelector('#rm-cloud-push')!.addEventListener('click', () => {
+      if (!cloudEnableChk.checked && cloudKeyInp.value.trim()) {
+        cloudEnableChk.checked = true;
+      }
+      this.cb.onConfigureCloudSave(cloudEnableChk.checked, cloudKeyInp.value);
+      this.cb.onForceCloudPush();
+    });
+
+    this.roomModalCard.querySelector('#rm-cloud-pull')!.addEventListener('click', () => {
+      if (!cloudEnableChk.checked && cloudKeyInp.value.trim()) {
+        cloudEnableChk.checked = true;
+      }
+      this.cb.onConfigureCloudSave(cloudEnableChk.checked, cloudKeyInp.value);
+      this.cb.onForceCloudPull();
+    });
+
+    this.roomModalCard.querySelector('#rm-copy-savecode')!.addEventListener('click', () => {
+      this.cb.onCopySaveCode();
+    });
+
+    const pasteBox = this.roomModalCard.querySelector<HTMLDivElement>('#rm-paste-box')!;
+    const pasteInp = this.roomModalCard.querySelector<HTMLTextAreaElement>('#rm-paste-input')!;
+    this.roomModalCard.querySelector('#rm-toggle-paste')!.addEventListener('click', () => {
+      pasteBox.classList.toggle('hidden');
+      if (!pasteBox.classList.contains('hidden')) {
+        pasteInp.focus();
+      }
+    });
+    this.roomModalCard.querySelector('#rm-paste-cancel')!.addEventListener('click', () => {
+      pasteBox.classList.add('hidden');
+    });
+    this.roomModalCard.querySelector('#rm-paste-apply')!.addEventListener('click', () => {
+      const raw = pasteInp.value.trim();
+      if (!raw) return;
+      this.cb.onImportSaveCode(raw);
+      pasteInp.value = '';
+      pasteBox.classList.add('hidden');
     });
   }
 

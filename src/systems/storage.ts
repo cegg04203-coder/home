@@ -92,6 +92,7 @@ function createSamplePainting(): Painting {
 export function getDefaultSave(): PersistedSave {
   return {
     version: 4,
+    updatedAt: 0,
     nickname: '暖木旅人',
     outfit: 'milo',
     costume: 'casual_hoodie',
@@ -170,6 +171,7 @@ export function sanitizeSave(
 
   return {
     version: 4,
+    updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : fallback.updatedAt ?? 0,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
         ? parsed.nickname.trim().slice(0, 16)
@@ -212,4 +214,75 @@ export function importSaveJson(rawText: string): PersistedSave {
     throw new Error('存档格式无效');
   }
   return sanitizeSave(parsed as Partial<PersistedSave>);
+}
+
+const SAVE_CODE_PREFIX = 'VILLA150:';
+
+export function encodeSaveCode(data: PersistedSave): string {
+  const json = JSON.stringify({ ...data, updatedAt: data.updatedAt ?? Date.now() });
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return `${SAVE_CODE_PREFIX}${btoa(bin)}`;
+}
+
+export function decodeSaveCode(rawText: string): PersistedSave {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error('存档码为空');
+  }
+  if (trimmed.startsWith('{')) {
+    return importSaveJson(trimmed);
+  }
+  const b64 = trimmed.startsWith(SAVE_CODE_PREFIX)
+    ? trimmed.slice(SAVE_CODE_PREFIX.length).trim()
+    : trimmed;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  const json = new TextDecoder().decode(bytes);
+  return importSaveJson(json);
+}
+
+export interface CloudSaveConfig {
+  enabled: boolean;
+  secretKey: string;
+  lastSyncedAt: number;
+}
+
+const CLOUD_CFG_KEY = 'villa_150_cloud_save_cfg_v1';
+
+export function loadCloudSaveConfig(): CloudSaveConfig {
+  try {
+    const raw = localStorage.getItem(CLOUD_CFG_KEY);
+    if (!raw) return { enabled: false, secretKey: '', lastSyncedAt: 0 };
+    const p = JSON.parse(raw) as Partial<CloudSaveConfig>;
+    return {
+      enabled: Boolean(p.enabled),
+      secretKey: typeof p.secretKey === 'string' ? p.secretKey.trim().slice(0, 48) : '',
+      lastSyncedAt: typeof p.lastSyncedAt === 'number' ? p.lastSyncedAt : 0,
+    };
+  } catch {
+    return { enabled: false, secretKey: '', lastSyncedAt: 0 };
+  }
+}
+
+export function saveCloudSaveConfig(cfg: CloudSaveConfig): void {
+  try {
+    localStorage.setItem(
+      CLOUD_CFG_KEY,
+      JSON.stringify({
+        enabled: Boolean(cfg.enabled),
+        secretKey: cfg.secretKey.trim().slice(0, 48),
+        lastSyncedAt: cfg.lastSyncedAt || 0,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
 }
