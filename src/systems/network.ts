@@ -70,16 +70,33 @@ declare global {
 }
 
 export const ROOM_PREFIX = 'villa150/room/';
-const HEARTBEAT_INTERVAL_MS = 5000;
-const STALE_CONNECTION_MS = 22000;
+const HEARTBEAT_INTERVAL_MS = 3000;
+const STALE_CONNECTION_MS = 30000;
 const BROKER_CONNECT_TIMEOUT_MS = 6500;
 const ACK_RETRY_INTERVAL_MS = 1200;
 const ACK_MAX_RETRIES = 5;
+const RTT_SMOOTH_WINDOW = 3;
+const BROKER_STORAGE_KEY = 'villa150_mqtt_broker_idx';
 
-const MQTT_BROKERS: Array<{ id: Exclude<ChannelType, 'unknown'>; label: string; url: string }> = [
-  { id: 'emqx', label: 'EMQX WSS', url: 'wss://broker.emqx.io:8084/mqtt' },
-  { id: 'hivemq', label: 'HiveMQ WSS', url: 'wss://broker.hivemq.com:8884/mqtt' },
+export const MQTT_BROKERS: Array<{ id: Exclude<ChannelType, 'unknown'>; label: string; url: string }> = [
+  { id: 'emqx', label: 'EMQX 节点 (推荐)', url: 'wss://broker.emqx.io:8084/mqtt' },
+  { id: 'hivemq', label: 'HiveMQ 备用节点', url: 'wss://broker.hivemq.com:8884/mqtt' },
+  { id: 'mosquitto', label: 'Mosquitto 备用节点', url: 'wss://test.mosquitto.org:8081/mqtt' },
 ];
+
+/** High-frequency real-time packets: always QoS 0 (no retransmission / no queue blocking) */
+const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
+  'PLAYER_STATE',
+  'PING',
+  'PONG',
+  'ACK',
+  'EMOTE',
+  'PICTIONARY_PIXEL',
+]);
+
+function getPacketQos(packet: NetPacket): 0 | 1 {
+  return QOS0_PACKET_TYPES.has(packet.type) ? 0 : 1;
+}
 
 export type NetPacket =
   | { type: 'HELLO'; player: PlayerState }
@@ -251,6 +268,8 @@ export class VillaNetwork {
   private clientId = '';
   private remoteClientId = '';
   private brokerIndex = 0;
+  private brokerFailoverCount = 0;
+  private rttSamples: number[] = [];
   private pingTimer: number | null = null;
   private ackTimer: number | null = null;
   private brokerSwitchTimer: number | null = null;
@@ -287,8 +306,41 @@ export class VillaNetwork {
 
   constructor(callbacks: NetworkCallbacks) {
     this.callbacks = callbacks;
+    try {
+      const saved = Number(localStorage.getItem(BROKER_STORAGE_KEY));
+      if (Number.isInteger(saved) && saved >= 0 && saved < MQTT_BROKERS.length) {
+        this.brokerIndex = saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
     this.bindLifecycleRecovery();
     this.startAckRetransmitLoop();
+  }
+
+  public getBrokerIndex(): number {
+    return this.brokerIndex;
+  }
+
+  public switchBroker(index: number): void {
+    const safeIdx = ((index % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
+    this.brokerIndex = safeIdx;
+    this.brokerFailoverCount = 0;
+    try {
+      localStorage.setItem(BROKER_STORAGE_KEY, String(safeIdx));
+    } catch {
+      // ignore storage errors
+    }
+    if (this.activeSession) {
+      const { role, roomCode } = this.activeSession;
+      this.connectMqttRoom(role, roomCode, safeIdx);
+    } else {
+      const broker = MQTT_BROKERS[safeIdx];
+      this.emitStatus({
+        channelType: broker.id,
+        brokerLabel: broker.label,
+      });
+    }
   }
 
   public setHostStateProvider(provider: () => { player: PlayerState; world: WorldSyncState }): void {
@@ -298,17 +350,18 @@ export class VillaNetwork {
   private bindLifecycleRecovery(): void {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        this.attemptForegroundRecovery('切回前台');
+        this.attemptForegroundRecovery(true);
       }
     });
     window.addEventListener('online', () => {
-      this.attemptForegroundRecovery('网络已恢复');
+      this.attemptForegroundRecovery(true);
     });
   }
 
-  private attemptForegroundRecovery(reason: string): void {
+  private attemptForegroundRecovery(silent = true): void {
     if (!this.activeSession) return;
     const { role, roomCode } = this.activeSession;
+    this.lastActivityAt = Date.now();
     if (this.client && this.client.connected) {
       if (role === 'host') {
         this.publishHostPresence(roomCode);
@@ -316,12 +369,14 @@ export class VillaNetwork {
         this.publishGuestJoin(roomCode);
       }
       if (this.peerOnline) {
-        this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } });
+        this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
       }
       return;
     }
 
-    this.callbacks.onAutoReconnectToast?.(`🔄 ${reason}，MQTT 正在自动重连房间 ${roomCode}...`);
+    if (!silent) {
+      this.callbacks.onAutoReconnectToast?.(`🔄 正在自动重连房间 ${roomCode}...`);
+    }
     if (this.client) {
       try {
         this.client.reconnect();
@@ -365,20 +420,17 @@ export class VillaNetwork {
   public retryLastSession(): void {
     if (!this.activeSession) return;
     const nextBroker = (this.brokerIndex + 1) % MQTT_BROKERS.length;
-    if (this.activeSession.role === 'host') {
-      this.createRoom(this.activeSession.roomCode, nextBroker);
-    } else {
-      this.joinRoom(this.activeSession.roomCode, nextBroker);
-    }
+    this.switchBroker(nextBroker);
   }
 
-  public createRoom(customCode?: string, brokerIdx = 0): string {
+  public createRoom(customCode?: string, brokerIdx = this.brokerIndex): string {
     const code = normalizeRoomCode(customCode || '') || generateRoomCode();
+    this.brokerFailoverCount = 0;
     this.connectMqttRoom('host', code, brokerIdx);
     return code;
   }
 
-  public joinRoom(rawCode: string, brokerIdx = 0): void {
+  public joinRoom(rawCode: string, brokerIdx = this.brokerIndex): void {
     const code = normalizeRoomCode(rawCode);
     if (!code) {
       this.emitStatus({
@@ -388,6 +440,7 @@ export class VillaNetwork {
       });
       return;
     }
+    this.brokerFailoverCount = 0;
     this.connectMqttRoom('guest', code, brokerIdx);
   }
 
@@ -405,7 +458,8 @@ export class VillaNetwork {
     }
 
     this.teardownClientOnly(false);
-    this.brokerIndex = brokerIdx % MQTT_BROKERS.length;
+    this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
+    this.rttSamples = [];
     const broker = MQTT_BROKERS[this.brokerIndex];
     const prefix = buildRoomTopicPrefix(code);
     const presenceTopic = `${prefix}/presence`;
@@ -434,12 +488,13 @@ export class VillaNetwork {
       pingMs: null,
     });
 
-    // If primary broker fails to connect within 6.5s, seamlessly fail over to backup broker!
+    // If current broker fails to connect within 6.5s, seamlessly fail over to next backup broker!
     this.brokerSwitchTimer = window.setTimeout(() => {
       if (!this.activeSession || this.activeSession.roomCode !== code) return;
       if (this.client?.connected) return;
-      const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
-      if (nextIdx !== this.brokerIndex) {
+      if (this.brokerFailoverCount < MQTT_BROKERS.length - 1) {
+        this.brokerFailoverCount += 1;
+        const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
         this.callbacks.onAutoReconnectToast?.(
           `🛰️ ${broker.label} 响应较慢，自动切换备用节点 ${MQTT_BROKERS[nextIdx].label}...`
         );
@@ -448,7 +503,7 @@ export class VillaNetwork {
         this.emitStatus({
           phase: 'error',
           stageText: 'MQTT 节点连接超时',
-          errorMessage: '无法连接公共 MQTT WebSocket 节点，请检查网络后点击重试。',
+          errorMessage: '无法连接公共 MQTT WebSocket 节点，请在弹窗内切换线路节点或检查网络后重试。',
         });
       }
     }, BROKER_CONNECT_TIMEOUT_MS);
@@ -478,7 +533,7 @@ export class VillaNetwork {
         this.brokerSwitchTimer = null;
       }
 
-      client.subscribe(`${prefix}/#`, { qos: 0 }, (err) => {
+      client.subscribe(`${prefix}/#`, { qos: 1 }, (err) => {
         if (err || this.client !== client) return;
         if (role === 'host') {
           this.publishHostPresence(code);
@@ -526,12 +581,14 @@ export class VillaNetwork {
 
     client.on('error', () => {
       if (this.client !== client || !this.activeSession) return;
-      if (!client.connected && this.brokerIndex === 0) {
+      if (!client.connected && this.brokerFailoverCount < MQTT_BROKERS.length - 1) {
         this.clearTimers();
+        this.brokerFailoverCount += 1;
+        const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
         this.callbacks.onAutoReconnectToast?.(
-          `🛰️ ${broker.label} 连接受阻，自动切换 ${MQTT_BROKERS[1].label}...`
+          `🛰️ ${broker.label} 连接受阻，自动切换 ${MQTT_BROKERS[nextIdx].label}...`
         );
-        this.connectMqttRoom(role, code, 1);
+        this.connectMqttRoom(role, code, nextIdx);
       }
     });
 
@@ -703,12 +760,22 @@ export class VillaNetwork {
       return;
     }
     if (packet.type === 'PING') {
-      this.publishWire({ s: this.clientId, p: { type: 'PONG', sentAt: packet.sentAt } });
+      this.publishWire({ s: this.clientId, p: { type: 'PONG', sentAt: packet.sentAt } }, 0);
       return;
     }
     if (packet.type === 'PONG') {
-      const rtt = Math.max(1, Math.round(Date.now() - packet.sentAt));
-      this.emitStatus({ pingMs: rtt });
+      const rawRtt = Date.now() - packet.sentAt;
+      if (rawRtt >= 1 && rawRtt < 15000) {
+        this.rttSamples.push(rawRtt);
+        if (this.rttSamples.length > RTT_SMOOTH_WINDOW) {
+          this.rttSamples.shift();
+        }
+        const avgRtt = Math.max(
+          1,
+          Math.round(this.rttSamples.reduce((sum, v) => sum + v, 0) / this.rttSamples.length)
+        );
+        this.emitStatus({ pingMs: avgRtt });
+      }
       return;
     }
     if (packet.type === 'WORLD_SNAPSHOT') {
@@ -787,11 +854,12 @@ export class VillaNetwork {
     }
   }
 
-  private publishWire(env: WireEnvelope): boolean {
+  private publishWire(env: WireEnvelope, qosOverride?: 0 | 1): boolean {
     if (!this.client?.connected || !this.activeSession) return false;
     const prefix = buildRoomTopicPrefix(this.activeSession.roomCode);
+    const qos = qosOverride ?? getPacketQos(env.p);
     try {
-      this.client.publish(`${prefix}/packet`, JSON.stringify(env), { qos: 0, retain: false });
+      this.client.publish(`${prefix}/packet`, JSON.stringify(env), { qos, retain: false });
       return true;
     } catch {
       return false;
@@ -799,9 +867,10 @@ export class VillaNetwork {
   }
 
   public send(packet: NetPacket, opts?: { reliable?: boolean }): void {
-    const needAck = Boolean(opts?.reliable) || ACK_REQUIRED_TYPES.has(packet.type);
+    const isQos0Realtime = QOS0_PACKET_TYPES.has(packet.type);
+    const needAck = !isQos0Realtime && (Boolean(opts?.reliable) || ACK_REQUIRED_TYPES.has(packet.type));
     if (!needAck) {
-      this.publishWire({ s: this.clientId, p: packet });
+      this.publishWire({ s: this.clientId, p: packet }, isQos0Realtime ? 0 : 1);
       return;
     }
 

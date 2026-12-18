@@ -150,6 +150,7 @@ class VillaApp {
   };
 
   private lastNetSyncAt = 0;
+  private lastSentPlayerSig = '';
   private lastPigNetSyncAt = 0;
   private pigWanderGoal: { floor: FloorId; x: number; y: number } | null = null;
   private pigWanderCooldown = 2.5;
@@ -866,6 +867,10 @@ class VillaApp {
         this.network.retryLastSession();
         this.toast('🔄 正在切换备用 MQTT 节点重连...');
       },
+      onSelectBroker: (index: number) => {
+        this.network.switchBroker(index);
+      },
+      getBrokerIndex: () => this.network.getBrokerIndex(),
       onDisconnectRoom: () => {
         this.network.disconnect();
         this.toast('已回到单人漫游模式');
@@ -3098,8 +3103,14 @@ class VillaApp {
     this.cloudSave?.scheduleAutoUpload(saveObj);
   }
 
+  private getPlayerSyncSignature(): string {
+    const p = this.localPlayer;
+    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${p.name}|${p.blanketCovered !== false ? 1 : 0}`;
+  }
+
   private syncPlayerNow(reliable = false): void {
     if (this.hideSeek?.suppressLocalBroadcast()) return;
+    this.lastSentPlayerSig = this.getPlayerSyncSignature();
     this.network.send({ type: 'PLAYER_STATE', player: this.localPlayer }, { reliable });
   }
 
@@ -3358,10 +3369,13 @@ class VillaApp {
     );
 
     const now = performance.now();
-    const interval = this.localPlayer.pose === 'walk' ? 55 : 420;
-    if (this.network.isConnected() && now - this.lastNetSyncAt > interval) {
-      this.lastNetSyncAt = now;
-      this.syncPlayerNow();
+    const PLAYER_SYNC_INTERVAL_MS = 130;
+    if (this.network.isConnected() && now - this.lastNetSyncAt >= PLAYER_SYNC_INTERVAL_MS) {
+      const sig = this.getPlayerSyncSignature();
+      if (sig !== this.lastSentPlayerSig) {
+        this.lastNetSyncAt = now;
+        this.syncPlayerNow();
+      }
     }
   }
 

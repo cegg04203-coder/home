@@ -2135,6 +2135,7 @@ body {
 .conn-dot.waiting { background: #f5c352; box-shadow: 0 0 8px #f5c352; }
 .conn-dot.connecting { background: #65b6eb; animation: pulse 1s infinite; }
 .conn-dot.connected { background: #5bd678; box-shadow: 0 0 9px #5bd678; }
+.conn-dot.high-latency { background: #f5c352; box-shadow: 0 0 9px #f5c352; }
 .conn-dot.error { background: #ee5e5e; box-shadow: 0 0 8px #ee5e5e; }
 
 @keyframes pulse {

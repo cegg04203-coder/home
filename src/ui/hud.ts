@@ -9,7 +9,7 @@ import {
   type HeldItem,
   type TimeOfDay,
 } from '../types';
-import { ROOM_PREFIX } from '../systems/network';
+import { MQTT_BROKERS, ROOM_PREFIX } from '../systems/network';
 import { getCostumeDef } from '../engine/costumeBaker';
 import { formatLocalClock, getTimeOfDayMeta } from '../systems/timeOfDay';
 import { formatShortDate } from '../systems/calendar';
@@ -59,6 +59,8 @@ export interface HudCallbacks {
   onCreateRoom: (customCode?: string) => void;
   onJoinRoom: (code: string) => void;
   onRetryRoom: () => void;
+  onSelectBroker: (index: number) => void;
+  getBrokerIndex: () => number;
   onDisconnectRoom: () => void;
   onExportSave: () => void;
   onImportSaveFile: (file: File) => void;
@@ -490,7 +492,13 @@ export class VillaHud {
   }
 
   public updateConnection(status: ConnectionStatus, currentFloor: FloorId): void {
-    this.connDotEl.className = `conn-dot ${status.phase === 'creating' ? 'connecting' : status.phase}`;
+    const isHighLatency = status.phase === 'connected' && status.pingMs !== null && status.pingMs > 1000;
+    const dotState = isHighLatency
+      ? 'high-latency'
+      : status.phase === 'creating'
+        ? 'connecting'
+        : status.phase;
+    this.connDotEl.className = `conn-dot ${dotState}`;
 
     const channelLabel = status.brokerLabel || 'MQTT 实时';
 
@@ -521,7 +529,7 @@ export class VillaHud {
       const active = document.activeElement;
       const editingInRoom =
         active instanceof HTMLElement &&
-        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT') &&
         this.roomModalOverlay.contains(active);
       if (editingInRoom) {
         const liveEl = this.roomModalCard.querySelector('#rm-stage-live');
@@ -680,6 +688,15 @@ export class VillaHud {
 
       <div class="room-section">
         <h4>🌐 公共 MQTT WebSocket 联机（全网秒连 · <code>${ROOM_PREFIX}xxxx</code>）</h4>
+        <div class="inline-row" style="margin-bottom: 10px; justify-content: space-between; gap: 8px;">
+          <label for="rm-broker-select" style="font-size:12.5px; color:#755844; white-space:nowrap;">🛰️ 切换线路节点</label>
+          <select id="rm-broker-select" style="flex:1; padding:6px 10px; border-radius:10px; border:1.5px solid #dfd1be; background:#fffdf8; color:#4b3628; font-size:12.5px;">
+            ${MQTT_BROKERS.map(
+              (b, idx) =>
+                `<option value="${idx}" ${this.cb.getBrokerIndex() === idx ? 'selected' : ''}>${this.escape(b.label)}</option>`
+            ).join('')}
+          </select>
+        </div>
         ${
           status.phase === 'waiting' || status.phase === 'connected' || status.phase === 'creating' || status.phase === 'connecting'
             ? `
@@ -826,6 +843,13 @@ export class VillaHud {
 
     this.roomModalCard.querySelector('#rm-switch-broker')?.addEventListener('click', () => {
       this.cb.onRetryRoom();
+    });
+
+    this.roomModalCard.querySelector<HTMLSelectElement>('#rm-broker-select')?.addEventListener('change', (e) => {
+      const idx = Number((e.target as HTMLSelectElement).value);
+      if (Number.isInteger(idx)) {
+        this.cb.onSelectBroker(idx);
+      }
     });
 
     this.roomModalCard.querySelector('#rm-copy-code')?.addEventListener('click', async () => {
