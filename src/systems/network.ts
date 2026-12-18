@@ -26,6 +26,7 @@ import type {
   WeatherType,
   WorldSyncState,
 } from '../types';
+import type { HideSeekMsg } from './hideSeek';
 
 /** Global mqtt.js UMD bundle loaded via https://unpkg.com/mqtt/dist/mqtt.min.js */
 interface MqttClientLike {
@@ -128,6 +129,7 @@ export type NetPacket =
   | { type: 'CAT_PET'; byName: string; at: number; catLine?: string }
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'BILINGUAL_BOOKMARK_SHARE'; bookmarkId: string; byName: string }
+  | { type: 'HIDE_SEEK'; msg: HideSeekMsg }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
   | { type: 'ACK'; seq: number };

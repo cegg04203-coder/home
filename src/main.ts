@@ -24,7 +24,7 @@ import {
 import { loadAllAssets } from './engine/assetLoader';
 import { VillaRenderer } from './engine/renderer';
 import { getCostumeDef } from './engine/costumeBaker';
-import { isoToTile, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
+import { isoToTile, pointInColliders, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap } from './data/villaMaps';
 import {
   createDefaultBouquets,
@@ -41,6 +41,7 @@ import { VillaFeedbackBox, buildGitHubIssueUrl } from './systems/feedback';
 import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './systems/calendar';
 import { CozyAudioEngine } from './systems/audio';
+import { HideSeekController } from './systems/hideSeek';
 import { VillaNetwork, type NetPacket } from './systems/network';
 import { VillaHud } from './ui/hud';
 import {
@@ -106,6 +107,9 @@ class VillaApp {
   private featureModals!: VillaFeatureModals;
   private diningView!: DiningFirstPersonView;
   private windowView!: WindowPanoramaView;
+  private hideSeek!: HideSeekController;
+  private hsSavedFollowPartner = false;
+  private hsSavedPigFollow = false;
 
   private localPlayer: PlayerState;
   private unlockedChristmasGift = false;
@@ -312,6 +316,7 @@ class VillaApp {
         this.miniGames?.refresh();
       },
       onPeerDisconnected: () => {
+        this.hideSeek?.onPeerDisconnected();
         if (this.remotePlayer) {
           this.pushSystemChat(`伙伴「${this.remotePlayer.name}」暂时离开了小屋。`);
         }
@@ -324,7 +329,9 @@ class VillaApp {
       onPacket: (packet) => this.handlePacket(packet),
     });
     this.network.setHostStateProvider(() => ({
-      player: this.localPlayer,
+      player: this.hideSeek?.suppressLocalBroadcast()
+        ? { ...this.localPlayer, floor: 1, x: 7.4, y: 10.6 }
+        : this.localPlayer,
       world: this.world,
     }));
   }
@@ -403,6 +410,9 @@ class VillaApp {
     switch (packet.type) {
       case 'HELLO':
       case 'PLAYER_STATE': {
+        if (this.hideSeek?.shouldMaskRemote()) {
+          break;
+        }
         const incoming: PlayerState = {
           ...packet.player,
           costume: packet.player.costume || 'casual_hoodie',
@@ -434,7 +444,9 @@ class VillaApp {
       }
       case 'REQUEST_SNAPSHOT': {
         if (this.network.getRole() === 'host') {
-          this.network.send({ type: 'HELLO', player: this.localPlayer }, { reliable: true });
+          if (!this.hideSeek?.suppressLocalBroadcast()) {
+            this.network.send({ type: 'HELLO', player: this.localPlayer }, { reliable: true });
+          }
           this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world }, { reliable: true });
         }
         break;
@@ -789,6 +801,10 @@ class VillaApp {
         this.featureModals.openBilingualBookshelf(bm.id, packet.byName);
         break;
       }
+      case 'HIDE_SEEK': {
+        this.hideSeek?.handleMessage(packet.msg);
+        break;
+      }
     }
   }
 
@@ -820,6 +836,7 @@ class VillaApp {
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
       onOpenFeedback: () => this.featureModals.openFeedback(),
+      onOpenHideSeek: () => this.hideSeek?.openEntry(),
       onLangChange: () => {
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -968,11 +985,14 @@ class VillaApp {
     this.featureModals = new VillaFeatureModals({
       getLocalName: () => this.localPlayer.name,
       getLocalFloor: () => this.localPlayer.floor,
-      getPartnerFloorInfo: () => ({
-        connected: this.network.isConnected(),
-        floor: this.network.status.remoteFloor,
-        name: this.network.status.remoteName || '伙伴',
-      }),
+      getPartnerFloorInfo: () =>
+        this.hideSeek?.shouldMaskRemote()
+          ? { connected: false, floor: this.localPlayer.floor, name: '' }
+          : {
+              connected: this.network.isConnected(),
+              floor: this.network.status.remoteFloor,
+              name: this.network.status.remoteName || '伙伴',
+            },
       getPlayerAppearance: () => ({
         character: this.localPlayer.outfit,
         costume: this.localPlayer.costume,
@@ -1445,6 +1465,10 @@ class VillaApp {
       onPigletPet: () => this.petPiglet(),
       onPigletBath: () => this.bathePiglet(),
       onPigletToggleFollow: () => {
+        if (this.hideSeek?.isActive()) {
+          this.toast('🙈 捉迷藏期间已暂停小猪跟脚功能');
+          return;
+        }
         const next = !this.world.piglet.followingPlayer;
         this.updatePigletState(
           {
@@ -1715,7 +1739,7 @@ class VillaApp {
 
     this.diningView = new DiningFirstPersonView({
       getLocalPlayer: () => this.localPlayer,
-      getRemotePlayer: () => this.remotePlayer,
+      getRemotePlayer: () => (this.hideSeek?.shouldMaskRemote() ? null : this.remotePlayer),
       getWorld: () => this.world,
       getPreviewSpriteCanvas: (character, costume) => this.renderer.getPreviewSpriteCanvas(character, costume),
       getCatSpriteImage: () => this.renderer.getCatSpriteImage(),
@@ -1757,6 +1781,87 @@ class VillaApp {
       },
     });
 
+    this.hideSeek = new HideSeekController({
+      isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
+      getRole: () => this.network.getRole(),
+      getLocalName: () => this.localPlayer.name,
+      getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
+      getLocalPlayer: () => this.localPlayer,
+      getRemotePlayer: () => this.remotePlayer,
+      send: (msg, reliable) => this.network.send({ type: 'HIDE_SEEK', msg }, { reliable }),
+      toast: (msg) => this.toast(msg),
+      pushSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
+      worldToScreen: (x, y, lift = 0) => {
+        const iso = tileToIso(x, y);
+        return {
+          x: window.innerWidth * 0.5 + (iso.x - this.renderer.camX) * this.renderer.zoom,
+          y: window.innerHeight * 0.5 + (iso.y - lift - this.renderer.camY) * this.renderer.zoom,
+        };
+      },
+      getZoom: () => this.renderer.zoom,
+      spawnBurst: (x, y, kind, n) => this.renderer.spawnBurst(x, y, kind, n),
+      playHeartbeat: (level) => this.audio.playHeartbeat(level),
+      playMeow: () => this.audio.playMeow(),
+      playMusicBox: () => this.audio.playMusicBoxTinkle(),
+      playCelebration: () => this.audio.playCelebration(),
+      playPop: (pitch) => this.audio.playPop(pitch),
+      setLocalBubble: (text, ms) => {
+        this.localPlayer.bubbleText = text;
+        this.localPlayer.bubbleUntil = Date.now() + ms;
+      },
+      syncPlayerNow: (reliable) => this.syncPlayerNow(reliable),
+      teleportLocalNear: (floor, x, y) => this.teleportLocalNearSpot(floor, x, y),
+      onGameStart: (localIsHider) => {
+        this.standUpIfSeated();
+        this.clickTarget = null;
+        if (this.windowView?.isOpen) this.windowView.close();
+        if (this.diningView?.openState) this.diningView.close();
+        if (this.miniGames.openState) this.miniGames.close();
+        if (this.featureModals.openState) this.featureModals.close();
+        if (this.hud.roomModalOpen) this.hud.closeRoomModal();
+        this.hsSavedFollowPartner = this.followingPartner;
+        if (this.followingPartner) {
+          this.followingPartner = false;
+        }
+        this.hsSavedPigFollow = Boolean(this.world.piglet.followingPlayer);
+        if (this.world.piglet.followingPlayer) {
+          this.world.piglet.followingPlayer = false;
+          if (this.network.getRole() !== 'guest') {
+            this.network.send({ type: 'PIGLET_UPDATE', piglet: this.world.piglet }, { reliable: true });
+          }
+        }
+        this.hud.setHideSeekMask(!localIsHider, true);
+        this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+        this.hud.updatePartnerEdgeIndicator({ visible: false });
+      },
+      onGameEnd: () => {
+        this.hud.setHideSeekMask(false, false);
+        this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+        if (this.hsSavedPigFollow) {
+          this.hsSavedPigFollow = false;
+          this.world.piglet.followingPlayer = true;
+          if (this.network.getRole() !== 'guest') {
+            this.network.send({ type: 'PIGLET_UPDATE', piglet: this.world.piglet }, { reliable: true });
+          }
+        }
+        if (this.hsSavedFollowPartner) {
+          this.hsSavedFollowPartner = false;
+          if (this.network.isConnected() && this.remotePlayer) {
+            this.followingPartner = true;
+            this.hud.setFollowState(true, true);
+          }
+        } else {
+          this.hud.setFollowState(this.followingPartner, this.network.isConnected() && Boolean(this.remotePlayer));
+        }
+      },
+      isOtherModalOpen: () =>
+        this.miniGames.openState ||
+        this.featureModals.openState ||
+        this.hud.roomModalOpen ||
+        Boolean(this.diningView?.openState) ||
+        Boolean(this.windowView?.isOpen),
+    });
+
     this.hud.updateConnection(this.network.status, this.localPlayer.floor);
   }
 
@@ -1770,6 +1875,7 @@ class VillaApp {
         else if (this.diningView?.openState) this.diningView.close();
         else if (this.miniGames.openState) this.miniGames.close();
         else if (this.featureModals.openState) this.featureModals.close();
+        else if (this.hideSeek?.modalOpen) this.hideSeek.closeModal();
         else if (this.hud.roomModalOpen) this.hud.closeRoomModal();
         else if (this.hud.isChatFocused()) (document.activeElement as HTMLElement)?.blur();
         return;
@@ -1829,13 +1935,14 @@ class VillaApp {
     );
 
     this.canvas.addEventListener('click', (e) => {
-      if (this.anyModalOpen() || this.isElevatorBusy()) return;
+      if (this.anyModalOpen() || this.isElevatorBusy() || this.hideSeek?.isMovementLocked()) return;
       const iso = this.renderer.screenToWorldIso(e.clientX, e.clientY, this.canvas);
       const tile = isoToTile(iso.x, iso.y);
       const map = getFloorMap(this.localPlayer.floor);
 
       // Click directly on online partner sprite on same floor -> toggle Follow Partner!
       if (
+        !this.hideSeek?.isActive() &&
         this.remotePlayer &&
         this.network.isConnected() &&
         this.remotePlayer.floor === this.localPlayer.floor &&
@@ -1923,7 +2030,8 @@ class VillaApp {
       this.featureModals.openState ||
       this.hud.roomModalOpen ||
       Boolean(this.diningView?.openState) ||
-      Boolean(this.windowView?.isOpen)
+      Boolean(this.windowView?.isOpen) ||
+      Boolean(this.hideSeek?.modalOpen)
     );
   }
 
@@ -2156,6 +2264,7 @@ class VillaApp {
 
   private triggerPrimaryAction(): void {
     if (this.isElevatorBusy()) return;
+    if (this.hideSeek?.handlePrimaryAction()) return;
     if (this.localPlayer.seatId) {
       this.standUpIfSeated();
       this.audio.playPop(460);
@@ -2990,23 +3099,65 @@ class VillaApp {
   }
 
   private syncPlayerNow(reliable = false): void {
+    if (this.hideSeek?.suppressLocalBroadcast()) return;
     this.network.send({ type: 'PLAYER_STATE', player: this.localPlayer }, { reliable });
+  }
+
+  private teleportLocalNearSpot(floor: FloorId, x: number, y: number): void {
+    const map = getFloorMap(floor);
+    const colliders = getFloorColliders(floor, isChristmasActive(this.world.christmasMode));
+    let tx = map.spawnPos.x;
+    let ty = map.spawnPos.y;
+    const offsets: [number, number][] = [
+      [0, 1.4],
+      [1.4, 0],
+      [-1.4, 0],
+      [0, -1.4],
+      [1.2, 1.2],
+      [-1.2, 1.2],
+      [1.2, -1.2],
+      [-1.2, -1.2],
+      [0, 2.1],
+      [2.1, 0],
+      [-2.1, 0],
+    ];
+    for (const [ox, oy] of offsets) {
+      if (!pointInColliders(x + ox, y + oy, PLAYER_RADIUS, colliders, map.bounds)) {
+        tx = x + ox;
+        ty = y + oy;
+        break;
+      }
+    }
+    this.localPlayer.floor = floor;
+    this.localPlayer.x = tx;
+    this.localPlayer.y = ty;
+    this.localPlayer.pose = 'idle';
+    this.localPlayer.seatId = null;
+    this.clickTarget = null;
+    this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
+    this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+    this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
   }
 
   private update(dt: number, timeSec: number): void {
     this.renderer.updateLighting(dt, this.localPlayer.floor, this.world.timeOfDay);
     this.updateElevatorAnim(dt);
+    this.hideSeek?.update(dt);
     if (this.isElevatorBusy()) {
       return;
     }
 
-    let sx = this.joyVec.x;
-    let sy = this.joyVec.y;
-    if (!this.anyModalOpen() && !this.hud.isChatFocused()) {
+    const moveLocked = Boolean(this.hideSeek?.isMovementLocked());
+    let sx = moveLocked ? 0 : this.joyVec.x;
+    let sy = moveLocked ? 0 : this.joyVec.y;
+    if (!moveLocked && !this.anyModalOpen() && !this.hud.isChatFocused()) {
       if (this.keys.has('w') || this.keys.has('arrowup')) sy -= 1;
       if (this.keys.has('s') || this.keys.has('arrowdown')) sy += 1;
       if (this.keys.has('a') || this.keys.has('arrowleft')) sx -= 1;
       if (this.keys.has('d') || this.keys.has('arrowright')) sx += 1;
+    }
+    if (moveLocked) {
+      this.clickTarget = null;
     }
 
     const hasManualInput = Math.hypot(sx, sy) > 0.12;
@@ -3174,7 +3325,10 @@ class VillaApp {
       pig.floor === this.localPlayer.floor &&
       Math.hypot(this.localPlayer.x - pig.x, this.localPlayer.y - pig.y) <= 2.5;
 
-    if (this.localPlayer.seatId) {
+    const hsActionLabel = this.hideSeek?.getActionLabel(keySuffix);
+    if (hsActionLabel) {
+      this.hud.updateActionButton(hsActionLabel, this.localPlayer.heldItem, diningCtx);
+    } else if (this.localPlayer.seatId) {
       const label = this.localPlayer.pose === 'sleep' ? `🛏️ 起床${keySuffix}` : `🛋️ 起身${keySuffix}`;
       this.hud.updateActionButton(label, this.localPlayer.heldItem, diningCtx);
     } else if (nearSniff) {
@@ -3191,7 +3345,10 @@ class VillaApp {
     this.updatePigletAi(dt);
     this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
     this.updatePartnerEdgeIndicator();
-    const activePlayers = this.remotePlayer ? [this.localPlayer, this.remotePlayer] : [this.localPlayer];
+    const activePlayers =
+      this.remotePlayer && !this.hideSeek?.shouldMaskRemote()
+        ? [this.localPlayer, this.remotePlayer]
+        : [this.localPlayer];
     this.renderer.updateParticles(
       dt,
       timeSec,
@@ -3221,7 +3378,7 @@ class VillaApp {
       timeSec,
       this.localPlayer.floor,
       this.localPlayer,
-      this.remotePlayer,
+      this.hideSeek?.shouldMaskRemote() ? null : this.remotePlayer,
       this.world,
       this.localPlayer.seatId ? null : this.nearestFurniture
     );
@@ -3497,7 +3654,7 @@ class VillaApp {
       stateChanged = true;
     }
 
-    if (pig.followingPlayer) {
+    if (pig.followingPlayer && !this.hideSeek?.isActive()) {
       // Cross-floor / cross-area following behind local player
       if (pig.floor !== this.localPlayer.floor) {
         pig.floor = this.localPlayer.floor;
@@ -3688,6 +3845,10 @@ class VillaApp {
   }
 
   private toggleFollowPartner(): void {
+    if (this.hideSeek?.isActive()) {
+      this.toast('🙈 捉迷藏期间已暂停跟随伙伴');
+      return;
+    }
     this.setFollowingPartner(!this.followingPartner, 'toggle');
   }
 
@@ -3721,7 +3882,8 @@ class VillaApp {
       !this.remotePlayer ||
       !this.network.isConnected() ||
       this.anyModalOpen() ||
-      this.hud.hudHidden
+      this.hud.hudHidden ||
+      this.hideSeek?.isActive()
     ) {
       this.hud.updatePartnerEdgeIndicator({ visible: false });
       return;

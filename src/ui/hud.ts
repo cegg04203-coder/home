@@ -52,6 +52,7 @@ export interface HudCallbacks {
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
   onOpenFeedback: () => void;
+  onOpenHideSeek?: () => void;
   onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
@@ -109,6 +110,8 @@ export class VillaHud {
 
   public hudHidden = false;
   public roomModalOpen = false;
+  private hideSeekMaskFloor = false;
+  private hideSeekHideFollow = false;
 
   constructor(root: HTMLElement, cb: HudCallbacks) {
     this.root = root;
@@ -149,6 +152,7 @@ export class VillaHud {
           </div>
           <button type="button" class="hud-btn follow-btn hidden" id="hud-follow-btn" title="一键跟随联机伙伴（支持跨楼层）">🚶 跟随</button>
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
+          <button type="button" class="hud-btn hs-entry-btn" id="hud-hideseek-btn" title="双人联机 · 别墅捉迷藏（Hide & Seek）">🙈 捉迷藏</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
         </div>
@@ -244,6 +248,7 @@ export class VillaHud {
     this.edgeIndicatorEl.addEventListener('click', () => this.cb.onToggleFollow());
     this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
+    this.root.querySelector('#hud-hideseek-btn')!.addEventListener('click', () => this.cb.onOpenHideSeek?.());
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
     this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
     this.actionBtnEl.addEventListener('click', () => this.cb.onPrimaryAction());
@@ -356,8 +361,19 @@ export class VillaHud {
     document.body.appendChild(this.roomModalOverlay);
   }
 
+  public setHideSeekMask(maskFloor: boolean, hideFollow: boolean): void {
+    this.hideSeekMaskFloor = maskFloor;
+    this.hideSeekHideFollow = hideFollow;
+    if (hideFollow) {
+      this.followBtnEl.classList.add('hidden');
+      this.updatePartnerEdgeIndicator({ visible: false });
+    } else if (this.cb.getConnectionStatus().phase === 'connected') {
+      this.followBtnEl.classList.remove('hidden');
+    }
+  }
+
   public setFollowState(following: boolean, connected: boolean): void {
-    this.followBtnEl.classList.toggle('hidden', !connected);
+    this.followBtnEl.classList.toggle('hidden', !connected || this.hideSeekHideFollow);
     this.followBtnEl.classList.toggle('active', following);
     const compact = window.innerWidth < 768;
     this.followBtnEl.textContent = following
@@ -426,7 +442,12 @@ export class VillaHud {
                 : floor === 2
                   ? '🏡 2F 主卧'
                   : '✨ 3F 露台';
-      const partnerTag = status.phase === 'connected' ? `·伙${formatFloorCode(status.remoteFloor)}` : '';
+      const partnerTag =
+        status.phase === 'connected'
+          ? this.hideSeekMaskFloor
+            ? '·🙈捉迷藏'
+            : `·伙${formatFloorCode(status.remoteFloor)}`
+          : '';
       this.floorPillEl.textContent = `${shortName}${partnerTag}`;
       return;
     }
@@ -444,7 +465,9 @@ export class VillaHud {
                 : '✨ 3F · 阁楼书房与观星露台';
     const partnerTag =
       status.phase === 'connected'
-        ? ` ｜ 伙伴在 ${formatFloorCode(status.remoteFloor)}`
+        ? this.hideSeekMaskFloor
+          ? ' ｜ 🙈 捉迷藏中'
+          : ` ｜ 伙伴在 ${formatFloorCode(status.remoteFloor)}`
         : '';
     this.floorPillEl.textContent = `${label}${partnerTag}`;
   }
@@ -491,7 +514,7 @@ export class VillaHud {
       this.setFollowState(false, false);
       this.updatePartnerEdgeIndicator({ visible: false });
     } else {
-      this.followBtnEl.classList.remove('hidden');
+      this.followBtnEl.classList.toggle('hidden', this.hideSeekHideFollow);
     }
     if (this.roomModalOpen) {
       // NEVER destroy room modal inputs if user is typing nickname or room code!
@@ -680,7 +703,9 @@ export class VillaHud {
           <div id="rm-stage-live" style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
               status.phase === 'connected'
-                ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 切回自动重连恢复进度）`
+                ? this.hideSeekMaskFloor
+                  ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（🙈 捉迷藏进行中 · 位置已隐藏）`
+                  : `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 切回自动重连恢复进度）`
                 : `🟡 ${this.escape(status.stageText || '正在连接 MQTT 房间频道...')}`
             }
           </div>
