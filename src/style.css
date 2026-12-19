@@ -5793,3 +5793,402 @@ body.window-view-active #hud-root {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+
+/* === 🕵️ 双人谁是词王 · 中印双语版 (Who's the Word) === */
+.wg-entry-btn {
+  background: linear-gradient(180deg, #fff6e4, #f2dfc2);
+  border-color: rgba(138, 86, 42, 0.6);
+  color: #4a2d18;
+}
+.wg-entry-btn:hover {
+  background: linear-gradient(180deg, #fffaf0, #f7e6cb);
+}
+.wg-tab-launch {
+  background: linear-gradient(180deg, #fff4df, #f3dcba);
+  color: #5b371d;
+  border-color: rgba(156, 98, 52, 0.55);
+}
+
+.wg-modal-card {
+  max-width: 520px;
+  width: min(94vw, 520px);
+  background: linear-gradient(180deg, #fffaf1 0%, #f8efe0 100%);
+  border: 2px solid #c9a67d;
+  box-shadow: 0 18px 48px rgba(62, 38, 20, 0.28);
+}
+
+.wg-header h3 {
+  margin: 0;
+  color: #432817;
+  font-size: 17px;
+}
+.wg-subtitle {
+  font-size: 12px;
+  color: #7b5b43;
+  margin-top: 3px;
+}
+
+.wg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.wg-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.wg-mode-card {
+  text-align: left;
+  padding: 12px;
+  border-radius: 14px;
+  border: 2px solid #e0c8a8;
+  background: #fffdf8;
+  color: #4a2f1d;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.wg-mode-card:hover {
+  transform: translateY(-1px);
+  border-color: #c58d58;
+}
+.wg-mode-card.active {
+  border-color: #b56c35;
+  background: linear-gradient(180deg, #fff6e6 0%, #f9ead2 100%);
+  box-shadow: 0 4px 12px rgba(138, 82, 36, 0.15);
+}
+.wg-mode-icon {
+  font-size: 22px;
+  margin-bottom: 4px;
+}
+.wg-mode-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.wg-mode-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #7b5c46;
+}
+
+.wg-ai-ready {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fdf3dc;
+  border: 1.5px dashed #d3a25f;
+  color: #5c3a1f;
+  font-size: 12.5px;
+  text-align: center;
+}
+.wg-ai-hint {
+  font-size: 12px;
+  color: #7d604a;
+  text-align: center;
+  padding: 4px 8px;
+}
+
+.wg-lobby-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wg-start-btn {
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.wg-phase-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #573620;
+  background: #f3e4cd;
+  padding: 7px 11px;
+  border-radius: 12px;
+}
+
+.wg-card-wrap {
+  display: flex;
+  justify-content: center;
+}
+.wg-secret-card {
+  width: 100%;
+  min-height: 112px;
+  border-radius: 16px;
+  border: 2px dashed #b98c5f;
+  background: linear-gradient(135deg, #f3e1c6 0%, #ead1ad 100%);
+  color: #4b2f1c;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.18s ease;
+}
+.wg-secret-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(84, 52, 26, 0.14);
+}
+.wg-secret-card.revealed {
+  border-style: solid;
+  border-color: #a46431;
+  background: linear-gradient(180deg, #fffdf7 0%, #f8ebd3 100%);
+}
+.wg-card-back-icon {
+  font-size: 26px;
+}
+.wg-card-back-text {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+.wg-card-cat {
+  font-size: 11.5px;
+  color: #825d42;
+  background: rgba(181, 124, 78, 0.12);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.wg-card-zh {
+  font-size: 24px;
+  font-weight: 800;
+  color: #3f2414;
+  letter-spacing: 0.04em;
+}
+.wg-card-id {
+  font-size: 15px;
+  font-weight: 700;
+  color: #7c4f2b;
+}
+.wg-card-tip {
+  font-size: 11px;
+  color: #8a6c54;
+}
+
+.wg-mystery-box {
+  border-radius: 16px;
+  border: 2px dashed #c8a274;
+  background: #fff9ee;
+  padding: 14px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: #54331d;
+}
+.wg-mystery-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: #7e614a;
+  margin-top: 4px;
+}
+
+.wg-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.wg-feed-empty {
+  text-align: center;
+  font-size: 12px;
+  color: #8d715a;
+  background: rgba(255, 250, 240, 0.7);
+  border-radius: 12px;
+  padding: 10px;
+}
+.wg-feed-item {
+  border-radius: 12px;
+  padding: 8px 11px;
+  font-size: 13px;
+  border: 1px solid #e4cfb3;
+  background: #fffdf9;
+}
+.wg-feed-item.mine {
+  background: #fdf2dd;
+  border-color: #d9b583;
+}
+.wg-feed-meta {
+  font-size: 11px;
+  color: #806149;
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wg-feed-text {
+  color: #3f2718;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.wg-mask-tag {
+  font-size: 10.5px;
+  color: #9b5122;
+  background: #fae2ce;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.wg-input-row {
+  display: flex;
+  gap: 8px;
+}
+.wg-input-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #d4b690;
+  background: #fffdf8;
+  color: #3f2617;
+  font-size: 13.5px;
+}
+.wg-input-row button {
+  flex-shrink: 0;
+  padding: 9px 14px;
+}
+
+.wg-wait-banner {
+  text-align: center;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: #f5e9d6;
+  color: #6b4b34;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.wg-vote-prompt {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #4a2d19;
+}
+.wg-vote-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.wg-vote-btn {
+  padding: 12px 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.wg-guess-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wg-guess-chip {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f6e7dc;
+  color: #7c3824;
+  border: 1px solid #e0baa6;
+}
+.wg-guess-chip.ok {
+  background: #e4f3df;
+  color: #2f6532;
+  border-color: #a9cfa2;
+}
+
+.wg-reveal-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  text-align: center;
+}
+.wg-reveal-badge {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.wg-reveal-badge.same {
+  background: #e6f3de;
+  color: #2f6632;
+  border: 1.5px solid #a7cf9c;
+}
+.wg-reveal-badge.diff {
+  background: #fbe8d8;
+  color: #8c411c;
+  border: 1.5px solid #dfb18c;
+}
+.wg-reveal-pair {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.wg-reveal-card {
+  border-radius: 14px;
+  border: 1.5px solid #d5b892;
+  background: #fffdf8;
+  padding: 12px 10px;
+}
+.wg-reveal-card.single {
+  width: 100%;
+  max-width: 300px;
+}
+.wg-rc-label {
+  font-size: 11.5px;
+  color: #84644b;
+  margin-bottom: 4px;
+}
+.wg-rc-word {
+  font-size: 16px;
+  font-weight: 800;
+  color: #3f2414;
+  word-break: break-word;
+}
+.wg-rc-vote {
+  font-size: 11.5px;
+  color: #7c583c;
+  margin-top: 6px;
+}
+.wg-score-pill {
+  font-size: 13px;
+  font-weight: 700;
+  color: #74382c;
+  background: #fcebe4;
+  border: 1px solid #e7b8a8;
+  padding: 5px 14px;
+  border-radius: 999px;
+}
+.wg-reveal-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .wg-mode-grid,
+  .wg-reveal-pair {
+    grid-template-columns: 1fr;
+  }
+  .wg-card-zh {
+    font-size: 21px;
+  }
+  .wg-input-row {
+    flex-direction: column;
+  }
+  .wg-input-row button {
+    width: 100%;
+  }
+}

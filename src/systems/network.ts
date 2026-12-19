@@ -28,6 +28,7 @@ import type {
   WorldSyncState,
 } from '../types';
 import type { HideSeekMsg } from './hideSeek';
+import type { WordGameMsg } from './wordGame';
 
 /** Global mqtt.js UMD bundle loaded via https://unpkg.com/mqtt/dist/mqtt.min.js */
 interface MqttClientLike {
@@ -150,6 +151,7 @@ export type NetPacket =
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'BILINGUAL_BOOKMARK_SHARE'; bookmarkId: string; byName: string }
   | { type: 'HIDE_SEEK'; msg: HideSeekMsg }
+  | { type: 'WORD_GAME'; msg: WordGameMsg }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
   | { type: 'ACK'; seq: number };
@@ -212,6 +214,7 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'XMAS_MUSIC_UPDATE',
   'TREE_CONFIG_UPDATE',
   'STAR_WISH',
+  'WORD_GAME',
 ]);
 
 const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([

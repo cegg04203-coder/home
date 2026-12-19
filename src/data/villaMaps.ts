@@ -277,7 +277,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       id: 'f1_coffee_table',
       floor: 1,
       spriteKey: 'coffee_table',
-      label: '客厅茶几（五子棋 / 你画我猜 / 翻牌记忆）',
+      label: '客厅茶几（五子棋 / 你画我猜 / 翻牌记忆 / 谁是词王）',
       x: 14.1,
       y: 13.8,
       scale: 1.04,

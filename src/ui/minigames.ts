@@ -198,6 +198,7 @@ export interface MiniGamesModalHooks {
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
   onPlayCelebration: () => void;
+  onOpenWordGame?: () => void;
 }
 
 export class MiniGamesModal {
@@ -270,6 +271,7 @@ export class MiniGamesModal {
             <button type="button" class="tab-btn active" data-tab="gomoku">⚫ 五子棋</button>
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
             <button type="button" class="tab-btn" data-tab="memory">🃏 翻牌记忆卡片</button>
+            <button type="button" class="tab-btn wg-tab-launch" id="mg-open-wordgame">🕵️ 谁是词王</button>
           </div>
           <button type="button" class="icon-close-btn" data-close>✕</button>
         </div>
@@ -412,11 +414,15 @@ export class MiniGamesModal {
     this.overlay.querySelector('[data-close]')!.addEventListener('click', () => this.close());
 
     // Tabs
-    this.overlay.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
+    this.overlay.querySelectorAll<HTMLButtonElement>('.tab-btn[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.tab as 'gomoku' | 'pictionary' | 'memory';
         this.switchTab(tab);
       });
+    });
+    this.overlay.querySelector('#mg-open-wordgame')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenWordGame?.();
     });
 
     // === Gomoku wiring ===
