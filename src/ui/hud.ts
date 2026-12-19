@@ -54,6 +54,7 @@ export interface HudCallbacks {
   onOpenFeedback: () => void;
   onOpenHideSeek?: () => void;
   onOpenWordGame?: () => void;
+  onOpenWordSync?: () => void;
   onCapturePhoto?: () => void;
   onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
@@ -158,6 +159,7 @@ export class VillaHud {
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
           <button type="button" class="hud-btn hs-entry-btn" id="hud-hideseek-btn" title="双人联机 · 别墅捉迷藏（Hide & Seek）">🙈 捉迷藏</button>
           <button type="button" class="hud-btn wg-entry-btn" id="hud-wordgame-btn" title="双人谁是词王 · 禁语对抗版（中印双语）">🕵️ ${tx('猜词', 'Tebak Kata')}</button>
+          <button type="button" class="hud-btn ws-entry-btn" id="hud-wordsync-btn" title="心电感应 · 词频同频（Word Sync / Mind Meld）">🧠 ${tx('同频', 'Sinkron')}</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-camera-btn" title="一键拍立得抓拍">📷</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
@@ -256,6 +258,7 @@ export class VillaHud {
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
     this.root.querySelector('#hud-hideseek-btn')!.addEventListener('click', () => this.cb.onOpenHideSeek?.());
     this.root.querySelector('#hud-wordgame-btn')?.addEventListener('click', () => this.cb.onOpenWordGame?.());
+    this.root.querySelector('#hud-wordsync-btn')?.addEventListener('click', () => this.cb.onOpenWordSync?.());
     this.root.querySelector('#hud-camera-btn')?.addEventListener('click', () => this.cb.onCapturePhoto?.());
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
     this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
@@ -625,6 +628,10 @@ export class VillaHud {
     const wgBtn = this.root.querySelector<HTMLButtonElement>('#hud-wordgame-btn');
     if (wgBtn) {
       wgBtn.textContent = `🕵️ ${tx('猜词', 'Tebak Kata')}`;
+    }
+    const wsBtn = this.root.querySelector<HTMLButtonElement>('#hud-wordsync-btn');
+    if (wsBtn) {
+      wsBtn.textContent = `🧠 ${tx('同频', 'Sinkron')}`;
     }
   }
 

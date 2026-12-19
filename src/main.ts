@@ -43,6 +43,7 @@ import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './sy
 import { CozyAudioEngine } from './systems/audio';
 import { HideSeekController } from './systems/hideSeek';
 import { WordGameManager } from './systems/wordGame';
+import { WordSyncManager } from './systems/wordSync';
 import { VillaNetwork, type NetPacket } from './systems/network';
 import { VillaHud } from './ui/hud';
 import {
@@ -113,6 +114,7 @@ class VillaApp {
   private polaroid!: PolaroidController;
   private hideSeek!: HideSeekController;
   private wordGame!: WordGameManager;
+  private wordSync!: WordSyncManager;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
 
@@ -832,6 +834,10 @@ class VillaApp {
         this.wordGame?.handleMessage(packet.msg);
         break;
       }
+      case 'WORD_SYNC': {
+        this.wordSync?.handleMessage(packet.msg);
+        break;
+      }
     }
   }
 
@@ -865,6 +871,7 @@ class VillaApp {
       onOpenFeedback: () => this.featureModals.openFeedback(),
       onOpenHideSeek: () => this.hideSeek?.openEntry(),
       onOpenWordGame: () => this.wordGame?.open(),
+      onOpenWordSync: () => this.wordSync?.open(),
       onCapturePhoto: () => {
         this.audio.playCameraShutter();
         const loc = detectPolaroidSceneName(this.localPlayer.floor, null);
@@ -875,6 +882,7 @@ class VillaApp {
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
         this.featureModals.refreshIfOpen();
         this.wordGame?.refreshLanguage();
+        this.wordSync?.refreshLanguage();
         this.windowView?.syncEnv();
         this.toast(tx('🌐 语言已切换', '🌐 Bahasa diperbarui'));
       },
@@ -1019,6 +1027,7 @@ class VillaApp {
       onPlayPop: (pitch) => this.audio.playPop(pitch),
       onPlayCelebration: () => this.audio.playCelebration(),
       onOpenWordGame: () => this.wordGame?.open(),
+      onOpenWordSync: () => this.wordSync?.open(),
     });
 
     this.featureModals = new VillaFeatureModals({
@@ -1860,6 +1869,21 @@ class VillaApp {
       onSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
     });
 
+    this.wordSync = new WordSyncManager({
+      getRole: () => this.network.getRole(),
+      isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
+      getLocalName: () => this.localPlayer.name,
+      getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
+      sendPacket: (msg) => this.network.send({ type: 'WORD_SYNC', msg }, { reliable: true }),
+      onToast: (msg) => this.toast(msg),
+      onPlayPop: (pitch) => this.audio.playPop(pitch),
+      onPlayCelebration: () => this.audio.playCelebration(),
+      onCelebrationBurst: () => {
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 28);
+      },
+      onSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
+    });
+
     this.hideSeek = new HideSeekController({
       isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
       getRole: () => this.network.getRole(),
@@ -1976,6 +2000,7 @@ class VillaApp {
         else if (this.featureModals.openState) this.featureModals.close();
         else if (this.hideSeek?.modalOpen) this.hideSeek.closeModal();
         else if (this.wordGame?.openState) this.wordGame.close();
+        else if (this.wordSync?.openState) this.wordSync.close();
         else if (this.hud.roomModalOpen) this.hud.closeRoomModal();
         else if (this.hud.isChatFocused()) (document.activeElement as HTMLElement)?.blur();
         return;
@@ -2160,7 +2185,8 @@ class VillaApp {
       Boolean(this.diningView?.openState) ||
       Boolean(this.windowView?.isOpen) ||
       Boolean(this.hideSeek?.modalOpen) ||
-      Boolean(this.wordGame?.openState)
+      Boolean(this.wordGame?.openState) ||
+      Boolean(this.wordSync?.openState)
     );
   }
 
