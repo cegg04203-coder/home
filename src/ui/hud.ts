@@ -452,7 +452,9 @@ export class VillaHud {
                 ? '🏠 1F 客厅'
                 : floor === 2
                   ? '🏡 2F 主卧'
-                  : '✨ 3F 露台';
+                  : floor === 3
+                    ? '✨ 3F 露台'
+                    : `🛁 ${tx('4F 泳池', '4F Kolam')}`;
       const partnerTag =
         status.phase === 'connected'
           ? this.hideSeekMaskFloor
@@ -473,7 +475,9 @@ export class VillaHud {
               ? '🏠 1F · 客厅与开放厨房'
               : floor === 2
                 ? '🏡 2F · 主卧、画廊与阳台'
-                : '✨ 3F · 阁楼书房与观星露台';
+                : floor === 3
+                  ? '✨ 3F · 阁楼书房与观星露台'
+                  : `🛁 ${tx('4F · 暖木浴室与露天泳池露台', '4F · Kamar Mandi & Kolam Atap')}`;
     const partnerTag =
       status.phase === 'connected'
         ? this.hideSeekMaskFloor

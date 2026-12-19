@@ -25,7 +25,8 @@ import { loadAllAssets } from './engine/assetLoader';
 import { VillaRenderer } from './engine/renderer';
 import { getCostumeDef } from './engine/costumeBaker';
 import { isoToTile, pointInColliders, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
-import { findSeatById, getFloorColliders, getFloorMap } from './data/villaMaps';
+import { findSeatById, getFloorColliders, getFloorMap, isPointInPool } from './data/villaMaps';
+import { HUD_TEXT } from './i18n';
 import {
   createDefaultBouquets,
   createDefaultGardenPlots,
@@ -123,6 +124,7 @@ class VillaApp {
   private mastermindBestSteps: number | null = null;
   private turtleSoupSolvedIds: string[] = [];
   private favoriteBookmarks: string[] = [];
+  private preBathrobeCostume: CostumeId | null = null;
   private remotePlayer: PlayerState | null = null;
   private remoteTarget: { x: number; y: number } | null = null;
   private world: WorldSyncState;
@@ -428,6 +430,9 @@ class VillaApp {
           festiveHat: Boolean(packet.player.festiveHat),
           headAccessory:
             packet.player.headAccessory ?? (packet.player.festiveHat ? 'santa_hat' : 'none'),
+          inPool: Boolean(packet.player.inPool),
+          inBath: Boolean(packet.player.inBath),
+          wearingBathrobe: Boolean(packet.player.wearingBathrobe),
         };
         let floorChanged = false;
         if (!this.remotePlayer) {
@@ -975,7 +980,10 @@ class VillaApp {
       getPlayerProfile: () => ({
         name: this.localPlayer.name,
         outfit: this.localPlayer.outfit,
-        costume: this.localPlayer.costume,
+        costume:
+        this.localPlayer.wearingBathrobe && this.preBathrobeCostume
+          ? this.preBathrobeCostume
+          : this.localPlayer.costume,
       }),
       getConnectionStatus: () => this.network.status,
     });
@@ -1043,7 +1051,10 @@ class VillaApp {
             },
       getPlayerAppearance: () => ({
         character: this.localPlayer.outfit,
-        costume: this.localPlayer.costume,
+        costume:
+        this.localPlayer.wearingBathrobe && this.preBathrobeCostume
+          ? this.preBathrobeCostume
+          : this.localPlayer.costume,
         festiveHat: this.localPlayer.festiveHat,
         headAccessory:
           this.localPlayer.headAccessory ?? (this.localPlayer.festiveHat ? 'santa_hat' : 'none'),
@@ -1596,6 +1607,8 @@ class VillaApp {
       },
       onSelectCostume: (costume: CostumeId) => {
         this.localPlayer.costume = costume;
+        this.localPlayer.wearingBathrobe = false;
+        this.preBathrobeCostume = null;
         this.audio.playPop(660);
         this.persistLocalSave();
         this.syncPlayerNow(true);
@@ -2264,6 +2277,7 @@ class VillaApp {
       this.localPlayer.y = found.seat.exitPos.y;
     }
     this.localPlayer.seatId = null;
+    this.localPlayer.inBath = false;
     this.localPlayer.pose = 'idle';
     this.clickTarget = null;
     this.syncPlayerNow(true);
@@ -2484,6 +2498,69 @@ class VillaApp {
       case 'piglet':
         this.featureModals.openPiglet();
         break;
+      case 'shower': {
+        this.renderer.showerOn4F = !this.renderer.showerOn4F;
+        this.audio.playWaterSplash(this.renderer.showerOn4F);
+        this.toast(this.renderer.showerOn4F ? '🚿 已开启温热雨淋花洒，水雾缓缓升起～' : '🚿 已关闭花洒水雾');
+        break;
+      }
+      case 'bathrobe_rack': {
+        if (this.localPlayer.wearingBathrobe) {
+          const restoreTo = this.preBathrobeCostume ?? 'casual_hoodie';
+          this.localPlayer.costume = restoreTo;
+          this.localPlayer.wearingBathrobe = false;
+          this.preBathrobeCostume = null;
+          this.audio.playPop(520);
+          this.syncPlayerNow(true);
+          this.toast(`🧺 ${HUD_TEXT.bathrobeOff()}`);
+        } else {
+          this.preBathrobeCostume = this.localPlayer.costume;
+          this.localPlayer.costume = 'white_bathrobe';
+          this.localPlayer.wearingBathrobe = true;
+          this.audio.playPop(680);
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 6);
+          this.syncPlayerNow(true);
+          this.toast(`🤍 ${HUD_TEXT.bathrobeOn()}`);
+        }
+        break;
+      }
+      case 'pool_ladder': {
+        const currentlyIn =
+          Boolean(this.localPlayer.inPool) ||
+          isPointInPool(this.localPlayer.floor, this.localPlayer.x, this.localPlayer.y);
+        if (currentlyIn) {
+          this.localPlayer.x = 13.0;
+          this.localPlayer.y = 12.6;
+          this.localPlayer.dir = 'W';
+          this.localPlayer.inPool = false;
+          this.audio.playWaterSplash(false);
+          this.toast(`🧖 ${HUD_TEXT.poolExit()}`);
+        } else {
+          this.localPlayer.x = 15.2;
+          this.localPlayer.y = 12.6;
+          this.localPlayer.dir = 'E';
+          this.localPlayer.inPool = true;
+          this.audio.playWaterSplash(true);
+          this.renderer.spawnBurst(15.2, 12.6, 'sparkle', 7);
+          this.localPlayer.bubbleText = HUD_TEXT.poolEnter();
+          this.localPlayer.bubbleUntil = Date.now() + 3800;
+          this.toast(`🏊 ${HUD_TEXT.poolEnter()}`);
+        }
+        this.clickTarget = null;
+        this.syncPlayerNow(true);
+        break;
+      }
+      case 'juice_table': {
+        this.audio.playPop(720);
+        this.localPlayer.bubbleText = HUD_TEXT.juiceSip();
+        this.localPlayer.bubbleUntil = Date.now() + 3800;
+        this.localPlayer.emote = 'happy';
+        this.localPlayer.emoteUntil = Date.now() + 2600;
+        this.renderer.spawnBurst(furn.x, furn.y, 'heart', 4);
+        this.syncPlayerNow(true);
+        this.toast(`🍹 ${HUD_TEXT.juiceSip()}`);
+        break;
+      }
       case 'bilingual_bookshelf':
         this.featureModals.openBilingualBookshelf();
         break;
@@ -2681,6 +2758,7 @@ class VillaApp {
         this.toast(this.world.bedsideLamps.right ? '💡 右侧床头灯已点亮' : '🌙 右侧床头灯已关闭');
         break;
       }
+      case 'bathtub':
       case 'seat':
       case 'bed': {
         if (!furn.seats || furn.seats.length === 0) return;
@@ -2711,7 +2789,27 @@ class VillaApp {
         if (chosen.kind === 'sleep') {
           this.localPlayer.blanketCovered = true;
         }
-        this.audio.playPop(520);
+        const isHinokiTub = chosen.id === 'f4_tub_left' || chosen.id === 'f4_tub_right';
+        const isPoolLounger = chosen.id === 'f4_lounger_left' || chosen.id === 'f4_lounger_right';
+        this.localPlayer.inBath = isHinokiTub;
+        if (isHinokiTub) {
+          this.localPlayer.inPool = false;
+          this.audio.playBathSoak();
+          this.localPlayer.bubbleText = HUD_TEXT.tubSoak();
+          this.localPlayer.bubbleUntil = Date.now() + 4600;
+          this.localPlayer.emote = 'happy';
+          this.localPlayer.emoteUntil = Date.now() + 3200;
+          this.renderer.spawnBurst(chosen.seatPos.x, chosen.seatPos.y, 'sparkle', 6);
+        } else if (isPoolLounger) {
+          this.audio.playPop(560);
+          this.localPlayer.bubbleText = HUD_TEXT.loungerRest();
+          this.localPlayer.bubbleUntil = Date.now() + 4200;
+          this.localPlayer.emote = 'happy';
+          this.localPlayer.emoteUntil = Date.now() + 3000;
+          this.renderer.spawnBurst(chosen.seatPos.x, chosen.seatPos.y, 'heart', 4);
+        } else {
+          this.audio.playPop(520);
+        }
         this.syncPlayerNow(true);
         const isDiningChair = chosen.id === 'f1_chair_nw' || chosen.id === 'f1_chair_se';
         const isYardSwing = chosen.id === 'yard_swing_left' || chosen.id === 'yard_swing_right';
@@ -2734,13 +2832,17 @@ class VillaApp {
         this.toast(
           chosen.kind === 'sleep'
             ? `🛏️ 已钻进被窝（${chosen.label}），按任意方向键或 E 安全起身`
-            : isDiningChair
-              ? `🍽️ 已在餐椅面对面落座（${chosen.label}）！右下角可「品尝美食」或切换「面对面餐桌视角」～`
-              : isYardSwing
-                ? `🌿 已坐上双人木藤秋千（${chosen.label}），正伴着微风轻轻摇曳～`
-                : isLakePicnic
-                  ? `🧺 已在林间双人野餐布落座（${chosen.label}），可将庭院烤红薯或客厅茶点摆上来共享！`
-                  : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
+            : isHinokiTub
+              ? `🛁 ${HUD_TEXT.tubSoak()}（按方向键或 E 离开浴缸）`
+              : isPoolLounger
+                ? `🏖️ ${HUD_TEXT.loungerRest()}（点右上角「观景」或「📷」抓拍！）`
+                : isDiningChair
+                  ? `🍽️ 已在餐椅面对面落座（${chosen.label}）！右下角可「品尝美食」或切换「面对面餐桌视角」～`
+                  : isYardSwing
+                    ? `🌿 已坐上双人木藤秋千（${chosen.label}），正伴着微风轻轻摇曳～`
+                    : isLakePicnic
+                      ? `🧺 已在林间双人野餐布落座（${chosen.label}），可将庭院烤红薯或客厅茶点摆上来共享！`
+                      : `🛋️ 已坐下（${chosen.label}），按任意方向键或 E 起身`
         );
         break;
       }
@@ -2998,7 +3100,15 @@ class VillaApp {
 
       if (ev.timer >= 0.48) {
         const destMap = getFloorMap(ev.targetFloor);
+        const leaving4F = this.localPlayer.floor === 4 && ev.targetFloor !== 4;
         this.localPlayer.floor = ev.targetFloor;
+        this.localPlayer.inPool = false;
+        this.localPlayer.inBath = false;
+        if (leaving4F && this.localPlayer.wearingBathrobe) {
+          this.localPlayer.costume = this.preBathrobeCostume ?? 'casual_hoodie';
+          this.localPlayer.wearingBathrobe = false;
+          this.preBathrobeCostume = null;
+        }
         const arrival =
           ev.viaYardPortal && ev.targetFloor === 1 && destMap.yardReturnPos
             ? destMap.yardReturnPos
@@ -3214,7 +3324,10 @@ class VillaApp {
       updatedAt: Date.now(),
       nickname: this.localPlayer.name,
       outfit: this.localPlayer.outfit,
-      costume: this.localPlayer.costume,
+      costume:
+        this.localPlayer.wearingBathrobe && this.preBathrobeCostume
+          ? this.preBathrobeCostume
+          : this.localPlayer.costume,
       festiveHat: this.localPlayer.festiveHat,
       headAccessory:
         this.localPlayer.headAccessory ?? (this.localPlayer.festiveHat ? 'santa_hat' : 'none'),
@@ -3260,7 +3373,7 @@ class VillaApp {
 
   private getPlayerSyncSignature(): string {
     const p = this.localPlayer;
-    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${p.name}|${p.blanketCovered !== false ? 1 : 0}`;
+    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${p.name}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}`;
   }
 
   private syncPlayerNow(reliable = false): void {
@@ -3299,6 +3412,13 @@ class VillaApp {
     this.localPlayer.y = ty;
     this.localPlayer.pose = 'idle';
     this.localPlayer.seatId = null;
+    this.localPlayer.inBath = false;
+    this.localPlayer.inPool = isPointInPool(floor, tx, ty);
+    if (floor !== 4 && this.localPlayer.wearingBathrobe) {
+      this.localPlayer.costume = this.preBathrobeCostume ?? 'casual_hoodie';
+      this.localPlayer.wearingBathrobe = false;
+      this.preBathrobeCostume = null;
+    }
     this.clickTarget = null;
     this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
     this.hud.updateFloor(this.localPlayer.floor, this.network.status);
@@ -3438,6 +3558,24 @@ class VillaApp {
       }
     } else if (!this.localPlayer.seatId) {
       this.localPlayer.pose = 'idle';
+    }
+
+    // Automatically detect walking into / out of the 4F rooftop swimming pool!
+    if (this.localPlayer.floor === 4 && !this.localPlayer.seatId) {
+      const nowInPool = isPointInPool(4, this.localPlayer.x, this.localPlayer.y);
+      if (nowInPool !== Boolean(this.localPlayer.inPool)) {
+        this.localPlayer.inPool = nowInPool;
+        this.audio.playWaterSplash(nowInPool);
+        if (nowInPool) {
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 6);
+          this.toast(`🏊 ${HUD_TEXT.poolEnter()}`);
+        } else {
+          this.toast(`🧖 ${HUD_TEXT.poolExit()}`);
+        }
+        this.syncPlayerNow(true);
+      }
+    } else if (this.localPlayer.inPool) {
+      this.localPlayer.inPool = false;
     }
 
     if (this.remotePlayer && this.remoteTarget) {
@@ -4085,6 +4223,7 @@ class VillaApp {
         1: '1F 客厅',
         2: '2F 主卧',
         3: '3F 露台',
+        4: '4F 泳池',
         yard: '🌿 庭院',
         lake: '🌊 湖畔',
       };

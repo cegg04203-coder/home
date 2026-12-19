@@ -9,7 +9,7 @@ import type { FloorId, PlayerState } from '../types';
  * 永远拿不到藏身点 ID 与实时坐标，直到被找到、机会耗尽或倒计时结束才揭晓。
  */
 
-export type HsZoneId = 'b1' | 'f1' | 'f2' | 'f3' | 'yard' | 'lake';
+export type HsZoneId = 'b1' | 'f1' | 'f2' | 'f3' | 'f4' | 'yard' | 'lake';
 export type HsPhase = 'idle' | 'hiding' | 'seeking' | 'result';
 export type HsSlot = 'host' | 'guest';
 export type HsMode = 'classic' | 'prop_hunt';
@@ -106,13 +106,14 @@ export const HS_ZONE_LABELS: Record<HsZoneId, string> = {
   f1: '🛋️ 1F 客厅与厨房',
   f2: '🛏️ 2F 主卧与书房',
   f3: '🔭 3F 阁楼与露台',
+  f4: '🛁 4F 浴室与泳池',
   yard: '🌿 庭院花房',
   lake: '🌊 湖畔林地',
 };
 
-const ALL_HS_ZONES: HsZoneId[] = ['b1', 'f1', 'f2', 'f3', 'yard', 'lake'];
+const ALL_HS_ZONES: HsZoneId[] = ['b1', 'f1', 'f2', 'f3', 'f4', 'yard', 'lake'];
 
-/** 33 个全庄园固定藏身点（覆盖 B1 / 1F / 2F / 3F / 庭院 / 湖畔，坐标取自 villaMaps 现有家具） */
+/** 38 个全庄园固定藏身点（覆盖 B1 / 1F / 2F / 3F / 4F / 庭院 / 湖畔，坐标取自 villaMaps 现有家具） */
 export const HS_SPOTS: HsSpot[] = [
   // === B1 地下室（5） ===
   { id: 'b1_vinyl_radio', zone: 'b1', floor: 0, x: 2.3, y: 9.8, r: 2.9, icon: '📻', label: 'B1 听音台后', indoor: true, hint: '附近有微凉的地下室空气，隐约能听到轻微的回声与黑胶底噪' },
@@ -144,6 +145,13 @@ export const HS_SPOTS: HsSpot[] = [
   { id: 'f3_radio', zone: 'f3', floor: 3, x: 2.1, y: 17.4, r: 2.8, icon: '🎶', label: '阁楼黑胶角', indoor: true, hint: '附近有微微的木地板吱呀声和黑胶唱片盒的气息' },
   { id: 'f3_telescope', zone: 'f3', floor: 3, x: 19.6, y: 11.6, r: 2.9, icon: '🔭', label: '天文望远镜旁', indoor: true, hint: '风从很高的地方吹来，隐约有金属支架与夜空的气息' },
   { id: 'f3_rattan_2', zone: 'f3', floor: 3, x: 19.0, y: 17.6, r: 3.0, icon: '🌌', label: '观星露台藤椅后', indoor: true, hint: '耳边有高空微微的风声，抬头仿佛能看见星光' },
+
+  // === 4F 暖木浴室 & 露天泳池露台（5） ===
+  { id: 'f4_hinoki_tub', zone: 'f4', floor: 4, x: 5.8, y: 8.2, r: 3.1, icon: '🛁', label: '桧木泡池与屏风后', indoor: true, hint: '空气湿润温热，飘着淡淡的桧木与柚子浴盐清香' },
+  { id: 'f4_robe_rack', zone: 'f4', floor: 4, x: 9.6, y: 7.4, r: 2.8, icon: '🧺', label: '浴室毛巾浴袍架旁', indoor: true, hint: '附近有松软棉毛巾和香薰蜡烛的暖味，隐约能听见轻柔水声' },
+  { id: 'f4_lounger_1', zone: 'f4', floor: 4, x: 15.2, y: 19.2, r: 3.0, icon: '🏖️', label: '泳池阳伞躺椅下', indoor: false, hint: '耳边有高处微风与泳池水波轻轻晃动的声音，好像闻到冰镇果汁香' },
+  { id: 'f4_planter_2', zone: 'f4', floor: 4, x: 22.0, y: 16.8, r: 2.9, icon: '🪴', label: '泳池露台花箱后', indoor: false, hint: '风里混着热带绿植和清凉水汽的味道，附近有暖暖的串灯微光' },
+  { id: 'f4_elevator_corner', zone: 'f4', floor: 4, x: 11.2, y: 4.8, r: 2.7, icon: '🛗', label: '4F 楼梯电梯转角', indoor: true, hint: '就在顶楼室内与露天水池交界附近，隐约传来水汽与木头香气' },
 
   // === 庭院花房（5） ===
   { id: 'yard_tree_1', zone: 'yard', floor: 'yard', x: 2.3, y: 5.8, r: 2.9, icon: '🌲', label: '庭院松树后', indoor: false, hint: '空气里有清凉的松针香，耳边还有轻微的风声' },
@@ -181,6 +189,7 @@ const SPECTATOR_FLOORS: Array<{ id: FloorId; label: string }> = [
   { id: 1, label: '1F' },
   { id: 2, label: '2F' },
   { id: 3, label: '3F' },
+  { id: 4, label: '4F' },
   { id: 'yard', label: '庭院' },
   { id: 'lake', label: '湖畔' },
 ];
@@ -194,6 +203,13 @@ const WARM_GLOWS: Partial<Record<string, { x: number; y: number; r: number }[]>>
     { x: 19.8, y: 18.4, r: 0.8 }, // 小猪窝夜灯
   ],
   '3': [{ x: 2.2, y: 12.6, r: 1.15 }], // 3F 阁楼壁炉
+  '4': [
+    { x: 8.8, y: 12.6, r: 1.0 }, // 4F 香薰蜡烛台
+    { x: 2.0, y: 12.6, r: 0.85 }, // 4F 镜柜暖光
+    { x: 16.0, y: 10.6, r: 1.25 }, // 4F 泳池底暖灯（北）
+    { x: 19.4, y: 14.4, r: 1.25 }, // 4F 泳池底暖灯（南）
+    { x: 22.2, y: 12.0, r: 0.95 }, // 4F 露台暖光灯
+  ],
   yard: [{ x: 17.7, y: 8.1, r: 1.5 }], // 玻璃花房
   lake: [{ x: 12.6, y: 9.4, r: 1.0 }], // 栈桥暖光灯
 };
@@ -620,7 +636,7 @@ export class HideSeekController {
 
       <div class="hs-sec">
         <div class="hs-sec-title">🎮 游戏模式</div>
-        <label class="hs-opt"><input type="radio" name="hs-mode" value="classic" checked/> 🙈 经典藏身 <em>躲进 33 个固定藏身点</em></label>
+        <label class="hs-opt"><input type="radio" name="hs-mode" value="classic" checked/> 🙈 经典藏身 <em>躲进 ${HS_SPOTS.length} 个固定藏身点</em></label>
         <label class="hs-opt"><input type="radio" name="hs-mode" value="prop_hunt"/> 🪑 家具伪装（Prop Hunt） <em>变身 16 种家具混入房间</em></label>
       </div>
 
@@ -638,7 +654,7 @@ export class HideSeekController {
 
       <div class="hs-sec">
         <div class="hs-sec-title">🗺️ 活动范围</div>
-        <label class="hs-opt"><input type="radio" name="hs-zone" value="all" checked/> 🏡 全庄园开放（B1 · 1F · 2F · 3F · 庭院 · 湖畔，共 ${HS_SPOTS.length} 个藏身点）</label>
+        <label class="hs-opt"><input type="radio" name="hs-zone" value="all" checked/> 🏡 全庄园开放（B1 · 1F · 2F · 3F · 4F · 庭院 · 湖畔，共 ${HS_SPOTS.length} 个藏身点）</label>
         <label class="hs-opt"><input type="radio" name="hs-zone" value="random"/> 🎲 随机抽取 3～4 个区域</label>
       </div>
 
@@ -1682,7 +1698,7 @@ export class HideSeekController {
     const floorBtn = target.closest<HTMLButtonElement>('[data-hs-floor]');
     if (floorBtn?.dataset.hsFloor !== undefined) {
       const raw = floorBtn.dataset.hsFloor;
-      const floor: FloorId = raw === 'yard' || raw === 'lake' ? raw : (Number(raw) as 0 | 1 | 2 | 3);
+      const floor: FloorId = raw === 'yard' || raw === 'lake' ? raw : (Number(raw) as 0 | 1 | 2 | 3 | 4);
       this.setSpectatorFloor(floor);
       return;
     }

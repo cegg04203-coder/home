@@ -11,7 +11,7 @@ export interface CostumeDef {
   bottom: [number, number, number];
   shoes: [number, number, number];
   accent: [number, number, number];
-  pattern: 'hoodie' | 'knit' | 'academy' | 'pajama' | 'coat' | 'xmas_knit' | 'xmas_cape';
+  pattern: 'hoodie' | 'knit' | 'academy' | 'pajama' | 'coat' | 'xmas_knit' | 'xmas_cape' | 'bathrobe';
 }
 
 export const COSTUME_CATALOG: CostumeDef[] = [
@@ -105,6 +105,19 @@ export const COSTUME_CATALOG: CostumeDef[] = [
     shoes: [122, 62, 50],
     accent: [252, 244, 226],
     pattern: 'xmas_cape',
+  },
+  {
+    id: 'white_bathrobe',
+    name: '云朵白色浴袍',
+    tag: '4F 汤屋',
+    desc: '松软纯白棉质浴袍 + 浅米色腰带 + 奶油居家拖鞋',
+    swatch: ['#faf7f2', '#e4d5be', '#f0e6d2'],
+    top: [248, 245, 238],
+    inner: [232, 222, 206],
+    bottom: [244, 240, 232],
+    shoes: [228, 212, 186],
+    accent: [216, 198, 170],
+    pattern: 'bathrobe',
   },
 ];
 
@@ -311,6 +324,17 @@ export class CostumeSpriteBaker {
                 } else if (zone === 'top' && ly <= neckY + 7 && cx <= 3) {
                   // Pine-green ribbon bow with tiny gold bell at center
                   target = ly === neckY + 5 && cx <= 1 ? [246, 206, 98] : def.inner;
+                }
+              } else if (def.pattern === 'bathrobe') {
+                if (zone === 'top' && ly >= neckY && ly <= neckY + 6 && cx <= 3) {
+                  // Fluffy V-neck spa bathrobe lapel collar
+                  target = def.inner;
+                } else if (zone === 'top' && ly >= neckY + 11 && ly <= neckY + 13) {
+                  // Soft oatmeal waist sash belt
+                  target = def.accent;
+                } else if (zone === 'bottom' && cx <= 1 && ly % 2 === 0) {
+                  // Subtle vertical robe fold seam
+                  target = def.inner;
                 }
               }
             } else if (def.pattern === 'pajama' && (zone === 'top' || zone === 'bottom')) {

@@ -877,7 +877,7 @@ export class VillaFeatureModals {
     });
   }
 
-  // === A. 6-Zone Villa Elevator & Outdoor Area Switcher (B1 / 湖畔 / 庭院 / 1F / 2F / 3F) ===
+  // === A. 7-Zone Villa Elevator & Outdoor Area Switcher (B1 / 湖畔 / 庭院 / 1F / 2F / 3F / 4F) ===
   public openElevator(): void {
     this.currentModal = 'elevator';
     this.overlay.classList.remove('hidden');
@@ -891,7 +891,7 @@ export class VillaFeatureModals {
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🏡 别墅楼层与户外区域导航（B1 / 湖畔 / 庭院 / 1F / 2F / 3F）</h3>
+        <h3>🏡 别墅楼层与户外区域导航（B1 / 湖畔 / 庭院 / 1F / 2F / 3F / 4F）</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
       <p class="modal-desc">选择目标楼层或直接前往庭院花房、湖畔栈桥与萤火虫林地（联机伙伴将实时看到你的位置，开启跟随可自动同往）。</p>

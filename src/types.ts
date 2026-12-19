@@ -1,7 +1,7 @@
 import type { FoodId } from './data/foodCatalog';
 
-/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 'yard' = 户外庭院, 'lake' = 户外湖畔栈桥 */
-export type FloorId = 0 | 1 | 2 | 3 | 'yard' | 'lake';
+/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 4 = 4F (顶层浴室与泳池露台), 'yard' = 户外庭院, 'lake' = 户外湖畔栈桥 */
+export type FloorId = 0 | 1 | 2 | 3 | 4 | 'yard' | 'lake';
 
 export function formatFloorCode(floor: FloorId): string {
   if (floor === 'yard') return '庭院';
@@ -43,7 +43,8 @@ export type CostumeId =
   | 'cozy_pajamas'
   | 'holiday_coat'
   | 'xmas_knit'
-  | 'xmas_cape';
+  | 'xmas_cape'
+  | 'white_bathrobe';
 
 export type ChristmasMode = 'auto' | 'on' | 'off' | 'eve' | 'day';
 export type HeadAccessory = 'none' | 'santa_hat' | 'reindeer_antlers';
@@ -83,6 +84,12 @@ export interface PlayerState {
   headAccessory?: HeadAccessory;
   /** Whether sleeping player is tucked under the 2F double bed quilt (default true) */
   blanketCovered?: boolean;
+  /** Whether player is currently wading/swimming in the 4F rooftop pool */
+  inPool?: boolean;
+  /** Whether player is currently soaking inside the 4F hinoki bathtub */
+  inBath?: boolean;
+  /** Whether player is wearing the 4F spa white bathrobe (auto-restored when leaving 4F) */
+  wearingBathrobe?: boolean;
   floor: FloorId;
   x: number;
   y: number;
@@ -465,7 +472,12 @@ export type InteractionKind =
   | 'sparklers'
   | 'turtle_soup'
   | 'mastermind'
-  | 'piglet';
+  | 'piglet'
+  | 'bathtub'
+  | 'bathrobe_rack'
+  | 'pool_ladder'
+  | 'juice_table'
+  | 'shower';
 
 export interface SeatSlot {
   id: string;

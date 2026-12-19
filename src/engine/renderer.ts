@@ -45,7 +45,24 @@ import { createDefaultTreeConfig } from '../data/xmasTreeData';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker } from './costumeBaker';
 import { drawPixelFood } from './foodRenderer';
-import { getFloorMap, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
+import {
+  drawAromaCandles,
+  drawBathScreen,
+  drawBathShower,
+  drawBathVanity,
+  drawBathrobeRack,
+  drawHinokiTub,
+  drawHinokiTubFrontRim,
+  drawLaundryBasket,
+  drawPlanterBox,
+  drawPoolDynamic,
+  drawPoolLadder,
+  drawPoolLounger,
+  drawPoolSideTable,
+  drawPoolUmbrella,
+  drawSwimRing,
+} from './bathPoolRenderer';
+import { getFloorMap, isPointInPool, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { getChristmasFestivalPhase, isChristmasActive, type FestivalPhase } from '../systems/calendar';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
 
@@ -75,9 +92,22 @@ export interface Particle {
   vy: number;
   life: number;
   maxLife: number;
-  kind: 'heart' | 'sparkle' | 'confetti' | 'zzz' | 'star' | 'snowflake' | 'firework' | 'note';
+  kind:
+    | 'heart'
+    | 'sparkle'
+    | 'confetti'
+    | 'zzz'
+    | 'star'
+    | 'snowflake'
+    | 'firework'
+    | 'note'
+    | 'steam'
+    | 'bubble'
+    | 'ripple'
+    | 'splash';
   color?: string;
   noteChar?: string;
+  size?: number;
 }
 
 interface ShootingStar {
@@ -118,6 +148,7 @@ export class VillaRenderer {
   public camY = 0;
   public zoom = 1.92;
   public fadeAlpha = 0;
+  public showerOn4F = true;
 
   public elevatorVis: ElevatorVisualState = {
     doorOpen: 0,
@@ -368,6 +399,81 @@ export class VillaRenderer {
       this.spawnShootingStar();
     }
 
+    // 4F cozy hinoki tub rising white steam + soaking bubbles + pool walk ripples/splashes!
+    if (currentFloor === 4) {
+      if (Math.random() < dt * 2.8) {
+        const tubIso = tileToIso(5.8, 8.2);
+        this.particles.push({
+          x: tubIso.x + (Math.random() - 0.5) * 64,
+          y: tubIso.y - 20 + (Math.random() - 0.5) * 10,
+          vx: (Math.random() - 0.5) * 8,
+          vy: -14 - Math.random() * 10,
+          life: 0,
+          maxLife: 2.2 + Math.random() * 0.8,
+          kind: 'steam',
+          size: 7 + Math.random() * 6,
+        });
+      }
+      if (this.showerOn4F && Math.random() < dt * 1.6) {
+        const shIso = tileToIso(2.0, 6.4);
+        this.particles.push({
+          x: shIso.x + (Math.random() - 0.5) * 26,
+          y: shIso.y - 24,
+          vx: (Math.random() - 0.5) * 6,
+          vy: -12 - Math.random() * 6,
+          life: 0,
+          maxLife: 1.8,
+          kind: 'steam',
+          size: 6 + Math.random() * 5,
+        });
+      }
+      for (const p of players) {
+        if (p.floor !== 4) continue;
+        const inTub = p.inBath || p.seatId === 'f4_tub_left' || p.seatId === 'f4_tub_right';
+        if (inTub && Math.random() < dt * 2.2) {
+          const iso = tileToIso(p.x, p.y);
+          this.particles.push({
+            x: iso.x + (Math.random() - 0.5) * 22,
+            y: iso.y - 52 + (Math.random() - 0.5) * 8,
+            vx: (Math.random() - 0.5) * 12,
+            vy: -20 - Math.random() * 12,
+            life: 0,
+            maxLife: 1.4 + Math.random() * 0.5,
+            kind: 'bubble',
+            size: 3.5 + Math.random() * 2.5,
+          });
+        }
+        const wading = p.inPool || isPointInPool(4, p.x, p.y);
+        if (wading && p.pose === 'walk') {
+          const iso = tileToIso(p.x, p.y);
+          if (Math.random() < dt * 4.5) {
+            this.particles.push({
+              x: iso.x + (Math.random() - 0.5) * 14,
+              y: iso.y - 8,
+              vx: 0,
+              vy: 0,
+              life: 0,
+              maxLife: 0.9,
+              kind: 'ripple',
+              size: 16,
+            });
+          }
+          if (Math.random() < dt * 7.0) {
+            this.particles.push({
+              x: iso.x + (Math.random() - 0.5) * 18,
+              y: iso.y - 12,
+              vx: (Math.random() - 0.5) * 34,
+              vy: -26 - Math.random() * 18,
+              life: 0,
+              maxLife: 0.45,
+              kind: 'splash',
+              size: 2.5,
+            });
+          }
+        }
+      }
+    }
+
     for (let i = this.shootingStars.length - 1; i >= 0; i--) {
       const s = this.shootingStars[i];
       s.life += dt;
@@ -393,7 +499,9 @@ export class VillaRenderer {
       } else if (p.kind === 'firework') {
         p.vx *= 1 - 1.4 * dt;
         p.vy += 68 * dt;
-      } else if (p.kind === 'heart' || p.kind === 'snowflake' || p.kind === 'note') {
+      } else if (p.kind === 'splash') {
+        p.vy += 110 * dt;
+      } else if (p.kind === 'heart' || p.kind === 'snowflake' || p.kind === 'note' || p.kind === 'steam' || p.kind === 'bubble') {
         p.x += Math.sin(timeSec * 4 + i) * 7 * dt;
       }
     }
@@ -477,6 +585,9 @@ export class VillaRenderer {
       }
       for (const win of map.windows) {
         this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
+      }
+      if (floor === 4) {
+        drawPoolDynamic(ctx, world.timeOfDay, effectiveWeather, timeSec);
       }
     }
 
@@ -575,6 +686,39 @@ export class VillaRenderer {
           } else if (furn.spriteKey === 'garden_plot') {
             const plot = world.gardenPlots.find((p) => p.plotIndex === furn.plotIndex);
             box = drawGardenPlot(ctx, iso, plot, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'hinoki_tub') {
+            const tubOccupied =
+              localPlayer.seatId === 'f4_tub_left' ||
+              localPlayer.seatId === 'f4_tub_right' ||
+              (remotePlayer?.floor === 4 &&
+                (remotePlayer.seatId === 'f4_tub_left' || remotePlayer.seatId === 'f4_tub_right'));
+            box = drawHinokiTub(ctx, iso, isHighlighted, timeSec);
+            drawQueue.push({
+              footY: iso.y + 18,
+              draw: () => drawHinokiTubFrontRim(ctx, iso, timeSec, Boolean(tubOccupied)),
+            });
+          } else if (furn.spriteKey === 'bath_shower') {
+            box = drawBathShower(ctx, iso, this.showerOn4F, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'bath_vanity') {
+            box = drawBathVanity(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'bathrobe_rack') {
+            box = drawBathrobeRack(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'aroma_candles') {
+            box = drawAromaCandles(ctx, iso, timeSec);
+          } else if (furn.spriteKey === 'laundry_basket') {
+            box = drawLaundryBasket(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'bath_screen') {
+            box = drawBathScreen(ctx, iso);
+          } else if (furn.spriteKey === 'pool_ladder') {
+            box = drawPoolLadder(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'pool_lounger') {
+            box = drawPoolLounger(ctx, iso, Boolean(furn.flipX), isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'pool_umbrella') {
+            box = drawPoolUmbrella(ctx, iso, timeSec);
+          } else if (furn.spriteKey === 'pool_side_table') {
+            box = drawPoolSideTable(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'planter_box') {
+            box = drawPlanterBox(ctx, iso, isHighlighted, timeSec);
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
             // Subtle festive pine garland on 1F living room fireplace mantel when Christmas is active!
@@ -733,11 +877,12 @@ export class VillaRenderer {
       });
     }
 
-    // Balcony / Stargazing Terrace balustrade railing on 2F & 3F
+    // Balcony / Stargazing Terrace balustrade railing on 2F, 3F & 4F
     if (map.hasBalconyRailing) {
+      const railStartY = floor === 4 ? 5.6 : floor === 3 ? 9.0 : 15.2;
       drawQueue.push({
         footY: tileToIso(23.2, 23.2).y + 20,
-        draw: () => this.drawBalconyRailing(ctx, floor === 3 ? 9.0 : 15.2),
+        draw: () => this.drawBalconyRailing(ctx, railStartY),
       });
     }
 
@@ -769,15 +914,16 @@ export class VillaRenderer {
       this.drawOutdoorWeatherOverlay(ctx, effectiveWeather, timeSec);
     }
     if (map.hasStringLights) {
-      this.drawTerraceStringLights(ctx, timeSec, world.timeOfDay, xmasOn);
+      this.drawTerraceStringLights(ctx, timeSec, world.timeOfDay, xmasOn, floor === 4 ? 5.8 : 9.2);
     } else if (floor === 2 && xmasOn) {
       this.drawBalconyHolidayLights(ctx, timeSec, world.timeOfDay);
     }
     if (floor === 3 && this.shootingStars.length > 0) {
       this.drawShootingStars(ctx);
     }
-    if ((floor === 2 || floor === 3) && effectiveWeather !== 'clear') {
-      this.drawBalconyWeatherOverlay(ctx, effectiveWeather, timeSec, floor === 3 ? 9.0 : 15.2);
+    if ((floor === 2 || floor === 3 || floor === 4) && effectiveWeather !== 'clear') {
+      const wStartY = floor === 4 ? 5.6 : floor === 3 ? 9.0 : 15.2;
+      this.drawBalconyWeatherOverlay(ctx, effectiveWeather, timeSec, wStartY);
     }
     this.drawParticles(ctx);
 
@@ -955,11 +1101,11 @@ export class VillaRenderer {
     const left = tileToIso(0, MAP_ROWS);
     const right = tileToIso(MAP_COLS, 0);
 
-    // Rich wall tones per floor (warm moody espresso-terracotta for private B1 cellar!)
-    const plasterL = map.isBasement ? '#715546' : map.floor === 3 ? '#e8dac2' : '#efe2cc';
-    const plasterR = map.isBasement ? '#7c5f4e' : map.floor === 3 ? '#efe2cb' : '#f5ebd8';
-    const wainscotL = map.isBasement ? '#4b3324' : map.floor === 3 ? '#a97748' : '#c3905e';
-    const wainscotR = map.isBasement ? '#563b2a' : map.floor === 3 ? '#b78452' : '#ce9b67';
+    // Rich wall tones per floor (warm moody espresso-terracotta for private B1 cellar, serene hinoki cream for 4F spa!)
+    const plasterL = map.isBasement ? '#715546' : map.floor === 4 ? '#f2eadb' : map.floor === 3 ? '#e8dac2' : '#efe2cc';
+    const plasterR = map.isBasement ? '#7c5f4e' : map.floor === 4 ? '#f6efe2' : map.floor === 3 ? '#efe2cb' : '#f5ebd8';
+    const wainscotL = map.isBasement ? '#4b3324' : map.floor === 4 ? '#c99b68' : map.floor === 3 ? '#a97748' : '#c3905e';
+    const wainscotR = map.isBasement ? '#563b2a' : map.floor === 4 ? '#d4a673' : map.floor === 3 ? '#b78452' : '#ce9b67';
 
     this.drawWallPlane(ctx, top, left, plasterL, wainscotL, map.isBasement ? '#3b261a' : '#8e613a', '#352014');
     this.drawWallPlane(ctx, top, right, plasterR, wainscotR, map.isBasement ? '#442c1e' : '#9b6b40', '#352014');
@@ -1420,7 +1566,7 @@ export class VillaRenderer {
           if (tx >= z.x && tx < z.x + z.w && ty >= z.y && ty < z.y + z.h) {
             if (z.kind === 'aged_wood') {
               tileCanvas = agedWood[(tx * 5 + ty * 3) % agedWood.length];
-            } else if (z.kind === 'kitchen_tile') {
+            } else if (z.kind === 'kitchen_tile' || z.kind === 'bath_tile') {
               tileCanvas = kitchen[(tx + ty) & 1];
             } else if (z.kind === 'balcony_deck') {
               tileCanvas = balcony;
@@ -1429,8 +1575,8 @@ export class VillaRenderer {
         }
         ctx.drawImage(tileCanvas, dx, dy);
 
-        const balconyStartY = map.floor === 3 ? 9 : 15;
-        if ((map.floor === 2 || map.floor === 3) && tx >= 13 && ty >= balconyStartY) {
+        const balconyStartY = map.floor === 4 ? 5.6 : map.floor === 3 ? 9 : 15;
+        if ((map.floor === 2 || map.floor === 3 || map.floor === 4) && tx >= 12.5 && ty >= balconyStartY) {
           if (world.weather === 'snow') {
             ctx.fillStyle = 'rgba(244, 250, 255, 0.25)';
             ctx.beginPath();
@@ -1471,6 +1617,7 @@ export class VillaRenderer {
       rug_study: { outer: '#526b5c', inner: '#e8dec9', accent: '#c98e4c' },
       rug_cellar: { outer: '#87433a', inner: '#cbb596', accent: '#b37a42' },
       rug_nook: { outer: '#5e6b52', inner: '#d4c3a4', accent: '#b87f47' },
+      rug_bath: { outer: '#7ca3a0', inner: '#f3eee2', accent: '#c9a675' },
       gallery_runner: { outer: '#a66246', inner: '#ebd9be', accent: '#d69c5e' },
     };
     const st = styleMap[zone.kind] || styleMap.rug_living;
@@ -1860,7 +2007,7 @@ export class VillaRenderer {
     ctx.fillRect(-23, -130, 46, 11);
 
     // Up arrow (left of floor code)
-    const upLit = movingUp || (!this.elevatorVis.moving && floor !== 3 && highlighted);
+    const upLit = movingUp || (!this.elevatorVis.moving && floor !== 4 && highlighted);
     ctx.fillStyle = upLit ? '#ffe588' : 'rgba(180, 130, 74, 0.35)';
     ctx.beginPath();
     ctx.moveTo(-17, -128);
@@ -2604,6 +2751,13 @@ export class VillaRenderer {
     const isFloorPicnicSit =
       player.pose === 'sit' &&
       (player.seatId === 'lake_picnic_left' || player.seatId === 'lake_picnic_right');
+    const isInTub =
+      Boolean(player.inBath) ||
+      player.seatId === 'f4_tub_left' ||
+      player.seatId === 'f4_tub_right';
+    const isInPool =
+      !isInTub &&
+      (Boolean(player.inPool) || isPointInPool(map.floor, player.x, player.y));
 
     if (player.seatId) {
       for (const f of map.furniture) {
@@ -2668,6 +2822,15 @@ export class VillaRenderer {
           targetCtx.fillRect(kx - 12, ky - 3, 24, 6);
           targetCtx.fillStyle = '#f5ead6';
           targetCtx.fillRect(kx - 4, ky - 1, 8, 3);
+        } else if (isInTub) {
+          // Clip lower body neatly beneath the warm hinoki tub water surface!
+          const clipH = Math.round(ch * 0.62);
+          targetCtx.save();
+          targetCtx.beginPath();
+          targetCtx.rect(dx - 6, dy - 6, cw + 12, clipH);
+          targetCtx.clip();
+          targetCtx.drawImage(posesSheet, col * cw, 0, cw, ch, dx, dy, cw, ch);
+          targetCtx.restore();
         } else {
           targetCtx.drawImage(posesSheet, col * cw, 0, cw, ch, dx, dy, cw, ch);
         }
@@ -2679,7 +2842,20 @@ export class VillaRenderer {
         const ch = manifest.cellH;
         const dx = Math.round(iso.x - cw * 0.5 + offX);
         const dy = Math.round(iso.y - manifest.footY + bob + offY);
-        targetCtx.drawImage(walkSheet, col * cw, row * ch, cw, ch, dx, dy, cw, ch);
+        if (isInPool) {
+          // Half-body submerged swimming pose with adorable inflatable swim ring & ripples!
+          const swimBob = Math.sin(timeSec * 3.8) * 1.4;
+          const clipH = Math.round(ch * 0.66);
+          targetCtx.save();
+          targetCtx.beginPath();
+          targetCtx.rect(dx - 8, dy - 6 + swimBob, cw + 16, clipH);
+          targetCtx.clip();
+          targetCtx.drawImage(walkSheet, col * cw, row * ch, cw, ch, dx, dy + swimBob, cw, ch);
+          targetCtx.restore();
+          drawSwimRing(targetCtx, iso, timeSec);
+        } else {
+          targetCtx.drawImage(walkSheet, col * cw, row * ch, cw, ch, dx, dy, cw, ch);
+        }
       }
 
       // Optional festive head accessory (Santa hat OR Reindeer Antlers headband!) layered cleanly above original hair
@@ -2707,7 +2883,7 @@ export class VillaRenderer {
       targetCtx.restore();
     };
 
-    if (player.pose !== 'sleep') {
+    if (player.pose !== 'sleep' && !isInPool && !isInTub) {
       ctx.fillStyle = 'rgba(42, 24, 12, 0.28)';
       ctx.beginPath();
       ctx.ellipse(iso.x + offX, iso.y - 1 + offY, 15, 7, 0, 0, Math.PI * 2);
@@ -3011,10 +3187,11 @@ export class VillaRenderer {
     ctx: CanvasRenderingContext2D,
     timeSec: number,
     tod: TimeOfDay,
-    xmasOn = false
+    xmasOn = false,
+    startY = 9.2
   ): void {
-    const a = tileToIso(13.2, 9.2);
-    const b = tileToIso(23.2, 9.2);
+    const a = tileToIso(13.2, startY);
+    const b = tileToIso(23.2, startY);
     const c = tileToIso(23.2, 22.8);
     const h = 82;
 
@@ -3194,6 +3371,33 @@ export class VillaRenderer {
       } else if (p.kind === 'confetti') {
         ctx.fillStyle = p.color || '#f6c85f';
         ctx.fillRect(Math.round(p.x), Math.round(p.y), 4, 4);
+      } else if (p.kind === 'steam') {
+        const r = (p.size ?? 8) * (0.9 + (p.life / p.maxLife) * 0.9);
+        ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.42).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, r, r * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'bubble') {
+        const r = p.size ?? 4;
+        ctx.strokeStyle = 'rgba(220, 248, 255, 0.9)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(Math.round(p.x - r * 0.45), Math.round(p.y - r * 0.45), 1.5, 1.5);
+      } else if (p.kind === 'ripple') {
+        const rx = (p.size ?? 14) + (p.life / p.maxLife) * 20;
+        ctx.strokeStyle = `rgba(235, 253, 255, ${(alpha * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, rx, rx * 0.44, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'splash') {
+        ctx.fillStyle = '#e0f8ff';
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 2.5, 2.5);
       } else {
         ctx.fillStyle = '#fff2a8';
         ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3);

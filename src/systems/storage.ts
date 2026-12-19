@@ -42,6 +42,7 @@ const VALID_COSTUMES: CostumeId[] = [
   'holiday_coat',
   'xmas_knit',
   'xmas_cape',
+  'white_bathrobe',
 ];
 
 export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [

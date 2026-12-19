@@ -33,6 +33,8 @@ export function detectPolaroidSceneName(
       return isId ? '2F Kamar & Galeri' : '2F · 主卧画廊';
     case 3:
       return isId ? '3F Loteng Bintang' : '3F · 星空阁楼';
+    case 4:
+      return isId ? '4F Kolam & Kamar Mandi' : '4F · 浴室与泳池露台';
     case 'yard':
       return isId ? 'Halaman Villa' : '户外庭院';
     case 'lake':

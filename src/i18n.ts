@@ -55,6 +55,7 @@ export function formatFloorName(floor: FloorId): string {
     1: ['1F 客厅', '1F Ruang Tamu'],
     2: ['2F 主卧画廊', '2F Kamar & Galeri'],
     3: ['3F 阁楼露台', '3F Loteng & Teras'],
+    4: ['4F 露台泳池', '4F Kolam & Kamar Mandi'],
     yard: ['庭院花房', 'Taman & Kaca'],
     lake: ['湖畔林地', 'Danau & Hutan'],
   };
@@ -104,4 +105,11 @@ export const HUD_TEXT = {
   chat: () => tx('聊天', 'Obrolan'),
   emote: () => tx('表情', 'Emote'),
   roomModalTitle: () => tx('联机房间与小屋存档', 'Ruang & Simpanan Vila'),
+  bathrobeOn: () => tx('已换上白色浴袍，暖呼呼的～', 'Sudah memakai jubah mandi putih yang hangat~'),
+  bathrobeOff: () => tx('已脱下浴袍，换回原本穿搭', 'Sudah melepas jubah mandi dan kembali ke pakaian semula'),
+  poolEnter: () => tx('噗通～走进温润清澈的泳池啦！', 'Byur~ Masuk ke kolam atap yang jernih!'),
+  poolExit: () => tx('已从泳池上岸，记得披条毛巾哦', 'Sudah naik dari kolam, jangan lupa handuk ya'),
+  tubSoak: () => tx('泡进桧木热水池，浑身都放松下来了 🫧', 'Berendam di bak hinoki hangat, rileks sekali 🫧'),
+  juiceSip: () => tx('喝了一口冰镇果饮，酸甜清爽 🍹', 'Menyeruput jus dingin yang segar 🍹'),
+  loungerRest: () => tx('躺在露台躺椅吹着微风喝果汁，好治愈～', 'Bersantai di kursi malas teras sambil minum jus~'),
 };

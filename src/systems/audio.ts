@@ -449,6 +449,71 @@ export class CozyAudioEngine {
     });
   }
 
+  public playWaterSplash(entering = true): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const dur = entering ? 0.38 : 0.24;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (1 - t * 0.45);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(entering ? 1200 : 880, now);
+    bp.frequency.exponentialRampToValueAtTime(entering ? 420 : 1400, now + dur);
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain!);
+    src.start(now);
+    // Soft bubble plop chime
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(entering ? 340 : 480, now + 0.04);
+    osc.frequency.exponentialRampToValueAtTime(entering ? 620 : 720, now + 0.15);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now + 0.04);
+    og.gain.linearRampToValueAtTime(0.075, now + 0.06);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(og);
+    og.connect(this.masterGain!);
+    osc.start(now + 0.04);
+    osc.stop(now + 0.19);
+  }
+
+  public playBathSoak(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    // Gentle warm bubble cascade
+    [390, 510, 640, 790, 920].forEach((f, i) => {
+      const t0 = now + i * 0.085;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.38, t0 + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.065, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.13);
+    });
+    this.playWaterSplash(true);
+  }
+
   public playElevatorDoorSlide(opening = true): void {
     const ctx = this.ensureContext();
     if (this.state.masterMute) return;
