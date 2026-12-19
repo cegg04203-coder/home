@@ -257,30 +257,6 @@ export class CozyAudioEngine {
     });
   }
 
-  /** 捉迷藏心跳雷达：低频「咚、咚」双拍，level 越高越响 */
-  public playHeartbeat(level = 1): void {
-    const ctx = this.ensureContext();
-    if (this.state.masterMute) return;
-    const now = ctx.currentTime;
-    const vol = 0.16 + Math.min(3, Math.max(1, level)) * 0.07;
-    [0, 0.17].forEach((offset, idx) => {
-      const t = now + offset;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(idx === 0 ? 72 : 62, t);
-      osc.frequency.exponentialRampToValueAtTime(40, t + 0.16);
-      const g = ctx.createGain();
-      const peak = idx === 0 ? vol : vol * 0.72;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(peak, t + 0.018);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-      osc.connect(g);
-      g.connect(this.masterGain!);
-      osc.start(t);
-      osc.stop(t + 0.22);
-    });
-  }
-
   /** 捉迷藏「小动静」：两声俏皮猫叫 */
   public playMeow(): void {
     const ctx = this.ensureContext();

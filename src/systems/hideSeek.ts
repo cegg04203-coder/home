@@ -4,12 +4,12 @@ import type { FloorId, PlayerState } from '../types';
  * 🙈 别墅捉迷藏（Hide & Seek）双人联机小游戏
  *
  * 权威模型：躲藏方（Hider）客户端是本局唯一知道藏身点的一方，
- * 负责阶段切换（躲藏 → 搜寻 → 结算）、定时线索、心跳雷达等级与搜查判定。
- * 寻找方（Seeker）只收到「阶段 / 准备状态 / 线索文本 / 心跳等级 / 搜查结果 / 干扰音效」，
- * 永远拿不到藏身点 ID 与实时坐标，直到被找到或倒计时结束才揭晓。
+ * 负责阶段切换（躲藏 → 搜寻 → 结算）、定时线索与搜查判定。
+ * 寻找方（Seeker）只收到「阶段 / 准备状态 / 线索文本 / 搜查结果 / 干扰音效」，
+ * 永远拿不到藏身点 ID 与实时坐标，直到被找到、机会耗尽或倒计时结束才揭晓。
  */
 
-export type HsZoneId = 'f1' | 'f2' | 'yard' | 'lake';
+export type HsZoneId = 'b1' | 'f1' | 'f2' | 'f3' | 'yard' | 'lake';
 export type HsPhase = 'idle' | 'hiding' | 'seeking' | 'result';
 export type HsSlot = 'host' | 'guest';
 
@@ -31,7 +31,6 @@ export type HideSeekMsg =
   | { k: 'ready_state'; gameId: string; hidden: boolean }
   | { k: 'seek_start'; gameId: string; seekMs: number }
   | { k: 'hint'; gameId: string; n: 1 | 2; text: string }
-  | { k: 'beat'; gameId: string; level: 0 | 1 | 2 | 3 }
   | { k: 'check'; gameId: string; spotId: string }
   | { k: 'check_result'; gameId: string; spotId: string; found: boolean }
   | { k: 'noise'; gameId: string; sound: 'meow' | 'musicbox'; sameFloor: boolean }
@@ -39,6 +38,7 @@ export type HideSeekMsg =
       k: 'end';
       gameId: string;
       winner: 'seeker' | 'hider';
+      endReason?: 'found' | 'timeout' | 'exhausted';
       spotId: string | null;
       seekMs: number;
       checks: number;
@@ -62,29 +62,62 @@ export interface HsSpot {
 }
 
 export const HS_ZONE_LABELS: Record<HsZoneId, string> = {
+  b1: '🍷 B1 地下室',
   f1: '🛋️ 1F 客厅与厨房',
   f2: '🛏️ 2F 主卧与书房',
+  f3: '🔭 3F 阁楼与露台',
   yard: '🌿 庭院花房',
   lake: '🌊 湖畔林地',
 };
 
-/** 15 个预设固定藏身点（坐标取自 villaMaps 现有家具，半径略大于原交互半径） */
+const ALL_HS_ZONES: HsZoneId[] = ['b1', 'f1', 'f2', 'f3', 'yard', 'lake'];
+
+/** 33 个全庄园固定藏身点（覆盖 B1 / 1F / 2F / 3F / 庭院 / 湖畔，坐标取自 villaMaps 现有家具） */
 export const HS_SPOTS: HsSpot[] = [
-  { id: 'f1_fridge', zone: 'f1', floor: 1, x: 1.9, y: 12.6, r: 3.0, icon: '🧊', label: '1F 冰箱旁', indoor: true, hint: '隐约听到冰箱压缩机「嗡——」的低鸣，还有牛奶和蛋糕的甜香' },
-  { id: 'f1_sofa', zone: 'f1', floor: 1, x: 13.8, y: 10.3, r: 3.1, icon: '🛋️', label: '壁炉沙发后', indoor: true, hint: '隐约听到壁炉柴火噼啪作响，暖烘烘的' },
-  { id: 'f1_xmas_tree', zone: 'f1', floor: 1, x: 16.8, y: 7.4, r: 3.1, icon: '🎄', label: '圣诞树后', indoor: true, hint: '好像有彩灯一闪一闪，空气里飘着松针清香' },
-  { id: 'f1_pig_pen', zone: 'f1', floor: 1, x: 19.8, y: 18.4, r: 3.1, icon: '🐷', label: '小猪窝旁', indoor: true, hint: '附近传来小猪均匀的小呼噜，还有干草的味道' },
-  { id: 'f1_dining_table', zone: 'f1', floor: 1, x: 8.8, y: 18.8, r: 3.1, icon: '🍽️', label: '餐桌底下', indoor: true, hint: '附近飘着饭菜香，还有木椅子吱呀的声音' },
-  { id: 'f2_double_bed', zone: 'f2', floor: 2, x: 5.0, y: 11.2, r: 3.5, icon: '🛏️', label: '2F 双人床底', indoor: true, hint: '附近有柔软被褥和薰衣草枕头的味道' },
-  { id: 'f2_bookshelf', zone: 'f2', floor: 2, x: 13.4, y: 11.4, r: 3.0, icon: '📚', label: '书房书架后', indoor: true, hint: '附近有浓浓的书香，好像还有纸页轻轻翻动' },
-  { id: 'f2_study_desk', zone: 'f2', floor: 2, x: 18.6, y: 12.2, r: 3.0, icon: '🖋️', label: '书房书桌下', indoor: true, hint: '附近有墨水与台灯的暖光，密码箱好像在滴答作响' },
-  { id: 'f2_rattan_1', zone: 'f2', floor: 2, x: 16.2, y: 18.6, r: 3.2, icon: '🪑', label: '2F 阳台藤椅后', indoor: true, hint: '好像有风吹过阳台纱帘，还能闻到远处的花草气息' },
-  { id: 'yard_plot_1', zone: 'yard', floor: 'yard', x: 19.2, y: 6.2, r: 2.9, icon: '🌷', label: '庭院玻璃花房', indoor: false, hint: '附近有浓浓的花草气息，玻璃上还凝着小水珠' },
-  { id: 'yard_swing', zone: 'yard', floor: 'yard', x: 5.6, y: 12.2, r: 3.4, icon: '🪢', label: '木藤秋千后', indoor: false, hint: '好像听到绳子吱呀吱呀地轻轻摇晃' },
-  { id: 'yard_log_bench', zone: 'yard', floor: 'yard', x: 4.6, y: 18.8, r: 3.0, icon: '🔥', label: '篝火木凳旁', indoor: false, hint: '隐约有篝火的烟熏味和烤棉花糖的甜香' },
-  { id: 'lake_reeds', zone: 'lake', floor: 'lake', x: 12.4, y: 14.8, r: 2.9, icon: '🌾', label: '湖畔芦苇丛', indoor: false, hint: '好像在有水声的地方，芦苇沙沙作响' },
-  { id: 'lake_tree_hollow', zone: 'lake', floor: 'lake', x: 4.4, y: 4.2, r: 3.3, icon: '🌳', label: '湖畔老树洞', indoor: false, hint: '附近有青苔和树皮的味道，还有啄木鸟笃笃声' },
-  { id: 'lake_picnic_basket', zone: 'lake', floor: 'lake', x: 7.9, y: 16.7, r: 3.0, icon: '🧺', label: '野餐篮旁', indoor: false, hint: '附近有三明治与果酱的香味，远处还有轻轻的水声' },
+  // === B1 地下室（5） ===
+  { id: 'b1_vinyl_radio', zone: 'b1', floor: 0, x: 2.3, y: 9.8, r: 2.9, icon: '📻', label: 'B1 听音台后', indoor: true, hint: '附近有微凉的地下室空气，隐约能听到轻微的回声与黑胶底噪' },
+  { id: 'b1_plant_left', zone: 'b1', floor: 0, x: 2.2, y: 16.4, r: 2.8, icon: '🪴', label: 'B1 绿植阴角', indoor: true, hint: '空气微凉安静，隐约能听到轻微的回声与泥土气息' },
+  { id: 'b1_shelf_l', zone: 'b1', floor: 0, x: 14.4, y: 4.2, r: 2.9, icon: '🗄️', label: 'B1 典藏储物架后', indoor: true, hint: '附近有微凉的木桶与旧储物间气息，好像还有轻轻的回声' },
+  { id: 'b1_shelf_r', zone: 'b1', floor: 0, x: 21.1, y: 4.6, r: 2.9, icon: '📦', label: 'B1 收纳架阴影', indoor: true, hint: '周围有淡淡的纸箱与旧木架味道，隐约能听到轻微回声' },
+  { id: 'b1_secret_sofa', zone: 'b1', floor: 0, x: 16.6, y: 15.2, r: 3.1, icon: '🛋️', label: 'B1 秘密沙发后', indoor: true, hint: '附近有深色木地板的微凉气息，安静得能听到轻轻的回声' },
+
+  // === 1F 客厅 & 厨房（7） ===
+  { id: 'f1_radio', zone: 'f1', floor: 1, x: 1.9, y: 5.5, r: 2.7, icon: '📻', label: '玄关收音机旁', indoor: true, hint: '玄关处飘着淡淡的白噪音，好像离大门不远' },
+  { id: 'f1_fridge', zone: 'f1', floor: 1, x: 1.9, y: 12.6, r: 2.8, icon: '🧊', label: '1F 冰箱旁', indoor: true, hint: '隐约听到冰箱压缩机「嗡——」的低鸣，还有牛奶和蛋糕的甜香' },
+  { id: 'f1_cake_counter', zone: 'f1', floor: 1, x: 2.4, y: 17.0, r: 2.7, icon: '🧁', label: '烘焙料理台下', indoor: true, hint: '附近飘着黄油与烤面包的甜香，好像就在料理台附近' },
+  { id: 'f1_dining_table', zone: 'f1', floor: 1, x: 8.8, y: 18.8, r: 2.9, icon: '🍽️', label: '餐桌底下', indoor: true, hint: '附近飘着饭菜香，还有木椅子吱呀的声音' },
+  { id: 'f1_sofa', zone: 'f1', floor: 1, x: 13.8, y: 10.3, r: 3.0, icon: '🛋️', label: '壁炉沙发后', indoor: true, hint: '隐约听到壁炉柴火噼啪作响，暖烘烘的' },
+  { id: 'f1_xmas_tree', zone: 'f1', floor: 1, x: 16.8, y: 7.4, r: 2.9, icon: '🎄', label: '圣诞树后', indoor: true, hint: '好像有彩灯一闪一闪，空气里飘着松针清香' },
+  { id: 'f1_pig_pen', zone: 'f1', floor: 1, x: 19.8, y: 18.4, r: 3.0, icon: '🐷', label: '小猪窝旁', indoor: true, hint: '附近传来小猪均匀的小呼噜，还有干草的味道' },
+
+  // === 2F 主卧 & 书房（6） ===
+  { id: 'f2_double_bed', zone: 'f2', floor: 2, x: 5.0, y: 11.2, r: 3.3, icon: '🛏️', label: '2F 双人床底', indoor: true, hint: '附近有柔软被褥和薰衣草枕头的味道' },
+  { id: 'f2_plant_bedroom', zone: 'f2', floor: 2, x: 2.3, y: 16.8, r: 2.8, icon: '🪴', label: '主卧龟背竹后', indoor: true, hint: '附近很安静，能闻到窗帘与盆栽叶子的清香' },
+  { id: 'f2_easel', zone: 'f2', floor: 2, x: 15.8, y: 6.4, r: 2.8, icon: '🎨', label: '画室画架后', indoor: true, hint: '空气里有淡淡的颜料和木头画架味道' },
+  { id: 'f2_bookshelf', zone: 'f2', floor: 2, x: 13.4, y: 11.4, r: 2.8, icon: '📚', label: '书房书架后', indoor: true, hint: '附近有浓浓的书香，好像还有纸页轻轻翻动' },
+  { id: 'f2_study_desk', zone: 'f2', floor: 2, x: 18.6, y: 12.2, r: 2.8, icon: '🖋️', label: '书房书桌下', indoor: true, hint: '附近有墨水与台灯的暖光，密码箱好像在滴答作响' },
+  { id: 'f2_rattan_1', zone: 'f2', floor: 2, x: 16.2, y: 18.6, r: 3.0, icon: '🪑', label: '2F 阳台藤椅后', indoor: true, hint: '好像有风吹过阳台纱帘，还能闻到远处的花草气息' },
+
+  // === 3F 阁楼 & 观星台（5） ===
+  { id: 'f3_shelf_1', zone: 'f3', floor: 3, x: 2.4, y: 7.4, r: 2.9, icon: '📖', label: '阁楼藏书架后', indoor: true, hint: '附近有高处静谧的空气，还有老木头书架与诗集的味道' },
+  { id: 'f3_sofa', zone: 'f3', floor: 3, x: 6.4, y: 11.8, r: 3.1, icon: '🛋️', label: '阁楼阅读沙发后', indoor: true, hint: '隐约有毛毯和壁炉余温的味道，好像在很高的楼层' },
+  { id: 'f3_radio', zone: 'f3', floor: 3, x: 2.1, y: 17.4, r: 2.8, icon: '🎶', label: '阁楼黑胶角', indoor: true, hint: '附近有微微的木地板吱呀声和黑胶唱片盒的气息' },
+  { id: 'f3_telescope', zone: 'f3', floor: 3, x: 19.6, y: 11.6, r: 2.9, icon: '🔭', label: '天文望远镜旁', indoor: true, hint: '风从很高的地方吹来，隐约有金属支架与夜空的气息' },
+  { id: 'f3_rattan_2', zone: 'f3', floor: 3, x: 19.0, y: 17.6, r: 3.0, icon: '🌌', label: '观星露台藤椅后', indoor: true, hint: '耳边有高空微微的风声，抬头仿佛能看见星光' },
+
+  // === 庭院花房（5） ===
+  { id: 'yard_tree_1', zone: 'yard', floor: 'yard', x: 2.3, y: 5.8, r: 2.9, icon: '🌲', label: '庭院松树后', indoor: false, hint: '空气里有清凉的松针香，耳边还有轻微的风声' },
+  { id: 'yard_swing', zone: 'yard', floor: 'yard', x: 5.6, y: 12.2, r: 3.2, icon: '🪢', label: '木藤秋千后', indoor: false, hint: '好像听到绳子吱呀吱呀地轻轻摇晃' },
+  { id: 'yard_log_bench', zone: 'yard', floor: 'yard', x: 4.6, y: 18.8, r: 2.9, icon: '🔥', label: '篝火木凳旁', indoor: false, hint: '隐约有篝火的烟熏味和烤棉花糖的甜香' },
+  { id: 'yard_plot_1', zone: 'yard', floor: 'yard', x: 19.2, y: 6.2, r: 2.9, icon: '🌷', label: '玻璃花房绿植丛', indoor: false, hint: '附近有浓浓的花草气息，玻璃上还凝着小水珠' },
+  { id: 'yard_tree_2', zone: 'yard', floor: 'yard', x: 21.6, y: 16.2, r: 2.9, icon: '🌳', label: '花房旁常青树后', indoor: false, hint: '附近有泥土和树叶沙沙作响的声音，离水池不远' },
+
+  // === 湖畔林地（5） ===
+  { id: 'lake_tree_hollow', zone: 'lake', floor: 'lake', x: 4.4, y: 4.2, r: 3.1, icon: '🌳', label: '湖畔老树洞', indoor: false, hint: '附近有青苔和树皮的味道，还有啄木鸟笃笃声' },
+  { id: 'lake_tree_sw', zone: 'lake', floor: 'lake', x: 2.5, y: 18.8, r: 2.9, icon: '🌲', label: '林间松树阴影', indoor: false, hint: '周围林木安静，空气里飘着松脂与湿润青草香' },
+  { id: 'lake_picnic_basket', zone: 'lake', floor: 'lake', x: 7.9, y: 16.7, r: 2.9, icon: '🧺', label: '野餐篮旁', indoor: false, hint: '附近有三明治与果酱的香味，远处还有轻轻的水声' },
+  { id: 'lake_reeds', zone: 'lake', floor: 'lake', x: 12.4, y: 14.8, r: 2.8, icon: '🌾', label: '湖畔芦苇丛', indoor: false, hint: '好像在有水声的地方，芦苇沙沙作响' },
+  { id: 'lake_lantern_pier', zone: 'lake', floor: 'lake', x: 12.6, y: 9.4, r: 2.8, icon: '🪵', label: '栈桥边灯柱后', indoor: false, hint: '脚下隐约有木板回响和轻轻拍岸的湖水声' },
 ];
 
 export function getHsSpot(id: string | null | undefined): HsSpot | null {
@@ -95,16 +128,19 @@ export function getHsSpot(id: string | null | undefined): HsSpot | null {
 const HIDING_MS = 20_000;
 const SEEK_MS = 90_000;
 const CHECK_COOLDOWN_MS = 3_000;
-const BEAT_INTERVALS: Record<1 | 2 | 3, number> = { 1: 1150, 2: 780, 3: 500 };
+const MAX_SEEK_CHECKS = 6;
 
 /** 烛光停电模式保留暖光的光源（世界坐标） */
 const WARM_GLOWS: Partial<Record<string, { x: number; y: number; r: number }[]>> = {
+  '0': [{ x: 6.2, y: 7.4, r: 1.15 }], // B1 砖砌暖炉
   '1': [
     { x: 10.3, y: 9.1, r: 1.25 }, // 壁炉
     { x: 16.8, y: 7.4, r: 1.15 }, // 圣诞树彩灯
     { x: 19.8, y: 18.4, r: 0.8 }, // 小猪窝夜灯
   ],
+  '3': [{ x: 2.2, y: 12.6, r: 1.15 }], // 3F 阁楼壁炉
   yard: [{ x: 17.7, y: 8.1, r: 1.5 }], // 玻璃花房
+  lake: [{ x: 12.6, y: 9.4, r: 1.0 }], // 栈桥暖光灯
 };
 
 export interface HideSeekHooks {
@@ -121,7 +157,6 @@ export interface HideSeekHooks {
   worldToScreen: (x: number, y: number, lift?: number) => { x: number; y: number };
   getZoom: () => number;
   spawnBurst: (x: number, y: number, kind: 'confetti' | 'star' | 'heart' | 'sparkle', n: number) => void;
-  playHeartbeat: (level: number) => void;
   playMeow: () => void;
   playMusicBox: () => void;
   playCelebration: () => void;
@@ -151,17 +186,12 @@ export class HideSeekController {
   private hiddenSpotId: string | null = null;
   private hiderLocked = false;
   private hintsSent = 0;
-  private sentBeatLevel: 0 | 1 | 2 | 3 = 0;
-  private lastBeatSentAt = 0;
-  private lastBeatCalcAt = 0;
   private noiseUsed = false;
   private hiderChecks = 0;
   private hiderMisses = 0;
 
   // seeker-only
   private partnerHidden = false;
-  private beatLevel: 0 | 1 | 2 | 3 = 0;
-  private nextBeatAt = 0;
   private checkCooldownUntil = 0;
   private pendingCheckSpot: string | null = null;
   private checkedSpots = new Set<string>();
@@ -176,7 +206,6 @@ export class HideSeekController {
 
   // DOM
   private darkEl: HTMLDivElement;
-  private glowEl: HTMLDivElement;
   private markersEl: HTMLDivElement;
   private markerPool = new Map<string, HTMLDivElement>();
   private panelEl: HTMLDivElement;
@@ -191,7 +220,6 @@ export class HideSeekController {
     this.hooks = hooks;
 
     this.darkEl = this.mk('div', 'hs-dark hidden');
-    this.glowEl = this.mk('div', 'hs-heart-glow');
     this.markersEl = this.mk('div', 'hs-markers hidden');
     this.panelEl = this.mk('div', 'hs-panel hidden');
     this.curtainEl = this.mk('div', 'hs-curtain hidden');
@@ -203,8 +231,8 @@ export class HideSeekController {
     this.modalEl.appendChild(this.modalCard);
 
     const hudRoot = document.getElementById('hud-root');
-    // Darkness / glow / markers sit between canvas and HUD
-    for (const el of [this.darkEl, this.glowEl, this.markersEl]) {
+    // Darkness / markers sit between canvas and HUD
+    for (const el of [this.darkEl, this.markersEl]) {
       if (hudRoot) document.body.insertBefore(el, hudRoot);
       else document.body.appendChild(el);
     }
@@ -254,7 +282,7 @@ export class HideSeekController {
   }
 
   private allowedSpots(): HsSpot[] {
-    const zones = this.cfg?.zones ?? ['f1', 'f2', 'yard', 'lake'];
+    const zones = this.cfg?.zones ?? ALL_HS_ZONES;
     return HS_SPOTS.filter((s) => zones.includes(s.zone));
   }
 
@@ -281,6 +309,7 @@ export class HideSeekController {
       return s ? `🤫 躲在这里 · ${s.label}${keySuffix}` : null;
     }
     if (this.phase === 'hiding') return '🙈 闭眼数数中…';
+    if (this.seekerChecks >= MAX_SEEK_CHECKS) return null;
     const s = this.nearestSpot();
     if (!s) return null;
     const now = performance.now();
@@ -308,6 +337,10 @@ export class HideSeekController {
     const s = this.nearestSpot();
     if (!s) return false;
     if (this.pendingCheckSpot) return true;
+    if (this.seekerChecks >= MAX_SEEK_CHECKS) {
+      this.hooks.toast(`🔍 本局 ${MAX_SEEK_CHECKS} 次搜查机会已全部用完！`);
+      return true;
+    }
     if (now < this.checkCooldownUntil) {
       this.hooks.toast(`⏳ 喘口气～ ${((this.checkCooldownUntil - now) / 1000).toFixed(1)}s 后才能再掀开查看`);
       return true;
@@ -318,6 +351,8 @@ export class HideSeekController {
     }
     this.pendingCheckSpot = s.id;
     this.seekerChecks += 1;
+    this.renderPanel();
+    this.lastTimerSec = -1;
     this.hooks.playPop(520);
     this.hooks.setLocalBubble(`👀 掀开${s.label}…`, 1600);
     this.hooks.send({ k: 'check', gameId: this.cfg.gameId, spotId: s.id }, true);
@@ -371,13 +406,13 @@ export class HideSeekController {
 
       <div class="hs-sec">
         <div class="hs-sec-title">🗺️ 活动范围</div>
-        <label class="hs-opt"><input type="radio" name="hs-zone" value="all" checked/> 🏡 全庄园开放（1F · 2F · 庭院 · 湖畔，共 ${HS_SPOTS.length} 个藏身点）</label>
-        <label class="hs-opt"><input type="radio" name="hs-zone" value="random"/> 🎲 随机抽取 2～3 个区域</label>
+        <label class="hs-opt"><input type="radio" name="hs-zone" value="all" checked/> 🏡 全庄园开放（B1 · 1F · 2F · 3F · 庭院 · 湖畔，共 ${HS_SPOTS.length} 个藏身点）</label>
+        <label class="hs-opt"><input type="radio" name="hs-zone" value="random"/> 🎲 随机抽取 3～4 个区域</label>
       </div>
 
       <div class="hs-rules">
-        🤫 躲藏方：走近藏身点按交互键「躲在这里」，整局可「🔔 发出小动静」一次干扰对方。<br/>
-        🔍 寻找方：靠近藏身点「👀 掀开查看」，猜空会冷却 3 秒；同楼层靠近时会有❤️心跳雷达。
+        🤫 躲藏方：走近藏身点按交互键「躲在这里」，整局可「🔔 发出小动静」干扰对方。<br/>
+        🔍 寻找方：整局共有 <b>${MAX_SEEK_CHECKS} 次</b>「👀 掀开查看」机会；猜空会冷却 3 秒并扣除 1 次，耗尽则躲藏方直接获胜。
       </div>
 
       <div class="hs-actions">
@@ -442,11 +477,10 @@ export class HideSeekController {
   }
 
   private pickZones(mode: string): HsZoneId[] {
-    const all: HsZoneId[] = ['f1', 'f2', 'yard', 'lake'];
-    if (mode !== 'random') return all;
-    const shuffled = [...all].sort(() => Math.random() - 0.5);
-    const n = Math.random() < 0.5 ? 2 : 3;
-    return all.filter((z) => shuffled.slice(0, n).includes(z));
+    if (mode !== 'random') return [...ALL_HS_ZONES];
+    const shuffled = [...ALL_HS_ZONES].sort(() => Math.random() - 0.5);
+    const n = Math.random() < 0.5 ? 3 : 4;
+    return ALL_HS_ZONES.filter((z) => shuffled.slice(0, n).includes(z));
   }
 
   private sendInviteFromSetup(): void {
@@ -479,7 +513,7 @@ export class HideSeekController {
   }
 
   private zonesText(zones: HsZoneId[]): string {
-    if (zones.length >= 4) return '🏡 全庄园开放';
+    if (zones.length >= ALL_HS_ZONES.length) return '🏡 全庄园开放';
     return zones.map((z) => HS_ZONE_LABELS[z]).join(' · ');
   }
 
@@ -553,15 +587,10 @@ export class HideSeekController {
     this.hiddenSpotId = null;
     this.hiderLocked = false;
     this.hintsSent = 0;
-    this.sentBeatLevel = 0;
-    this.lastBeatSentAt = 0;
-    this.lastBeatCalcAt = 0;
     this.noiseUsed = false;
     this.hiderChecks = 0;
     this.hiderMisses = 0;
     this.partnerHidden = false;
-    this.beatLevel = 0;
-    this.nextBeatAt = 0;
     this.checkCooldownUntil = 0;
     this.pendingCheckSpot = null;
     this.checkedSpots.clear();
@@ -630,13 +659,14 @@ export class HideSeekController {
     this.renderAll();
   }
 
-  private finishAsHider(winner: 'seeker' | 'hider'): void {
+  private finishAsHider(winner: 'seeker' | 'hider', endReason: 'found' | 'timeout' | 'exhausted' = winner === 'seeker' ? 'found' : 'timeout'): void {
     if (!this.cfg || !this.localIsHider) return;
     const seekMs = Math.min(SEEK_MS, Math.max(0, performance.now() - this.phaseStartedAt));
     const msg: Extract<HideSeekMsg, { k: 'end' }> = {
       k: 'end',
       gameId: this.cfg.gameId,
       winner,
+      endReason,
       spotId: this.hiddenSpotId,
       seekMs: this.phase === 'seeking' ? seekMs : 0,
       checks: this.hiderChecks,
@@ -651,7 +681,6 @@ export class HideSeekController {
   private applyEnd(msg: Extract<HideSeekMsg, { k: 'end' }>): void {
     this.phase = 'result';
     this.lastResult = msg;
-    this.beatLevel = 0;
     this.pendingCheckSpot = null;
     this.hooks.onGameEnd();
     if (this.localIsHider) {
@@ -675,10 +704,13 @@ export class HideSeekController {
         this.hooks.setLocalBubble('🎉 嘿嘿，我在这儿！', 3600);
       }
     }
+    const exhausted = msg.winner === 'hider' && msg.endReason === 'exhausted';
     this.hooks.pushSystemChat(
       msg.winner === 'seeker'
         ? `🙈 捉迷藏结算：${msg.seekerName} 用 ${(msg.seekMs / 1000).toFixed(1)}s 在「${spot?.label ?? '神秘角落'}」找到了 ${msg.hiderName}！`
-        : `🙈 捉迷藏结算：${msg.hiderName} 藏在「${spot?.label ?? '神秘角落'}」坚持了 90 秒，躲藏方获胜！`,
+        : exhausted
+          ? `🙈 捉迷藏结算：${msg.seekerName} 用完 ${MAX_SEEK_CHECKS} 次搜查机会仍未找到，${msg.hiderName} 藏在「${spot?.label ?? '神秘角落'}」获胜！`
+          : `🙈 捉迷藏结算：${msg.hiderName} 藏在「${spot?.label ?? '神秘角落'}」坚持了 90 秒，躲藏方获胜！`,
       true
     );
     this.renderAll();
@@ -690,11 +722,12 @@ export class HideSeekController {
     if (!r) return;
     const spot = getHsSpot(r.spotId);
     const seekerWon = r.winner === 'seeker';
+    const exhausted = !seekerWon && r.endReason === 'exhausted';
     const iWon = (seekerWon && !this.localIsHider) || (!seekerWon && this.localIsHider);
     this.modalCard.innerHTML = `
       <div class="hs-result-hero ${seekerWon ? 'found' : 'escaped'}">
         <div class="hs-result-emoji">${seekerWon ? '🎉' : '🫣'}</div>
-        <div class="hs-result-title">${seekerWon ? '找到啦！寻找方获胜' : '超时未找到 · 躲藏方获胜'}</div>
+        <div class="hs-result-title">${seekerWon ? '找到啦！寻找方获胜' : exhausted ? '机会耗尽 · 躲藏方获胜' : '超时未找到 · 躲藏方获胜'}</div>
         <div class="hs-result-me">${iWon ? '🏆 你赢了这一局！' : '💪 下一局扳回来！'}</div>
       </div>
       <div class="hs-cards">
@@ -707,8 +740,8 @@ export class HideSeekController {
         <div class="hs-stat-card">
           <div class="hs-stat-role">🔍 寻找方</div>
           <div class="hs-stat-name">${this.esc(r.seekerName)}</div>
-          <div class="hs-stat-line">搜寻耗时：<b>${seekerWon ? `${(r.seekMs / 1000).toFixed(1)}s` : '90s（超时）'}</b></div>
-          <div class="hs-stat-line">掀开 <b>${r.checks}</b> 处 · 扑空 <b>${r.misses}</b> 次</div>
+          <div class="hs-stat-line">搜寻耗时：<b>${seekerWon ? `${(r.seekMs / 1000).toFixed(1)}s` : exhausted ? `${(r.seekMs / 1000).toFixed(1)}s（机会耗尽）` : '90s（超时）'}</b></div>
+          <div class="hs-stat-line">掀开 <b>${r.checks}/${MAX_SEEK_CHECKS}</b> 处 · 扑空 <b>${r.misses}</b> 次</div>
         </div>
       </div>
       ${this.partnerLeftResult ? '<div class="hs-note">伙伴已返回日常，再来一局将重新发送邀请</div>' : ''}
@@ -855,13 +888,6 @@ export class HideSeekController {
         this.renderAll();
         break;
       }
-      case 'beat': {
-        if (!this.cfg || msg.gameId !== this.cfg.gameId || this.localIsHider) return;
-        const prev = this.beatLevel;
-        this.beatLevel = msg.level;
-        if (msg.level > 0 && prev === 0) this.nextBeatAt = performance.now() + 60;
-        break;
-      }
       case 'check': {
         if (!this.cfg || msg.gameId !== this.cfg.gameId || !this.localIsHider || this.phase !== 'seeking') return;
         this.hiderChecks += 1;
@@ -869,11 +895,17 @@ export class HideSeekController {
         const s = getHsSpot(msg.spotId);
         this.hooks.send({ k: 'check_result', gameId: this.cfg.gameId, spotId: msg.spotId, found }, true);
         if (found) {
-          this.finishAsHider('seeker');
+          this.finishAsHider('seeker', 'found');
         } else {
           this.hiderMisses += 1;
-          this.hooks.toast(`😏 对方掀开了「${s?.label ?? '某处'}」，扑空啦！`);
-          this.renderAll();
+          if (this.hiderChecks >= MAX_SEEK_CHECKS) {
+            this.hooks.toast(`🎉 对方用完 ${MAX_SEEK_CHECKS} 次机会仍扑空啦！你赢了！`);
+            this.finishAsHider('hider', 'exhausted');
+          } else {
+            const left = MAX_SEEK_CHECKS - this.hiderChecks;
+            this.hooks.toast(`😏 对方掀开了「${s?.label ?? '某处'}」，扑空啦！（对方还剩 ${left} 次）`);
+            this.renderAll();
+          }
         }
         break;
       }
@@ -884,7 +916,11 @@ export class HideSeekController {
           this.seekerMisses += 1;
           this.checkedSpots.add(msg.spotId);
           this.checkCooldownUntil = performance.now() + CHECK_COOLDOWN_MS;
-          this.hooks.setLocalBubble('🤔 这里好像没人…', CHECK_COOLDOWN_MS);
+          const left = Math.max(0, MAX_SEEK_CHECKS - this.seekerChecks);
+          this.hooks.setLocalBubble(
+            left > 0 ? `🤔 这里没人… 还剩 ${left} 次` : '😵 搜查机会用完啦！',
+            CHECK_COOLDOWN_MS
+          );
           this.hooks.playPop(330);
           this.renderAll();
         }
@@ -954,28 +990,19 @@ export class HideSeekController {
             this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 2, text: spot.hint }, true);
             this.hooks.toast('💡 已向对方发出第 2 次提示：环境特征');
           }
-          if (now - this.lastBeatCalcAt > 220) {
-            this.lastBeatCalcAt = now;
-            this.updateHiderBeat(now, spot);
-          }
           if (now >= this.phaseEndsAt) {
-            this.finishAsHider('hider');
+            this.finishAsHider('hider', 'timeout');
             return;
           }
         }
       } else if (this.phase === 'seeking') {
-        if (this.beatLevel > 0 && now >= this.nextBeatAt) {
-          const lvl = this.beatLevel as 1 | 2 | 3;
-          this.hooks.playHeartbeat(lvl);
-          this.pulseGlow(lvl);
-          this.nextBeatAt = now + BEAT_INTERVALS[lvl];
-        }
         // 断线 / 丢包兜底：超时 5 秒仍未收到结算，本地判躲藏方胜
         if (now >= this.phaseEndsAt + 5000) {
           this.applyEnd({
             k: 'end',
             gameId: this.cfg.gameId,
             winner: 'hider',
+            endReason: 'timeout',
             spotId: null,
             seekMs: SEEK_MS,
             checks: this.seekerChecks,
@@ -990,32 +1017,6 @@ export class HideSeekController {
       this.updateMarkers();
       this.updateBlackout();
     }
-  }
-
-  private updateHiderBeat(now: number, spot: HsSpot | null): void {
-    if (!this.cfg || !spot) return;
-    const seeker = this.hooks.getRemotePlayer();
-    let level: 0 | 1 | 2 | 3 = 0;
-    if (seeker && seeker.floor === spot.floor) {
-      const d = Math.hypot(seeker.x - spot.x, seeker.y - spot.y);
-      level = d < 3.6 ? 3 : d < 6.5 ? 2 : d < 10 ? 1 : 0;
-    }
-    if (level !== this.sentBeatLevel || now - this.lastBeatSentAt > 2000) {
-      const changed = level !== this.sentBeatLevel;
-      this.sentBeatLevel = level;
-      this.lastBeatSentAt = now;
-      this.hooks.send({ k: 'beat', gameId: this.cfg.gameId, level }, changed);
-    }
-  }
-
-  private pulseGlow(level: 1 | 2 | 3): void {
-    const peak = 0.35 + level * 0.2;
-    const el = this.glowEl;
-    el.style.transition = 'none';
-    el.style.opacity = String(peak);
-    void el.offsetWidth;
-    el.style.transition = `opacity ${BEAT_INTERVALS[level] * 0.85}ms ease-out`;
-    el.style.opacity = String(0.06 * level);
   }
 
   private updateTimerText(now: number): void {
@@ -1138,7 +1139,6 @@ export class HideSeekController {
     if (!this.isActive()) {
       this.markersEl.classList.add('hidden');
       this.darkEl.classList.add('hidden');
-      this.glowEl.style.opacity = '0';
     }
     this.lastTimerSec = -1;
     this.updateTimerText(performance.now());
@@ -1166,14 +1166,21 @@ export class HideSeekController {
              <button type="button" class="hs-chip-btn primary" data-hs="ready">✅ 藏好了</button>`
           : '';
       } else {
-        status = `躲在 <b>${spot ? `${spot.icon} ${spot.label}` : '神秘角落'}</b> · 对方扑空 ${this.hiderMisses} 次`;
+        const left = Math.max(0, MAX_SEEK_CHECKS - this.hiderChecks);
+        status = `躲在 <b>${spot ? `${spot.icon} ${spot.label}` : '神秘角落'}</b> · 对方剩余 🔍 ×${left}`;
         buttons = `<button type="button" class="hs-chip-btn ${this.noiseUsed ? 'used' : 'primary'}" data-hs="noise" ${this.noiseUsed ? 'disabled' : ''}>🔔 发出小动静${this.noiseUsed ? '（已用）' : '（1 次）'}</button>`;
       }
     } else if (this.phase === 'hiding') {
       status = this.partnerHidden ? '✅ 对方已经藏好了' : '对方正在偷偷躲藏…';
     } else {
-      status = `掀开 ${this.seekerChecks} 处 · 扑空 ${this.seekerMisses} 次 · <span data-hs-nexthint></span>`;
+      const left = Math.max(0, MAX_SEEK_CHECKS - this.seekerChecks);
+      status = `已掀开 ${this.seekerChecks}/${MAX_SEEK_CHECKS} 处（剩 ${left} 次） · <span data-hs-nexthint></span>`;
     }
+    const seekerLeft = Math.max(0, MAX_SEEK_CHECKS - this.seekerChecks);
+    const checksBadge =
+      !this.localIsHider && this.phase === 'seeking'
+        ? `<span class="hs-role hs-checks${seekerLeft <= 2 ? ' low' : ''}">🔍 ×${seekerLeft}</span>`
+        : '';
     const hintsHtml =
       !this.localIsHider && this.hints.length
         ? `<div class="hs-hints">${this.hints
@@ -1184,6 +1191,7 @@ export class HideSeekController {
       <div class="hs-panel-row">
         <span class="hs-badge">🙈 捉迷藏 · ${phaseLabel}</span>
         <span class="hs-timer" data-hs-timer>--</span>
+        ${checksBadge}
         <span class="hs-role">${roleLabel}</span>
         ${this.cfg.blackout ? '<span class="hs-role">🕯️ 停电</span>' : ''}
         <button type="button" class="hs-chip-btn ghost" data-hs="exit" title="退出捉迷藏">✖</button>

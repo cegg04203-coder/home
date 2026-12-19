@@ -1805,7 +1805,6 @@ class VillaApp {
       },
       getZoom: () => this.renderer.zoom,
       spawnBurst: (x, y, kind, n) => this.renderer.spawnBurst(x, y, kind, n),
-      playHeartbeat: (level) => this.audio.playHeartbeat(level),
       playMeow: () => this.audio.playMeow(),
       playMusicBox: () => this.audio.playMusicBoxTinkle(),
       playCelebration: () => this.audio.playCelebration(),
