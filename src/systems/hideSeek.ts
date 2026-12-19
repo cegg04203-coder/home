@@ -33,7 +33,7 @@ export type HideSeekMsg =
   | { k: 'hint'; gameId: string; n: 1 | 2; text: string }
   | { k: 'check'; gameId: string; spotId: string }
   | { k: 'check_result'; gameId: string; spotId: string; found: boolean }
-  | { k: 'noise'; gameId: string; sound: 'meow' | 'musicbox'; sameFloor: boolean }
+  | { k: 'noise'; gameId: string; sound: 'meow' | 'musicbox'; sameFloor: boolean; spotId?: string }
   | {
       k: 'end';
       gameId: string;
@@ -129,6 +129,9 @@ const HIDING_MS = 20_000;
 const SEEK_MS = 90_000;
 const CHECK_COOLDOWN_MS = 3_000;
 const MAX_SEEK_CHECKS = 6;
+const MAX_NOISE_USES = 2;
+const RELOCATE_MS = 4_000;
+const DECOY_SHAKE_MS = 3_200;
 
 /** 烛光停电模式保留暖光的光源（世界坐标） */
 const WARM_GLOWS: Partial<Record<string, { x: number; y: number; r: number }[]>> = {
@@ -186,7 +189,11 @@ export class HideSeekController {
   private hiddenSpotId: string | null = null;
   private hiderLocked = false;
   private hintsSent = 0;
-  private noiseUsed = false;
+  private noiseUsedCount = 0;
+  private relocateUsed = false;
+  private relocateUntil = 0;
+  private decoySpotId: string | null = null;
+  private decoyUntil = 0;
   private hiderChecks = 0;
   private hiderMisses = 0;
 
@@ -271,9 +278,16 @@ export class HideSeekController {
     return this.isActive() && this.localIsHider;
   }
 
+  public isRelocating(): boolean {
+    return this.isActive() && this.localIsHider && this.phase === 'seeking' && performance.now() < this.relocateUntil;
+  }
+
   public isMovementLocked(): boolean {
     if (!this.isActive()) return false;
-    if (this.localIsHider) return this.hiderLocked || this.phase === 'seeking';
+    if (this.localIsHider) {
+      if (this.isRelocating()) return false;
+      return this.hiderLocked || this.phase === 'seeking';
+    }
     return this.phase === 'hiding';
   }
 
@@ -304,6 +318,10 @@ export class HideSeekController {
   public getActionLabel(keySuffix: string): string | null {
     if (!this.isActive()) return null;
     if (this.localIsHider) {
+      if (this.isRelocating()) {
+        const s = this.nearestSpot();
+        return s ? `🤫 重新躲进 · ${s.label}${keySuffix}` : `🏃 转移中 ${((this.relocateUntil - performance.now()) / 1000).toFixed(1)}s`;
+      }
       if (this.phase === 'seeking' || this.hiderLocked) return `🤫 嘘…躲藏中${keySuffix}`;
       const s = this.nearestSpot();
       return s ? `🤫 躲在这里 · ${s.label}${keySuffix}` : null;
@@ -324,6 +342,12 @@ export class HideSeekController {
     if (!this.isActive() || !this.cfg) return false;
     const now = performance.now();
     if (this.localIsHider) {
+      if (this.isRelocating()) {
+        const s = this.nearestSpot();
+        if (!s) return false;
+        this.chooseSpot(s);
+        return true;
+      }
       if (this.phase === 'seeking' || this.hiderLocked) {
         this.hooks.toast('🤫 嘘…你正躲着呢，别出声！');
         return true;
@@ -411,7 +435,7 @@ export class HideSeekController {
       </div>
 
       <div class="hs-rules">
-        🤫 躲藏方：走近藏身点按交互键「躲在这里」，整局可「🔔 发出小动静」干扰对方。<br/>
+        🤫 躲藏方：整局可「🔔 发出小动静」<b>${MAX_NOISE_USES} 次</b>（随机晃动空藏身点）与「🏃 悄然转移」<b>1 次</b>（4 秒隐身疾跑换点）。<br/>
         🔍 寻找方：整局共有 <b>${MAX_SEEK_CHECKS} 次</b>「👀 掀开查看」机会；猜空会冷却 3 秒并扣除 1 次，耗尽则躲藏方直接获胜。
       </div>
 
@@ -587,7 +611,11 @@ export class HideSeekController {
     this.hiddenSpotId = null;
     this.hiderLocked = false;
     this.hintsSent = 0;
-    this.noiseUsed = false;
+    this.noiseUsedCount = 0;
+    this.relocateUsed = false;
+    this.relocateUntil = 0;
+    this.decoySpotId = null;
+    this.decoyUntil = 0;
     this.hiderChecks = 0;
     this.hiderMisses = 0;
     this.partnerHidden = false;
@@ -604,12 +632,18 @@ export class HideSeekController {
 
   private chooseSpot(spot: HsSpot): void {
     if (!this.cfg) return;
+    const wasRelocating = this.isRelocating();
     this.hiddenSpotId = spot.id;
     this.hiderLocked = true;
+    this.relocateUntil = 0;
     this.hooks.playPop(760);
     this.hooks.setLocalBubble(`🤫 嘘…藏在${spot.label}`, 2600);
-    this.hooks.toast(`🤫 已躲进「${spot.icon} ${spot.label}」！可点「✅ 藏好了」提前开始，或「↩️ 换个地方」`);
-    this.hooks.send({ k: 'ready_state', gameId: this.cfg.gameId, hidden: true }, true);
+    if (wasRelocating) {
+      this.hooks.toast(`🏃 转移成功！已重新躲进「${spot.icon} ${spot.label}」`);
+    } else {
+      this.hooks.toast(`🤫 已躲进「${spot.icon} ${spot.label}」！可点「✅ 藏好了」提前开始，或「↩️ 换个地方」`);
+      this.hooks.send({ k: 'ready_state', gameId: this.cfg.gameId, hidden: true }, true);
+    }
     this.renderAll();
   }
 
@@ -930,11 +964,17 @@ export class HideSeekController {
         if (!this.cfg || msg.gameId !== this.cfg.gameId || this.localIsHider) return;
         if (msg.sound === 'meow') this.hooks.playMeow();
         else this.hooks.playMusicBox();
+        if (msg.spotId) {
+          this.decoySpotId = msg.spotId;
+          this.decoyUntil = performance.now() + DECOY_SHAKE_MS;
+        }
+        const decoySpot = getHsSpot(msg.spotId);
+        const sameFloor = decoySpot ? decoySpot.floor === this.hooks.getLocalPlayer().floor : msg.sameFloor;
         this.showHintPop(
           msg.sound === 'meow' ? '🐱 喵～' : '🎶 叮叮咚…',
           msg.sound === 'meow'
-            ? `不知从哪传来一声猫叫${msg.sameFloor ? '，好像离这层不远…' : '，听起来有点远…'}`
-            : `不知从哪飘来一段八音盒旋律${msg.sameFloor ? '，好像就在这层…' : '，听起来有点远…'}`
+            ? `不知从哪传来一声猫叫${sameFloor ? '，好像有藏身点晃了一下…' : '，听起来有点远…'}`
+            : `不知从哪飘来一段八音盒旋律${sameFloor ? '，好像有藏身点闪了一下…' : '，听起来有点远…'}`
         );
         break;
       }
@@ -990,6 +1030,11 @@ export class HideSeekController {
             this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 2, text: spot.hint }, true);
             this.hooks.toast('💡 已向对方发出第 2 次提示：环境特征');
           }
+          if (this.relocateUntil > 0 && now >= this.relocateUntil) {
+            this.relocateUntil = 0;
+            if (!this.hiddenSpotId) this.autoHide();
+            this.renderAll();
+          }
           if (now >= this.phaseEndsAt) {
             this.finishAsHider('hider', 'timeout');
             return;
@@ -1038,9 +1083,11 @@ export class HideSeekController {
   }
 
   private updateMarkers(): void {
+    const relocating = this.isRelocating();
     const show =
-      (this.localIsHider && this.phase === 'hiding') || (!this.localIsHider && this.phase === 'seeking');
-    const showOwn = this.localIsHider && this.phase === 'seeking';
+      (this.localIsHider && (this.phase === 'hiding' || relocating)) ||
+      (!this.localIsHider && this.phase === 'seeking');
+    const showOwn = this.localIsHider && this.phase === 'seeking' && !relocating;
     if ((!show && !showOwn) || this.hooks.isOtherModalOpen()) {
       this.markersEl.classList.add('hidden');
       return;
@@ -1048,10 +1095,12 @@ export class HideSeekController {
     this.markersEl.classList.remove('hidden');
     const floor = this.hooks.getLocalPlayer().floor;
     const near = this.nearestSpot();
+    const now = performance.now();
+    const decoyActive = Boolean(this.decoySpotId && now < this.decoyUntil);
     const seen = new Set<string>();
     for (const s of this.allowedSpots()) {
       if (s.floor !== floor) continue;
-      if (showOwn && s.id !== this.hiddenSpotId) continue;
+      if (showOwn && s.id !== this.hiddenSpotId && !(decoyActive && s.id === this.decoySpotId)) continue;
       seen.add(s.id);
       let el = this.markerPool.get(s.id);
       if (!el) {
@@ -1077,6 +1126,7 @@ export class HideSeekController {
       } else {
         txt = '👀';
       }
+      if (decoyActive && s.id === this.decoySpotId) cls += ' decoy';
       if (near && near.id === s.id) cls += ' near';
       if (el.dataset.txt !== txt) {
         el.textContent = txt;
@@ -1167,8 +1217,14 @@ export class HideSeekController {
           : '';
       } else {
         const left = Math.max(0, MAX_SEEK_CHECKS - this.hiderChecks);
-        status = `躲在 <b>${spot ? `${spot.icon} ${spot.label}` : '神秘角落'}</b> · 对方剩余 🔍 ×${left}`;
-        buttons = `<button type="button" class="hs-chip-btn ${this.noiseUsed ? 'used' : 'primary'}" data-hs="noise" ${this.noiseUsed ? 'disabled' : ''}>🔔 发出小动静${this.noiseUsed ? '（已用）' : '（1 次）'}</button>`;
+        const noiseLeft = Math.max(0, MAX_NOISE_USES - this.noiseUsedCount);
+        const relocating = this.isRelocating();
+        status = relocating
+          ? `🏃 <b>悄然转移中！</b>4 秒内走近新藏身点按交互键重新躲藏`
+          : `躲在 <b>${spot ? `${spot.icon} ${spot.label}` : '神秘角落'}</b> · 对方剩余 🔍 ×${left}`;
+        buttons =
+          `<button type="button" class="hs-chip-btn ${noiseLeft <= 0 ? 'used' : 'primary'}" data-hs="noise" ${noiseLeft <= 0 ? 'disabled' : ''}>🔔 发出小动静（${noiseLeft > 0 ? `剩 ${noiseLeft} 次` : '已用完'}）</button>` +
+          `<button type="button" class="hs-chip-btn ${this.relocateUsed ? 'used' : 'primary'}" data-hs="relocate" ${this.relocateUsed ? 'disabled' : ''}>🏃 悄然转移${this.relocateUsed ? '（已用）' : '（1 次）'}</button>`;
       }
     } else if (this.phase === 'hiding') {
       status = this.partnerHidden ? '✅ 对方已经藏好了' : '对方正在偷偷躲藏…';
@@ -1218,20 +1274,44 @@ export class HideSeekController {
       case 'noise':
         this.makeNoise();
         break;
+      case 'relocate':
+        this.startRelocate();
+        break;
     }
   }
 
+  private startRelocate(): void {
+    if (!this.cfg || !this.localIsHider || this.phase !== 'seeking' || this.relocateUsed) return;
+    this.relocateUsed = true;
+    this.relocateUntil = performance.now() + RELOCATE_MS;
+    this.hiddenSpotId = null;
+    this.hiderLocked = false;
+    this.hooks.playPop(820);
+    this.hooks.setLocalBubble('🏃 悄然转移中…', RELOCATE_MS);
+    this.hooks.toast('🏃 悄然转移！4 秒内隐身疾跑，快走近新藏身点按交互键重新躲藏！');
+    this.renderPanel();
+    this.lastTimerSec = -1;
+  }
+
   private makeNoise(): void {
-    if (!this.cfg || !this.localIsHider || this.phase !== 'seeking' || this.noiseUsed) return;
-    this.noiseUsed = true;
+    if (!this.cfg || !this.localIsHider || this.phase !== 'seeking' || this.noiseUsedCount >= MAX_NOISE_USES) return;
+    this.noiseUsedCount += 1;
     const sound: 'meow' | 'musicbox' = Math.random() < 0.5 ? 'meow' : 'musicbox';
     const seeker = this.hooks.getRemotePlayer();
-    const spot = getHsSpot(this.hiddenSpotId);
-    const sameFloor = Boolean(seeker && spot && seeker.floor === spot.floor);
-    this.hooks.send({ k: 'noise', gameId: this.cfg.gameId, sound, sameFloor }, true);
+    const candidates = this.allowedSpots().filter((s) => s.id !== this.hiddenSpotId);
+    const decoy = candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : null;
+    const sameFloor = Boolean(seeker && decoy && seeker.floor === decoy.floor);
+    if (decoy) {
+      this.decoySpotId = decoy.id;
+      this.decoyUntil = performance.now() + DECOY_SHAKE_MS;
+    }
+    this.hooks.send({ k: 'noise', gameId: this.cfg.gameId, sound, sameFloor, spotId: decoy?.id }, true);
     if (sound === 'meow') this.hooks.playMeow();
     else this.hooks.playMusicBox();
-    this.hooks.toast(sound === 'meow' ? '🐱 你学了一声猫叫「喵～」干扰对方！' : '🎶 你拧响了一段八音盒旋律干扰对方！');
+    const left = MAX_NOISE_USES - this.noiseUsedCount;
+    this.hooks.toast(
+      `${sound === 'meow' ? '🐱 你学了一声猫叫「喵～」' : '🎶 你拧响了一段八音盒旋律'}${decoy ? `，在「${decoy.label}」制造了晃动` : ''}！（剩 ${left} 次）`
+    );
     this.renderPanel();
     this.lastTimerSec = -1;
   }

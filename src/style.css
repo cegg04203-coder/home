@@ -5125,6 +5125,20 @@ body.window-view-active #hud-root {
   background: rgba(230, 222, 212, 0.8);
 }
 
+.hs-marker.decoy {
+  animation: hsDecoyShake 0.35s ease-in-out infinite;
+  background: #ffe08a;
+  border-color: #e05a2b;
+  box-shadow: 0 0 0 6px rgba(255, 196, 86, 0.52), 0 0 18px rgba(255, 130, 60, 0.65);
+}
+
+@keyframes hsDecoyShake {
+  0%, 100% { margin-left: -16px; margin-top: -16px; opacity: 1; }
+  25% { margin-left: -20px; margin-top: -18px; opacity: 0.78; }
+  50% { margin-left: -12px; margin-top: -15px; opacity: 1; }
+  75% { margin-left: -19px; margin-top: -14px; opacity: 0.82; }
+}
+
 .hs-panel {
   position: fixed;
   top: 62px;
