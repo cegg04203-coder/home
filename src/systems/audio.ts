@@ -236,6 +236,24 @@ export class CozyAudioEngine {
     osc.stop(now + 0.12);
   }
 
+  /** 捉迷藏（家具伪装模式）：敲错真家具的低沉闷响 */
+  public playLowThud(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.18);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g);
+    g.connect(this.masterGain!);
+    osc.start(now);
+    osc.stop(now + 0.23);
+  }
+
   public playCelebration(): void {
     const ctx = this.ensureContext();
     if (this.state.masterMute) return;

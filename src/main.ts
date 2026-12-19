@@ -1809,6 +1809,27 @@ class VillaApp {
       playMusicBox: () => this.audio.playMusicBoxTinkle(),
       playCelebration: () => this.audio.playCelebration(),
       playPop: (pitch) => this.audio.playPop(pitch),
+      playLowThud: () => this.audio.playLowThud(),
+      triggerScreenShake: (ms, amp) => this.renderer.triggerScreenShake(ms, amp),
+      getPropPreviewDataUrl: (propType) => this.renderer.getPropPreviewDataUrl(propType),
+      findNearestRealFurniture: (floor, x, y, radius) => {
+        const map = getFloorMap(floor);
+        const xmasOn = isChristmasActive(this.world.christmasMode);
+        let best: { id: string; label: string; x: number; y: number } | null = null;
+        let bestD = radius;
+        for (const f of map.furniture) {
+          if (f.spriteKey === 'invisible_hotspot') continue;
+          if (f.christmasOnly && !xmasOn) continue;
+          const d = Math.hypot(x - f.x, y - f.y);
+          if (d <= bestD) {
+            bestD = d;
+            best = { id: f.id, label: f.label, x: f.x, y: f.y };
+          }
+        }
+        return best;
+      },
+      snapCameraToPlayer: () => this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight),
+      onSpectatorFloorChange: (floor) => this.renderer.updateLighting(0.016, floor, this.world.timeOfDay),
       setLocalBubble: (text, ms) => {
         this.localPlayer.bubbleText = text;
         this.localPlayer.bubbleUntil = Date.now() + ms;
@@ -1937,6 +1958,34 @@ class VillaApp {
       },
       { passive: false }
     );
+
+    // Single-finger / mouse drag camera pan when Hide & Seek free spectator view is active
+    let specDragId: number | null = null;
+    let specLastX = 0;
+    let specLastY = 0;
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!this.hideSeek?.isSpectating() || this.anyModalOpen()) return;
+      specDragId = e.pointerId;
+      specLastX = e.clientX;
+      specLastY = e.clientY;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (specDragId === null || e.pointerId !== specDragId) return;
+      if (!this.hideSeek?.isSpectating()) {
+        specDragId = null;
+        return;
+      }
+      const dx = e.clientX - specLastX;
+      const dy = e.clientY - specLastY;
+      specLastX = e.clientX;
+      specLastY = e.clientY;
+      this.renderer.panCameraBy(dx, dy, window.innerWidth, window.innerHeight);
+    });
+    const endSpecDrag = (e: PointerEvent) => {
+      if (e.pointerId === specDragId) specDragId = null;
+    };
+    window.addEventListener('pointerup', endSpecDrag);
+    window.addEventListener('pointercancel', endSpecDrag);
 
     this.canvas.addEventListener('click', (e) => {
       if (this.anyModalOpen() || this.isElevatorBusy() || this.hideSeek?.isMovementLocked()) return;
@@ -3150,7 +3199,8 @@ class VillaApp {
   }
 
   private update(dt: number, timeSec: number): void {
-    this.renderer.updateLighting(dt, this.localPlayer.floor, this.world.timeOfDay);
+    const viewFloor = this.hideSeek?.getViewFloor() ?? this.localPlayer.floor;
+    this.renderer.updateLighting(dt, viewFloor, this.world.timeOfDay);
     this.updateElevatorAnim(dt);
     this.hideSeek?.update(dt);
     if (this.isElevatorBusy()) {
@@ -3353,7 +3403,9 @@ class VillaApp {
     }
 
     this.updatePigletAi(dt);
-    this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
+    if (!this.hideSeek?.isSpectating()) {
+      this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
+    }
     this.updatePartnerEdgeIndicator();
     const activePlayers =
       this.remotePlayer && !this.hideSeek?.shouldMaskRemote()
@@ -3363,7 +3415,7 @@ class VillaApp {
       dt,
       timeSec,
       activePlayers,
-      this.localPlayer.floor,
+      viewFloor,
       Boolean(this.world.xmasTreeMusicPlaying)
     );
 
@@ -3384,16 +3436,29 @@ class VillaApp {
     const timeSec = nowMs / 1000;
 
     this.update(dt, timeSec);
+    const viewFloor = this.hideSeek?.getViewFloor() ?? this.localPlayer.floor;
+    const remoteProp = this.hideSeek?.getRemotePropState() ?? null;
+    const remoteForRender = this.hideSeek?.shouldMaskRemote()
+      ? null
+      : remoteProp && this.remotePlayer
+        ? { ...this.remotePlayer, floor: remoteProp.floor, x: remoteProp.x, y: remoteProp.y }
+        : this.remotePlayer;
     this.renderer.render(
       this.ctx,
       window.innerWidth,
       window.innerHeight,
       timeSec,
-      this.localPlayer.floor,
+      viewFloor,
       this.localPlayer,
-      this.hideSeek?.shouldMaskRemote() ? null : this.remotePlayer,
+      remoteForRender,
       this.world,
-      this.localPlayer.seatId ? null : this.nearestFurniture
+      this.localPlayer.seatId || this.hideSeek?.isSpectating() ? null : this.nearestFurniture,
+      {
+        localPropType: this.hideSeek?.getLocalPropType() ?? null,
+        localHideLabel: this.hideSeek?.shouldHideLocalLabel() ?? false,
+        remotePropType: remoteProp?.propType ?? null,
+        remoteHideLabel: Boolean(remoteProp?.propType),
+      }
     );
 
     requestAnimationFrame((t) => this.loop(t));

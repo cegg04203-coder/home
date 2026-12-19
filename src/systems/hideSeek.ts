@@ -12,9 +12,36 @@ import type { FloorId, PlayerState } from '../types';
 export type HsZoneId = 'b1' | 'f1' | 'f2' | 'f3' | 'yard' | 'lake';
 export type HsPhase = 'idle' | 'hiding' | 'seeking' | 'result';
 export type HsSlot = 'host' | 'guest';
+export type HsMode = 'classic' | 'prop_hunt';
+
+export interface HsPropDef {
+  id: string;
+  label: string;
+  icon: string;
+}
+
+export const HS_PROPS: HsPropDef[] = [
+  { id: 'floor_lamp', label: '落地灯', icon: '🪔' },
+  { id: 'plant_monstera', label: '龟背竹盆栽', icon: '🪴' },
+  { id: 'radio', label: '复古收音机', icon: '📻' },
+  { id: 'chair', label: '木餐椅', icon: '🪑' },
+  { id: 'rattan_chair', label: '阳台藤椅', icon: '🪑' },
+  { id: 'nightstand_lamp', label: '小台灯', icon: '💡' },
+  { id: 'easel', label: '木头画架', icon: '🎨' },
+  { id: 'prop_barrel', label: '木桶', icon: '🛢️' },
+  { id: 'prop_boxes', label: '纸箱堆', icon: '📦' },
+  { id: 'prop_gift', label: '圣诞礼盒', icon: '🎁' },
+  { id: 'prop_stool', label: '小圆凳', icon: '🪑' },
+  { id: 'prop_books', label: '书堆', icon: '📚' },
+  { id: 'prop_flowerpot', label: '小花盆', icon: '🌷' },
+  { id: 'prop_crate', label: '小木箱', icon: '🧰' },
+  { id: 'prop_pillow', label: '抱枕', icon: '🛋️' },
+  { id: 'prop_bowl', label: '食盆', icon: '🥣' },
+];
 
 export interface HsConfig {
   gameId: string;
+  mode?: HsMode;
   hiderSlot: HsSlot;
   blackout: boolean;
   zones: HsZoneId[];
@@ -22,6 +49,14 @@ export interface HsConfig {
 }
 
 type HsInviteCfg = Omit<HsConfig, 'gameId'>;
+
+export interface HsRemotePropState {
+  propType: string | null;
+  locked: boolean;
+  floor: FloorId;
+  x: number;
+  y: number;
+}
 
 export type HideSeekMsg =
   | { k: 'invite'; inviteId: string; cfg: HsInviteCfg; fromName: string }
@@ -33,6 +68,9 @@ export type HideSeekMsg =
   | { k: 'hint'; gameId: string; n: 1 | 2; text: string }
   | { k: 'check'; gameId: string; spotId: string }
   | { k: 'check_result'; gameId: string; spotId: string; found: boolean }
+  | { k: 'prop_state'; gameId: string; propType: string | null; locked: boolean; floor?: FloorId; x?: number; y?: number }
+  | { k: 'prop_check'; gameId: string; hitPlayer: boolean; furnId?: string }
+  | { k: 'seeker_hp'; gameId: string; hp: number }
   | { k: 'noise'; gameId: string; sound: 'meow' | 'musicbox'; sameFloor: boolean; spotId?: string }
   | {
       k: 'end';
@@ -45,6 +83,8 @@ export type HideSeekMsg =
       misses: number;
       hiderName: string;
       seekerName: string;
+      propType?: string | null;
+      seekerHp?: number;
     }
   | { k: 'exit'; gameId: string | null; byName: string; phase: HsPhase };
 
@@ -128,10 +168,22 @@ export function getHsSpot(id: string | null | undefined): HsSpot | null {
 const HIDING_MS = 20_000;
 const SEEK_MS = 90_000;
 const CHECK_COOLDOWN_MS = 3_000;
+const PROP_CHECK_COOLDOWN_MS = 2_000;
+const PROP_MAX_HP = 100;
+const PROP_HP_LOSS = 20;
 const MAX_SEEK_CHECKS = 6;
 const MAX_NOISE_USES = 2;
 const RELOCATE_MS = 4_000;
 const DECOY_SHAKE_MS = 3_200;
+
+const SPECTATOR_FLOORS: Array<{ id: FloorId; label: string }> = [
+  { id: 0, label: 'B1' },
+  { id: 1, label: '1F' },
+  { id: 2, label: '2F' },
+  { id: 3, label: '3F' },
+  { id: 'yard', label: '庭院' },
+  { id: 'lake', label: '湖畔' },
+];
 
 /** 烛光停电模式保留暖光的光源（世界坐标） */
 const WARM_GLOWS: Partial<Record<string, { x: number; y: number; r: number }[]>> = {
@@ -164,6 +216,12 @@ export interface HideSeekHooks {
   playMusicBox: () => void;
   playCelebration: () => void;
   playPop: (pitch?: number) => void;
+  playLowThud: () => void;
+  triggerScreenShake: (ms?: number, amp?: number) => void;
+  getPropPreviewDataUrl: (propType: string) => string;
+  findNearestRealFurniture: (floor: FloorId, x: number, y: number, radius: number) => { id: string; label: string; x: number; y: number } | null;
+  snapCameraToPlayer: () => void;
+  onSpectatorFloorChange: (floor: FloorId) => void;
   setLocalBubble: (text: string, ms: number) => void;
   syncPlayerNow: (reliable: boolean) => void;
   /** 自动藏身时把本地玩家传送到藏身点附近的可站立位置 */
@@ -188,6 +246,8 @@ export class HideSeekController {
   // hider-only
   private hiddenSpotId: string | null = null;
   private hiderLocked = false;
+  private selectedPropType: string | null = null;
+  private propLocked = false;
   private hintsSent = 0;
   private noiseUsedCount = 0;
   private relocateUsed = false;
@@ -197,8 +257,14 @@ export class HideSeekController {
   private hiderChecks = 0;
   private hiderMisses = 0;
 
+  // spectator (hider-only, anti-cheat: local preview camera only!)
+  private spectatorActive = false;
+  private spectatorFloor: FloorId = 1;
+
   // seeker-only
   private partnerHidden = false;
+  private seekerHp = PROP_MAX_HP;
+  private remoteProp: HsRemotePropState | null = null;
   private checkCooldownUntil = 0;
   private pendingCheckSpot: string | null = null;
   private checkedSpots = new Set<string>();
@@ -216,12 +282,15 @@ export class HideSeekController {
   private markersEl: HTMLDivElement;
   private markerPool = new Map<string, HTMLDivElement>();
   private panelEl: HTMLDivElement;
+  private spectatorEl: HTMLDivElement;
+  private propPickerEl: HTMLDivElement;
   private curtainEl: HTMLDivElement;
   private modalEl: HTMLDivElement;
   private modalCard: HTMLDivElement;
   private confettiEl: HTMLDivElement;
   private hintPopEl: HTMLDivElement;
   public modalOpen = false;
+  private propPickerOpen = false;
 
   constructor(hooks: HideSeekHooks) {
     this.hooks = hooks;
@@ -229,6 +298,8 @@ export class HideSeekController {
     this.darkEl = this.mk('div', 'hs-dark hidden');
     this.markersEl = this.mk('div', 'hs-markers hidden');
     this.panelEl = this.mk('div', 'hs-panel hidden');
+    this.spectatorEl = this.mk('div', 'hs-spectator hidden');
+    this.propPickerEl = this.mk('div', 'modal-overlay hs-modal hidden');
     this.curtainEl = this.mk('div', 'hs-curtain hidden');
     this.hintPopEl = this.mk('div', 'hs-hint-pop hidden');
     this.confettiEl = this.mk('div', 'hs-confetti');
@@ -243,9 +314,11 @@ export class HideSeekController {
       if (hudRoot) document.body.insertBefore(el, hudRoot);
       else document.body.appendChild(el);
     }
-    document.body.append(this.panelEl, this.hintPopEl, this.curtainEl, this.confettiEl, this.modalEl);
+    document.body.append(this.panelEl, this.spectatorEl, this.hintPopEl, this.curtainEl, this.confettiEl, this.propPickerEl, this.modalEl);
 
     this.panelEl.addEventListener('click', (e) => this.onPanelClick(e));
+    this.spectatorEl.addEventListener('click', (e) => this.onSpectatorClick(e));
+    this.propPickerEl.addEventListener('click', (e) => this.onPropPickerClick(e));
     this.curtainEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hs]');
       if (btn?.dataset.hs === 'exit') this.exitGame();
@@ -264,27 +337,78 @@ export class HideSeekController {
     return this.phase === 'hiding' || this.phase === 'seeking';
   }
 
+  public getMode(): HsMode {
+    return this.cfg?.mode === 'prop_hunt' ? 'prop_hunt' : 'classic';
+  }
+
+  public isPropHunt(): boolean {
+    return this.isActive() && this.getMode() === 'prop_hunt';
+  }
+
   public isLocalHider(): boolean {
     return this.localIsHider;
   }
 
-  /** 寻找方：隐藏伙伴实时位置 / 楼层标签 / 边缘指示气泡 */
-  public shouldMaskRemote(): boolean {
-    return this.isActive() && !this.localIsHider;
+  /** 躲藏者进入隐藏/锁定伪装状态后解锁「自由观战视角」 */
+  public isSpectatorUnlocked(): boolean {
+    if (!this.isActive() || !this.localIsHider) return false;
+    if (this.isRelocating()) return false;
+    return this.getMode() === 'prop_hunt' ? this.propLocked : this.hiderLocked || this.phase === 'seeking';
   }
 
-  /** 躲藏方：停止广播实时坐标 */
+  public isSpectating(): boolean {
+    return this.spectatorActive && this.isSpectatorUnlocked();
+  }
+
+  public getViewFloor(): FloorId {
+    if (this.isSpectating()) return this.spectatorFloor;
+    return this.hooks.getLocalPlayer().floor;
+  }
+
+  public getLocalPropType(): string | null {
+    if (!this.isPropHunt() || !this.localIsHider) return null;
+    return this.selectedPropType;
+  }
+
+  public shouldHideLocalLabel(): boolean {
+    if (!this.isPropHunt() || !this.localIsHider) return false;
+    return this.propLocked && Boolean(this.selectedPropType);
+  }
+
+  public getRemotePropState(): HsRemotePropState | null {
+    if (!this.isPropHunt() || this.localIsHider) return null;
+    if (this.phase !== 'seeking') return null;
+    return this.remoteProp;
+  }
+
+  public getSeekerHp(): number {
+    return this.seekerHp;
+  }
+
+  /** 寻找方：经典模式完全隐藏伙伴；家具伪装模式仅在搜寻期显示伪装后的伙伴家具 */
+  public shouldMaskRemote(): boolean {
+    if (!this.isActive() || this.localIsHider) return false;
+    if (this.getMode() === 'prop_hunt' && this.phase === 'seeking' && this.remoteProp?.propType) {
+      return false;
+    }
+    return true;
+  }
+
+  /** 躲藏方：停止广播实时坐标（观战视角也绝不广播） */
   public suppressLocalBroadcast(): boolean {
     return this.isActive() && this.localIsHider;
   }
 
   public isRelocating(): boolean {
-    return this.isActive() && this.localIsHider && this.phase === 'seeking' && performance.now() < this.relocateUntil;
+    return this.isActive() && this.localIsHider && this.phase === 'seeking' && this.getMode() === 'classic' && performance.now() < this.relocateUntil;
   }
 
   public isMovementLocked(): boolean {
     if (!this.isActive()) return false;
     if (this.localIsHider) {
+      if (this.getMode() === 'prop_hunt') {
+        return this.propLocked || this.phase === 'seeking';
+      }
       if (this.isRelocating()) return false;
       return this.hiderLocked || this.phase === 'seeking';
     }
@@ -318,6 +442,10 @@ export class HideSeekController {
   public getActionLabel(keySuffix: string): string | null {
     if (!this.isActive()) return null;
     if (this.localIsHider) {
+      if (this.getMode() === 'prop_hunt') {
+        if (this.propLocked || this.phase === 'seeking') return `🤫 嘘…伪装中${keySuffix}`;
+        return this.selectedPropType ? `🔒 锁定伪装${keySuffix}` : `🪑 变身家具${keySuffix}`;
+      }
       if (this.isRelocating()) {
         const s = this.nearestSpot();
         return s ? `🤫 重新躲进 · ${s.label}${keySuffix}` : `🏃 转移中 ${((this.relocateUntil - performance.now()) / 1000).toFixed(1)}s`;
@@ -327,14 +455,45 @@ export class HideSeekController {
       return s ? `🤫 躲在这里 · ${s.label}${keySuffix}` : null;
     }
     if (this.phase === 'hiding') return '🙈 闭眼数数中…';
+    const now = performance.now();
+    if (this.getMode() === 'prop_hunt') {
+      if (this.seekerHp <= 0) return null;
+      const target = this.getNearestPropHuntTarget();
+      if (!target) return null;
+      if (now < this.checkCooldownUntil) {
+        return `⏳ 冷却 ${((this.checkCooldownUntil - now) / 1000).toFixed(1)}s`;
+      }
+      return `👀 辨认检查 · ${target.label}${keySuffix}`;
+    }
     if (this.seekerChecks >= MAX_SEEK_CHECKS) return null;
     const s = this.nearestSpot();
     if (!s) return null;
-    const now = performance.now();
     if (now < this.checkCooldownUntil) {
       return `⏳ 冷却 ${((this.checkCooldownUntil - now) / 1000).toFixed(1)}s`;
     }
     return `👀 掀开查看 · ${s.label}${keySuffix}`;
+  }
+
+  private getNearestPropHuntTarget(): { kind: 'player' | 'furniture'; id: string; label: string; x: number; y: number } | null {
+    const p = this.hooks.getLocalPlayer();
+    const r = this.remoteProp;
+    let bestPlayerDist = Infinity;
+    if (r && r.propType && r.floor === p.floor) {
+      const d = Math.hypot(p.x - r.x, p.y - r.y);
+      if (d <= 2.6) bestPlayerDist = d;
+    }
+    const furn = this.hooks.findNearestRealFurniture(p.floor, p.x, p.y, 2.6);
+    if (furn) {
+      const furnDist = Math.hypot(p.x - furn.x, p.y - furn.y);
+      if (bestPlayerDist <= furnDist + 0.15 && r) {
+        return { kind: 'player', id: 'remote_prop', label: '可疑摆件', x: r.x, y: r.y };
+      }
+      return { kind: 'furniture', id: furn.id, label: furn.label.split('（')[0], x: furn.x, y: furn.y };
+    }
+    if (bestPlayerDist < Infinity && r) {
+      return { kind: 'player', id: 'remote_prop', label: '可疑摆件', x: r.x, y: r.y };
+    }
+    return null;
   }
 
   /** 返回 true 表示已被捉迷藏逻辑接管（主程序不再处理普通交互） */
@@ -342,6 +501,18 @@ export class HideSeekController {
     if (!this.isActive() || !this.cfg) return false;
     const now = performance.now();
     if (this.localIsHider) {
+      if (this.getMode() === 'prop_hunt') {
+        if (this.propLocked || this.phase === 'seeking') {
+          this.hooks.toast('🤫 嘘…你已锁定伪装，别露出破绽！');
+          return true;
+        }
+        if (!this.selectedPropType) {
+          this.openPropPicker();
+          return true;
+        }
+        this.lockPropDisguise();
+        return true;
+      }
       if (this.isRelocating()) {
         const s = this.nearestSpot();
         if (!s) return false;
@@ -358,6 +529,37 @@ export class HideSeekController {
       return true;
     }
     if (this.phase === 'hiding') return true;
+
+    if (this.getMode() === 'prop_hunt') {
+      const target = this.getNearestPropHuntTarget();
+      if (!target) return false;
+      if (this.seekerHp <= 0) return true;
+      if (now < this.checkCooldownUntil) {
+        this.hooks.toast(`⏳ 手有点麻～ ${((this.checkCooldownUntil - now) / 1000).toFixed(1)}s 后才能再辨认`);
+        return true;
+      }
+      if (target.kind === 'player') {
+        this.seekerChecks += 1;
+        this.hooks.playPop(780);
+        this.hooks.setLocalBubble('🎯 抓到你啦！', 2600);
+        this.hooks.spawnBurst(target.x, target.y, 'confetti', 26);
+        this.hooks.send({ k: 'prop_check', gameId: this.cfg.gameId, hitPlayer: true }, true);
+      } else {
+        this.seekerChecks += 1;
+        this.seekerMisses += 1;
+        this.seekerHp = Math.max(0, this.seekerHp - PROP_HP_LOSS);
+        this.checkCooldownUntil = now + PROP_CHECK_COOLDOWN_MS;
+        this.hooks.playLowThud();
+        this.hooks.triggerScreenShake(280, 6);
+        this.hooks.setLocalBubble('这是真的家具！', 2200);
+        this.hooks.toast(`💥 这是真的「${target.label}」！扣除 1 颗心（剩余 ${this.seekerHp} HP）`);
+        this.hooks.send({ k: 'prop_check', gameId: this.cfg.gameId, hitPlayer: false, furnId: target.id }, true);
+        this.hooks.send({ k: 'seeker_hp', gameId: this.cfg.gameId, hp: this.seekerHp }, true);
+        this.renderPanel();
+      }
+      return true;
+    }
+
     const s = this.nearestSpot();
     if (!s) return false;
     if (this.pendingCheckSpot) return true;
@@ -417,6 +619,12 @@ export class HideSeekController {
       <div class="hs-desc">20 秒闭眼躲藏 → 90 秒搜寻（30s / 60s 双线索）→ 猜中或超时结算。与 <b>${this.esc(partner)}</b> 来一局吧！</div>
 
       <div class="hs-sec">
+        <div class="hs-sec-title">🎮 游戏模式</div>
+        <label class="hs-opt"><input type="radio" name="hs-mode" value="classic" checked/> 🙈 经典藏身 <em>躲进 33 个固定藏身点</em></label>
+        <label class="hs-opt"><input type="radio" name="hs-mode" value="prop_hunt"/> 🪑 家具伪装（Prop Hunt） <em>变身 16 种家具混入房间</em></label>
+      </div>
+
+      <div class="hs-sec">
         <div class="hs-sec-title">🎭 本局身份</div>
         <label class="hs-opt"><input type="radio" name="hs-role" value="hide" ${isHost ? 'checked' : ''}/> 🤫 我来躲（躲藏方 Hider）${isHost ? '<em>房主默认</em>' : ''}</label>
         <label class="hs-opt"><input type="radio" name="hs-role" value="seek" ${!isHost ? 'checked' : ''}/> 🔍 我来找（寻找方 Seeker）</label>
@@ -435,8 +643,8 @@ export class HideSeekController {
       </div>
 
       <div class="hs-rules">
-        🤫 躲藏方：整局可「🔔 发出小动静」<b>${MAX_NOISE_USES} 次</b>（随机晃动空藏身点）与「🏃 悄然转移」<b>1 次</b>（4 秒隐身疾跑换点）。<br/>
-        🔍 寻找方：整局共有 <b>${MAX_SEEK_CHECKS} 次</b>「👀 掀开查看」机会；猜空会冷却 3 秒并扣除 1 次，耗尽则躲藏方直接获胜。
+        🤫 躲藏方：经典模式可「🔔 发出小动静」<b>${MAX_NOISE_USES} 次</b> 与「🏃 悄然转移」<b>1 次</b>；进入隐藏/锁定后均解锁「👁️ 自由观战视角」跨楼层偷看！<br/>
+        🔍 寻找方：经典模式共有 <b>${MAX_SEEK_CHECKS} 次</b> 搜查机会；家具伪装模式拥有 <b>❤️ ×5（100 HP）</b>，敲错真家具扣 20 HP 并冷却 2 秒。
       </div>
 
       <div class="hs-actions">
@@ -460,6 +668,10 @@ export class HideSeekController {
   }
 
   public closeModal(): void {
+    if (this.propPickerOpen) {
+      this.closePropPicker();
+      return;
+    }
     if (!this.modalOpen) return;
     if (this.incomingInvite) {
       this.declineInvite();
@@ -514,6 +726,8 @@ export class HideSeekController {
     }
     const roleChoice =
       this.modalCard.querySelector<HTMLInputElement>('input[name="hs-role"]:checked')?.value ?? 'hide';
+    const modeChoice =
+      (this.modalCard.querySelector<HTMLInputElement>('input[name="hs-mode"]:checked')?.value ?? 'classic') as HsMode;
     const zoneChoice =
       this.modalCard.querySelector<HTMLInputElement>('input[name="hs-zone"]:checked')?.value ?? 'all';
     const blackout = Boolean(this.modalCard.querySelector<HTMLInputElement>('#hs-blackout')?.checked);
@@ -521,6 +735,7 @@ export class HideSeekController {
     const otherSlot: HsSlot = mySlot === 'host' ? 'guest' : 'host';
     const localHides = roleChoice === 'random' ? Math.random() < 0.5 : roleChoice === 'hide';
     const cfg: HsInviteCfg = {
+      mode: modeChoice,
       hiderSlot: localHides ? mySlot : otherSlot,
       blackout,
       zones: this.pickZones(zoneChoice),
@@ -550,6 +765,7 @@ export class HideSeekController {
       <div class="hs-title">🙈 捉迷藏邀请</div>
       <div class="hs-desc"><b>${this.esc(inv.fromName)}</b> 邀请你来一局别墅捉迷藏！</div>
       <div class="hs-invite-grid">
+        <div>🎮 模式</div><div><b>${inv.cfg.mode === 'prop_hunt' ? '🪑 家具伪装（Prop Hunt）' : '🙈 经典藏身'}</b></div>
         <div>🎭 你的身份</div><div><b>${iHide ? '🤫 躲藏方（Hider）' : '🔍 寻找方（Seeker）'}</b></div>
         <div>🕯️ 烛光停电</div><div>${inv.cfg.blackout ? '已开启 · 暮蓝暗幕 + 手电筒' : '关闭'}</div>
         <div>🗺️ 活动范围</div><div>${this.zonesText(inv.cfg.zones)}</div>
@@ -596,13 +812,22 @@ export class HideSeekController {
     this.hooks.playPop(700);
 
     const zoneLine = this.zonesText(cfg.zones);
+    const isProp = cfg.mode === 'prop_hunt';
     if (this.localIsHider) {
-      this.hooks.toast(`🤫 你是躲藏方！20 秒内走近藏身点按交互键「躲在这里」（${zoneLine}）`);
+      this.hooks.toast(
+        isProp
+          ? `🪑 家具伪装模式！20 秒内点击「变身家具」挑选外观并「锁定伪装」（${zoneLine}）`
+          : `🤫 你是躲藏方！20 秒内走近藏身点按交互键「躲在这里」（${zoneLine}）`
+      );
     } else {
-      this.hooks.toast(`🔍 你是寻找方！闭眼数 20 秒，对方正在偷偷躲藏…（${zoneLine}）`);
+      this.hooks.toast(
+        isProp
+          ? `🔍 你是寻找方！闭眼数 20 秒，对方正在变成家具藏起来…（${zoneLine}）`
+          : `🔍 你是寻找方！闭眼数 20 秒，对方正在偷偷躲藏…（${zoneLine}）`
+      );
     }
     this.hooks.pushSystemChat(
-      `🙈 别墅捉迷藏第 ${cfg.round} 局开始！${cfg.blackout ? '🕯️ 烛光停电模式已开启。' : ''}本局活动范围：${zoneLine}`
+      `${isProp ? '🪑 家具伪装捉迷藏' : '🙈 别墅捉迷藏'}第 ${cfg.round} 局开始！${cfg.blackout ? '🕯️ 烛光停电模式已开启。' : ''}本局活动范围：${zoneLine}`
     );
     this.renderAll();
   }
@@ -610,6 +835,12 @@ export class HideSeekController {
   private resetRoundState(): void {
     this.hiddenSpotId = null;
     this.hiderLocked = false;
+    this.selectedPropType = null;
+    this.propLocked = false;
+    this.propPickerOpen = false;
+    this.propPickerEl.classList.add('hidden');
+    this.spectatorActive = false;
+    this.spectatorFloor = this.hooks.getLocalPlayer().floor;
     this.hintsSent = 0;
     this.noiseUsedCount = 0;
     this.relocateUsed = false;
@@ -619,6 +850,8 @@ export class HideSeekController {
     this.hiderChecks = 0;
     this.hiderMisses = 0;
     this.partnerHidden = false;
+    this.seekerHp = PROP_MAX_HP;
+    this.remoteProp = null;
     this.checkCooldownUntil = 0;
     this.pendingCheckSpot = null;
     this.checkedSpots.clear();
@@ -628,6 +861,126 @@ export class HideSeekController {
     this.partnerLeftResult = false;
     this.lastResult = null;
     this.lastTimerSec = -1;
+  }
+
+  // ===================== Prop Hunt (hider) =====================
+
+  public openPropPicker(): void {
+    if (!this.isPropHunt() || !this.localIsHider || this.propLocked || this.phase !== 'hiding') return;
+    const items = HS_PROPS.map((prop) => {
+      const url = this.hooks.getPropPreviewDataUrl(prop.id);
+      const active = this.selectedPropType === prop.id ? ' active' : '';
+      return `<button type="button" class="hs-prop-card${active}" data-hs-prop="${prop.id}">
+        <img src="${url}" alt="${prop.label}" class="hs-prop-img"/>
+        <span class="hs-prop-name">${prop.label}</span>
+      </button>`;
+    }).join('');
+    this.propPickerEl.innerHTML = `
+      <div class="modal-card hs-card hs-prop-modal">
+        <div class="hs-title">🪑 选择伪装家具 <span class="hs-sub">点击即可变身</span></div>
+        <div class="hs-prop-grid">${items}</div>
+        <div class="hs-actions">
+          <button type="button" class="hs-btn ghost" data-hs-prop-close="1">关闭</button>
+        </div>
+      </div>
+    `;
+    this.propPickerEl.classList.remove('hidden');
+    this.propPickerOpen = true;
+    this.modalOpen = true;
+  }
+
+  private closePropPicker(): void {
+    if (!this.propPickerOpen) return;
+    this.propPickerEl.classList.add('hidden');
+    this.propPickerOpen = false;
+    if (this.modalEl.classList.contains('hidden')) {
+      this.modalOpen = false;
+    }
+  }
+
+  private onPropPickerClick(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-hs-prop-close]')) {
+      this.closePropPicker();
+      return;
+    }
+    const card = target.closest<HTMLButtonElement>('[data-hs-prop]');
+    if (!card?.dataset.hsProp) return;
+    this.selectProp(card.dataset.hsProp);
+    this.closePropPicker();
+  }
+
+  private selectProp(propId: string): void {
+    if (!this.cfg || !this.isPropHunt() || !this.localIsHider) return;
+    this.selectedPropType = propId;
+    const def = HS_PROPS.find((p) => p.id === propId);
+    this.hooks.playPop(720);
+    this.hooks.toast(`🪑 已变身为「${def?.label ?? propId}」！可微调位置后点击「🔒 锁定伪装」`);
+    this.hooks.send({ k: 'prop_state', gameId: this.cfg.gameId, propType: propId, locked: false }, true);
+    this.renderAll();
+  }
+
+  private lockPropDisguise(): void {
+    if (!this.cfg || !this.isPropHunt() || !this.localIsHider || !this.selectedPropType) return;
+    const p = this.hooks.getLocalPlayer();
+    this.propLocked = true;
+    this.hooks.playPop(820);
+    this.hooks.send({ k: 'ready_state', gameId: this.cfg.gameId, hidden: true }, true);
+    this.hooks.send(
+      { k: 'prop_state', gameId: this.cfg.gameId, propType: this.selectedPropType, locked: true, floor: p.floor, x: p.x, y: p.y },
+      true
+    );
+    this.hooks.toast('🔒 已锁定伪装并隐藏昵称！可点击「👁️ 自由观战」偷看动向');
+    this.renderAll();
+  }
+
+  private unlockPropDisguise(): void {
+    if (!this.cfg || !this.isPropHunt() || !this.localIsHider || this.phase !== 'hiding') return;
+    this.propLocked = false;
+    this.spectatorActive = false;
+    this.hooks.snapCameraToPlayer();
+    this.hooks.send({ k: 'ready_state', gameId: this.cfg.gameId, hidden: false }, true);
+    this.hooks.send({ k: 'prop_state', gameId: this.cfg.gameId, propType: this.selectedPropType, locked: false }, true);
+    this.hooks.toast('🔓 已解除锁定，可重新移动或更换家具外观');
+    this.renderAll();
+  }
+
+  // ===================== Spectator camera (anti-cheat local only) =====================
+
+  public toggleSpectator(): void {
+    if (!this.isSpectatorUnlocked()) return;
+    if (this.spectatorActive) {
+      this.returnFromSpectator();
+    } else {
+      this.spectatorActive = true;
+      this.spectatorFloor = this.hooks.getLocalPlayer().floor;
+      this.hooks.onSpectatorFloorChange(this.spectatorFloor);
+      this.hooks.playPop(680);
+      this.hooks.toast('👁️ 已开启自由观战视角！单指滑动平移，点击顶部胶囊切换楼层');
+      this.renderAll();
+    }
+  }
+
+  public setSpectatorFloor(floor: FloorId): void {
+    if (!this.isSpectating()) return;
+    if (this.spectatorFloor === floor) return;
+    this.spectatorFloor = floor;
+    this.hooks.onSpectatorFloorChange(floor);
+    this.hooks.playPop(620);
+    this.renderSpectatorBar();
+  }
+
+  public returnFromSpectator(): void {
+    const was = this.spectatorActive;
+    this.spectatorActive = false;
+    const realFloor = this.hooks.getLocalPlayer().floor;
+    this.spectatorFloor = realFloor;
+    if (was) {
+      this.hooks.onSpectatorFloorChange(realFloor);
+      this.hooks.snapCameraToPlayer();
+      this.hooks.playPop(540);
+    }
+    this.renderAll();
   }
 
   private chooseSpot(spot: HsSpot): void {
@@ -651,6 +1004,9 @@ export class HideSeekController {
     if (!this.cfg || this.phase !== 'hiding' || !this.localIsHider) return;
     this.hiddenSpotId = null;
     this.hiderLocked = false;
+    this.spectatorActive = false;
+    this.hooks.onSpectatorFloorChange(this.hooks.getLocalPlayer().floor);
+    this.hooks.snapCameraToPlayer();
     this.hooks.send({ k: 'ready_state', gameId: this.cfg.gameId, hidden: false }, true);
     this.hooks.toast('↩️ 已离开藏身点，抓紧时间换个地方！');
     this.renderAll();
@@ -683,6 +1039,26 @@ export class HideSeekController {
 
   private startSeeking(): void {
     if (!this.cfg || !this.localIsHider || this.phase !== 'hiding') return;
+    if (this.getMode() === 'prop_hunt') {
+      if (!this.selectedPropType) {
+        const pick = HS_PROPS[Math.floor(Math.random() * HS_PROPS.length)];
+        this.selectedPropType = pick.id;
+        this.hooks.toast(`⏰ 时间到！已自动帮你变身为「${pick.label}」`);
+      }
+      this.propLocked = true;
+      const p = this.hooks.getLocalPlayer();
+      this.hooks.send(
+        { k: 'prop_state', gameId: this.cfg.gameId, propType: this.selectedPropType, locked: true, floor: p.floor, x: p.x, y: p.y },
+        true
+      );
+      this.phase = 'seeking';
+      this.phaseStartedAt = performance.now();
+      this.phaseEndsAt = this.phaseStartedAt + SEEK_MS;
+      this.hooks.send({ k: 'seek_start', gameId: this.cfg.gameId, seekMs: SEEK_MS }, true);
+      this.hooks.playPop(480);
+      this.renderAll();
+      return;
+    }
     if (!this.hiddenSpotId) this.autoHide();
     this.phase = 'seeking';
     this.phaseStartedAt = performance.now();
@@ -707,6 +1083,8 @@ export class HideSeekController {
       misses: this.hiderMisses,
       hiderName: this.hooks.getLocalName(),
       seekerName: this.hooks.getPartnerName(),
+      propType: this.selectedPropType,
+      seekerHp: this.seekerHp,
     };
     this.hooks.send(msg, true);
     this.applyEnd(msg);
@@ -716,6 +1094,13 @@ export class HideSeekController {
     this.phase = 'result';
     this.lastResult = msg;
     this.pendingCheckSpot = null;
+    this.spectatorActive = false;
+    this.closePropPicker();
+    this.propLocked = false;
+    this.selectedPropType = null;
+    this.remoteProp = null;
+    this.hooks.onSpectatorFloorChange(this.hooks.getLocalPlayer().floor);
+    this.hooks.snapCameraToPlayer();
     this.hooks.onGameEnd();
     if (this.localIsHider) {
       // 揭晓真实位置：恢复坐标广播
@@ -755,27 +1140,29 @@ export class HideSeekController {
     const r = this.lastResult;
     if (!r) return;
     const spot = getHsSpot(r.spotId);
+    const isProp = this.getMode() === 'prop_hunt';
+    const propDef = HS_PROPS.find((p) => p.id === r.propType);
     const seekerWon = r.winner === 'seeker';
     const exhausted = !seekerWon && r.endReason === 'exhausted';
     const iWon = (seekerWon && !this.localIsHider) || (!seekerWon && this.localIsHider);
     this.modalCard.innerHTML = `
       <div class="hs-result-hero ${seekerWon ? 'found' : 'escaped'}">
         <div class="hs-result-emoji">${seekerWon ? '🎉' : '🫣'}</div>
-        <div class="hs-result-title">${seekerWon ? '找到啦！寻找方获胜' : exhausted ? '机会耗尽 · 躲藏方获胜' : '超时未找到 · 躲藏方获胜'}</div>
+        <div class="hs-result-title">${seekerWon ? '找到啦！寻找方获胜' : exhausted ? (isProp ? '血量归零 · 躲藏方获胜' : '机会耗尽 · 躲藏方获胜') : '超时未找到 · 躲藏方获胜'}</div>
         <div class="hs-result-me">${iWon ? '🏆 你赢了这一局！' : '💪 下一局扳回来！'}</div>
       </div>
       <div class="hs-cards">
         <div class="hs-stat-card">
           <div class="hs-stat-role">🤫 躲藏方</div>
           <div class="hs-stat-name">${this.esc(r.hiderName)}</div>
-          <div class="hs-stat-line">藏身点：<b>${spot ? `${spot.icon} ${spot.label}` : '神秘角落'}</b></div>
+          <div class="hs-stat-line">${isProp ? `伪装：<b>${propDef ? `${propDef.icon} ${propDef.label}` : '神秘家具'}</b>` : `藏身点：<b>${spot ? `${spot.icon} ${spot.label}` : '神秘角落'}</b>`}</div>
           <div class="hs-stat-line">坚持：<b>${(r.seekMs / 1000).toFixed(1)}s</b></div>
         </div>
         <div class="hs-stat-card">
           <div class="hs-stat-role">🔍 寻找方</div>
           <div class="hs-stat-name">${this.esc(r.seekerName)}</div>
-          <div class="hs-stat-line">搜寻耗时：<b>${seekerWon ? `${(r.seekMs / 1000).toFixed(1)}s` : exhausted ? `${(r.seekMs / 1000).toFixed(1)}s（机会耗尽）` : '90s（超时）'}</b></div>
-          <div class="hs-stat-line">掀开 <b>${r.checks}/${MAX_SEEK_CHECKS}</b> 处 · 扑空 <b>${r.misses}</b> 次</div>
+          <div class="hs-stat-line">搜寻耗时：<b>${seekerWon ? `${(r.seekMs / 1000).toFixed(1)}s` : exhausted ? `${(r.seekMs / 1000).toFixed(1)}s（${isProp ? 'HP 归零' : '机会耗尽'}）` : '90s（超时）'}</b></div>
+          <div class="hs-stat-line">${isProp ? `剩余生命：<b>${r.seekerHp ?? 0}/${PROP_MAX_HP} HP</b> · 敲错 <b>${r.misses}</b> 次` : `掀开 <b>${r.checks}/${MAX_SEEK_CHECKS}</b> 处 · 扑空 <b>${r.misses}</b> 次`}</div>
         </div>
       </div>
       ${this.partnerLeftResult ? '<div class="hs-note">伙伴已返回日常，再来一局将重新发送邀请</div>' : ''}
@@ -796,7 +1183,7 @@ export class HideSeekController {
     }
     const swapped: HsSlot = this.cfg.hiderSlot === 'host' ? 'guest' : 'host';
     if (this.partnerLeftResult) {
-      const cfg: HsInviteCfg = { hiderSlot: swapped, blackout: this.cfg.blackout, zones: this.cfg.zones, round: this.cfg.round + 1 };
+      const cfg: HsInviteCfg = { mode: this.cfg.mode, hiderSlot: swapped, blackout: this.cfg.blackout, zones: this.cfg.zones, round: this.cfg.round + 1 };
       const inviteId = rid();
       this.pendingInvite = { inviteId, cfg };
       this.hooks.send({ k: 'invite', inviteId, cfg, fromName: this.hooks.getLocalName() }, true);
@@ -806,6 +1193,7 @@ export class HideSeekController {
     }
     const cfg: HsConfig = {
       gameId: rid(),
+      mode: this.cfg.mode,
       hiderSlot: swapped,
       blackout: this.cfg.blackout,
       zones: this.cfg.zones,
@@ -831,9 +1219,16 @@ export class HideSeekController {
     if (this.cfg) {
       this.hooks.send({ k: 'exit', gameId: this.cfg.gameId, byName: this.hooks.getLocalName(), phase: this.phase }, true);
     }
+    this.closePropPicker();
     this.hideModal();
+    this.spectatorActive = false;
+    this.propLocked = false;
+    this.selectedPropType = null;
+    this.remoteProp = null;
     this.phase = 'idle';
     if (wasActive) {
+      this.hooks.onSpectatorFloorChange(this.hooks.getLocalPlayer().floor);
+      this.hooks.snapCameraToPlayer();
       this.hooks.onGameEnd();
       if (this.localIsHider) this.hooks.syncPlayerNow(true);
       this.hooks.toast('🏡 已退出捉迷藏，恢复日常视野与同步');
@@ -848,7 +1243,14 @@ export class HideSeekController {
       this.hideModal();
     }
     if (this.isActive()) {
+      this.closePropPicker();
+      this.spectatorActive = false;
+      this.propLocked = false;
+      this.selectedPropType = null;
+      this.remoteProp = null;
       this.phase = 'idle';
+      this.hooks.onSpectatorFloorChange(this.hooks.getLocalPlayer().floor);
+      this.hooks.snapCameraToPlayer();
       this.hooks.onGameEnd();
       this.hooks.toast('📡 伙伴断线，捉迷藏已自动结束并恢复日常');
       this.renderAll();
@@ -910,8 +1312,46 @@ export class HideSeekController {
         this.phaseStartedAt = performance.now();
         this.phaseEndsAt = this.phaseStartedAt + Math.max(1000, Math.min(SEEK_MS, msg.seekMs));
         this.hooks.playPop(880);
-        this.hooks.toast('🔍 开始搜寻！靠近藏身点按交互键「👀 掀开查看」');
+        this.hooks.toast(
+          this.getMode() === 'prop_hunt'
+            ? '🔍 开始搜寻！靠近可疑家具或真家具按「👀 辨认检查」'
+            : '🔍 开始搜寻！靠近藏身点按交互键「👀 掀开查看」'
+        );
         this.renderAll();
+        break;
+      }
+      case 'prop_state': {
+        if (!this.cfg || msg.gameId !== this.cfg.gameId || this.localIsHider) return;
+        this.remoteProp = {
+          propType: msg.propType,
+          locked: msg.locked,
+          floor: msg.floor ?? this.remoteProp?.floor ?? this.hooks.getLocalPlayer().floor,
+          x: msg.x ?? this.remoteProp?.x ?? 10,
+          y: msg.y ?? this.remoteProp?.y ?? 10,
+        };
+        break;
+      }
+      case 'prop_check': {
+        if (!this.cfg || msg.gameId !== this.cfg.gameId || !this.localIsHider || this.phase !== 'seeking') return;
+        this.hiderChecks += 1;
+        if (msg.hitPlayer) {
+          this.finishAsHider('seeker', 'found');
+        } else {
+          this.hiderMisses += 1;
+          this.hooks.toast('😏 对方敲错了一件真家具！扣了 1 颗心～');
+          this.renderPanel();
+        }
+        break;
+      }
+      case 'seeker_hp': {
+        if (!this.cfg || msg.gameId !== this.cfg.gameId || !this.localIsHider) return;
+        this.seekerHp = Math.max(0, Math.min(PROP_MAX_HP, msg.hp));
+        if (this.seekerHp <= 0 && this.phase === 'seeking') {
+          this.hooks.toast('🎉 对方血量归零！你伪装得太完美啦，获胜！');
+          this.finishAsHider('hider', 'exhausted');
+        } else {
+          this.renderPanel();
+        }
         break;
       }
       case 'hint': {
@@ -994,8 +1434,15 @@ export class HideSeekController {
           return;
         }
         if (this.isActive() && this.cfg && msg.gameId === this.cfg.gameId) {
+          this.closePropPicker();
+          this.spectatorActive = false;
+          this.propLocked = false;
+          this.selectedPropType = null;
+          this.remoteProp = null;
           this.phase = 'idle';
           this.hideModal();
+          this.hooks.onSpectatorFloorChange(this.hooks.getLocalPlayer().floor);
+          this.hooks.snapCameraToPlayer();
           this.hooks.onGameEnd();
           if (this.localIsHider) this.hooks.syncPlayerNow(true);
           this.hooks.toast(`🏡 ${msg.byName} 退出了捉迷藏，已恢复日常`);
@@ -1018,16 +1465,22 @@ export class HideSeekController {
           this.startSeeking();
         } else if (this.phase === 'seeking') {
           const elapsed = now - this.phaseStartedAt;
+          const isProp = this.getMode() === 'prop_hunt';
           const spot = getHsSpot(this.hiddenSpotId);
-          if (this.hintsSent < 1 && elapsed >= 30_000 && spot) {
+          if (this.hintsSent < 1 && elapsed >= 30_000) {
             this.hintsSent = 1;
-            const text = spot.indoor ? '躲藏方在【室内】🏠' : '躲藏方在【户外】🌳';
+            const myFloor = this.hooks.getLocalPlayer().floor;
+            const isIndoor = isProp ? myFloor !== 'yard' && myFloor !== 'lake' : Boolean(spot?.indoor);
+            const text = isIndoor ? '躲藏方在【室内】🏠' : '躲藏方在【户外】🌳';
             this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 1, text }, true);
-            this.hooks.toast(`💡 已向对方发出第 1 次提示：${spot.indoor ? '室内' : '户外'}`);
+            this.hooks.toast(`💡 已向对方发出第 1 次提示：${isIndoor ? '室内' : '户外'}`);
           }
-          if (this.hintsSent < 2 && elapsed >= 60_000 && spot) {
+          if (this.hintsSent < 2 && elapsed >= 60_000) {
             this.hintsSent = 2;
-            this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 2, text: spot.hint }, true);
+            const myFloor = this.hooks.getLocalPlayer().floor;
+            const floorName = SPECTATOR_FLOORS.find((f) => f.id === myFloor)?.label ?? '神秘楼层';
+            const text = isProp ? `伪装的家具好像就藏在【${floorName}】附近…` : spot?.hint ?? `好像在【${floorName}】附近…`;
+            this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 2, text }, true);
             this.hooks.toast('💡 已向对方发出第 2 次提示：环境特征');
           }
           if (this.relocateUntil > 0 && now >= this.relocateUntil) {
@@ -1083,6 +1536,11 @@ export class HideSeekController {
   }
 
   private updateMarkers(): void {
+    // 家具伪装模式不显示固定藏身点气泡
+    if (this.getMode() === 'prop_hunt') {
+      this.markersEl.classList.add('hidden');
+      return;
+    }
     const relocating = this.isRelocating();
     const show =
       (this.localIsHider && (this.phase === 'hiding' || relocating)) ||
@@ -1093,7 +1551,7 @@ export class HideSeekController {
       return;
     }
     this.markersEl.classList.remove('hidden');
-    const floor = this.hooks.getLocalPlayer().floor;
+    const floor = this.getViewFloor();
     const near = this.nearestSpot();
     const now = performance.now();
     const decoyActive = Boolean(this.decoySpotId && now < this.decoyUntil);
@@ -1147,9 +1605,10 @@ export class HideSeekController {
     }
     this.darkEl.classList.remove('hidden');
     const local = this.hooks.getLocalPlayer();
+    const viewFloor = this.getViewFloor();
     const zoom = this.hooks.getZoom();
     const layers: string[] = [];
-    const glows = WARM_GLOWS[String(local.floor)] ?? [];
+    const glows = WARM_GLOWS[String(viewFloor)] ?? [];
     for (const g of glows) {
       const p = this.hooks.worldToScreen(g.x, g.y, 30);
       const r = Math.round(62 * zoom * g.r);
@@ -1161,13 +1620,15 @@ export class HideSeekController {
     if (!this.localIsHider) flash = local;
     else {
       const seeker = this.hooks.getRemotePlayer();
-      if (seeker && seeker.floor === local.floor) flash = seeker;
+      if (seeker && seeker.floor === viewFloor) flash = seeker;
       // 躲藏方自身一圈微光，便于看清自己
-      const me = this.hooks.worldToScreen(local.x, local.y, 22);
-      const mr = Math.round(26 * zoom);
-      layers.push(
-        `radial-gradient(circle at ${Math.round(me.x)}px ${Math.round(me.y)}px, rgba(255,226,170,0.16) 0px, rgba(255,226,170,0) ${mr}px)`
-      );
+      if (local.floor === viewFloor) {
+        const me = this.hooks.worldToScreen(local.x, local.y, 22);
+        const mr = Math.round(26 * zoom);
+        layers.push(
+          `radial-gradient(circle at ${Math.round(me.x)}px ${Math.round(me.y)}px, rgba(255,226,170,0.16) 0px, rgba(255,226,170,0) ${mr}px)`
+        );
+      }
     }
     if (flash) {
       const p = this.hooks.worldToScreen(flash.x, flash.y, 22);
@@ -1185,13 +1646,49 @@ export class HideSeekController {
 
   private renderAll(): void {
     this.renderPanel();
+    this.renderSpectatorBar();
     this.renderCurtain();
     if (!this.isActive()) {
       this.markersEl.classList.add('hidden');
       this.darkEl.classList.add('hidden');
+      this.spectatorEl.classList.add('hidden');
     }
     this.lastTimerSec = -1;
     this.updateTimerText(performance.now());
+  }
+
+  private renderSpectatorBar(): void {
+    const show = this.isSpectating();
+    this.spectatorEl.classList.toggle('hidden', !show);
+    if (!show) {
+      this.spectatorEl.innerHTML = '';
+      return;
+    }
+    const cur = this.spectatorFloor;
+    const pills = SPECTATOR_FLOORS.map(
+      (f) => `<button type="button" class="hs-spec-pill${f.id === cur ? ' active' : ''}" data-hs-floor="${String(f.id)}">${f.label}</button>`
+    ).join('');
+    this.spectatorEl.innerHTML = `
+      <div class="hs-spec-floors">
+        <span class="hs-spec-tag">👁️ 观战</span>
+        ${pills}
+      </div>
+      <button type="button" class="hs-spec-return" data-hs-spec="return">↩ 回到我的位置</button>
+    `;
+  }
+
+  private onSpectatorClick(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    const floorBtn = target.closest<HTMLButtonElement>('[data-hs-floor]');
+    if (floorBtn?.dataset.hsFloor !== undefined) {
+      const raw = floorBtn.dataset.hsFloor;
+      const floor: FloorId = raw === 'yard' || raw === 'lake' ? raw : (Number(raw) as 0 | 1 | 2 | 3);
+      this.setSpectatorFloor(floor);
+      return;
+    }
+    if (target.closest('[data-hs-spec="return"]')) {
+      this.returnFromSpectator();
+    }
   }
 
   private renderPanel(): void {
@@ -1201,19 +1698,42 @@ export class HideSeekController {
       return;
     }
     this.panelEl.classList.remove('hidden');
-    const phaseLabel = this.phase === 'hiding' ? '闭眼躲藏期' : '搜寻与线索期';
+    const isProp = this.getMode() === 'prop_hunt';
+    const phaseLabel = this.phase === 'hiding' ? (isProp ? '伪装准备期' : '闭眼躲藏期') : '搜寻与线索期';
     const roleLabel = this.localIsHider ? '🤫 躲藏方' : '🔍 寻找方';
     const spot = getHsSpot(this.hiddenSpotId);
+    const propDef = HS_PROPS.find((p) => p.id === this.selectedPropType);
+    const specUnlocked = this.isSpectatorUnlocked();
+    const specBtn = specUnlocked
+      ? `<button type="button" class="hs-chip-btn ${this.spectatorActive ? 'primary' : ''}" data-hs="spectate">${this.spectatorActive ? '↩ 退出观战' : '👁️ 自由观战'}</button>`
+      : '';
     let status = '';
     let buttons = '';
     if (this.localIsHider) {
-      if (this.phase === 'hiding') {
+      if (isProp) {
+        if (this.phase === 'hiding') {
+          status = this.propLocked
+            ? `已锁定伪装 <b>${propDef ? `${propDef.icon} ${propDef.label}` : ''}</b>`
+            : propDef
+              ? `当前外观 <b>${propDef.icon} ${propDef.label}</b> · 走位微调后锁定伪装`
+              : '点击「🪑 变身家具」选择外观，藏好后锁定伪装';
+          buttons = this.propLocked
+            ? `<button type="button" class="hs-chip-btn" data-hs="unlock_prop">🔓 解除锁定</button>
+               <button type="button" class="hs-chip-btn primary" data-hs="ready">✅ 开始搜寻</button>${specBtn}`
+            : `<button type="button" class="hs-chip-btn primary" data-hs="pick_prop">🪑 ${propDef ? '更换家具' : '变身家具'}</button>` +
+              (propDef ? `<button type="button" class="hs-chip-btn primary" data-hs="lock_prop">🔒 锁定伪装</button>` : '');
+        } else {
+          const hearts = Math.ceil(this.seekerHp / PROP_HP_LOSS);
+          status = `伪装为 <b>${propDef ? `${propDef.icon} ${propDef.label}` : '家具'}</b> · 对方生命 ❤️ ×${hearts}（${this.seekerHp} HP）`;
+          buttons = specBtn;
+        }
+      } else if (this.phase === 'hiding') {
         status = spot
           ? `已躲进 <b>${spot.icon} ${spot.label}</b>`
           : '走近带图标的藏身点，按交互键「🤫 躲在这里」';
         buttons = spot
           ? `<button type="button" class="hs-chip-btn" data-hs="unhide">↩️ 换个地方</button>
-             <button type="button" class="hs-chip-btn primary" data-hs="ready">✅ 藏好了</button>`
+             <button type="button" class="hs-chip-btn primary" data-hs="ready">✅ 藏好了</button>${specBtn}`
           : '';
       } else {
         const left = Math.max(0, MAX_SEEK_CHECKS - this.hiderChecks);
@@ -1224,17 +1744,23 @@ export class HideSeekController {
           : `躲在 <b>${spot ? `${spot.icon} ${spot.label}` : '神秘角落'}</b> · 对方剩余 🔍 ×${left}`;
         buttons =
           `<button type="button" class="hs-chip-btn ${noiseLeft <= 0 ? 'used' : 'primary'}" data-hs="noise" ${noiseLeft <= 0 ? 'disabled' : ''}>🔔 发出小动静（${noiseLeft > 0 ? `剩 ${noiseLeft} 次` : '已用完'}）</button>` +
-          `<button type="button" class="hs-chip-btn ${this.relocateUsed ? 'used' : 'primary'}" data-hs="relocate" ${this.relocateUsed ? 'disabled' : ''}>🏃 悄然转移${this.relocateUsed ? '（已用）' : '（1 次）'}</button>`;
+          `<button type="button" class="hs-chip-btn ${this.relocateUsed ? 'used' : 'primary'}" data-hs="relocate" ${this.relocateUsed ? 'disabled' : ''}>🏃 悄然转移${this.relocateUsed ? '（已用）' : '（1 次）'}</button>` +
+          specBtn;
       }
     } else if (this.phase === 'hiding') {
-      status = this.partnerHidden ? '✅ 对方已经藏好了' : '对方正在偷偷躲藏…';
+      status = this.partnerHidden ? '✅ 对方已经藏好了' : isProp ? '对方正在变身家具藏起来…' : '对方正在偷偷躲藏…';
+    } else if (isProp) {
+      const hearts = Math.ceil(this.seekerHp / PROP_HP_LOSS);
+      status = `靠近可疑或真家具按「👀 辨认检查」 · 敲错扣 20 HP · <span data-hs-nexthint></span>`;
+      const pct = Math.max(0, Math.min(100, this.seekerHp));
+      buttons = `<div class="hs-hp-wrap"><span class="hs-hp-text">❤️ ×${hearts}</span><div class="hs-hp-bar"><div class="hs-hp-fill${pct <= 40 ? ' low' : ''}" style="width:${pct}%"></div></div><span class="hs-hp-num">${this.seekerHp} HP</span></div>`;
     } else {
       const left = Math.max(0, MAX_SEEK_CHECKS - this.seekerChecks);
       status = `已掀开 ${this.seekerChecks}/${MAX_SEEK_CHECKS} 处（剩 ${left} 次） · <span data-hs-nexthint></span>`;
     }
     const seekerLeft = Math.max(0, MAX_SEEK_CHECKS - this.seekerChecks);
     const checksBadge =
-      !this.localIsHider && this.phase === 'seeking'
+      !this.localIsHider && this.phase === 'seeking' && !isProp
         ? `<span class="hs-role hs-checks${seekerLeft <= 2 ? ' low' : ''}">🔍 ×${seekerLeft}</span>`
         : '';
     const hintsHtml =
@@ -1245,7 +1771,7 @@ export class HideSeekController {
         : '';
     this.panelEl.innerHTML = `
       <div class="hs-panel-row">
-        <span class="hs-badge">🙈 捉迷藏 · ${phaseLabel}</span>
+        <span class="hs-badge">${isProp ? '🪑 家具伪装' : '🙈 捉迷藏'} · ${phaseLabel}</span>
         <span class="hs-timer" data-hs-timer>--</span>
         ${checksBadge}
         <span class="hs-role">${roleLabel}</span>
@@ -1266,10 +1792,22 @@ export class HideSeekController {
         this.exitGame();
         break;
       case 'ready':
-        if (this.localIsHider && this.phase === 'hiding' && this.hiddenSpotId) this.startSeeking();
+        if (this.localIsHider && this.phase === 'hiding' && (this.hiddenSpotId || this.propLocked)) this.startSeeking();
         break;
       case 'unhide':
         this.unlockSpot();
+        break;
+      case 'pick_prop':
+        this.openPropPicker();
+        break;
+      case 'lock_prop':
+        this.lockPropDisguise();
+        break;
+      case 'unlock_prop':
+        this.unlockPropDisguise();
+        break;
+      case 'spectate':
+        this.toggleSpectator();
         break;
       case 'noise':
         this.makeNoise();
@@ -1286,11 +1824,13 @@ export class HideSeekController {
     this.relocateUntil = performance.now() + RELOCATE_MS;
     this.hiddenSpotId = null;
     this.hiderLocked = false;
+    this.spectatorActive = false;
+    this.hooks.onSpectatorFloorChange(this.hooks.getLocalPlayer().floor);
+    this.hooks.snapCameraToPlayer();
     this.hooks.playPop(820);
     this.hooks.setLocalBubble('🏃 悄然转移中…', RELOCATE_MS);
     this.hooks.toast('🏃 悄然转移！4 秒内隐身疾跑，快走近新藏身点按交互键重新躲藏！');
-    this.renderPanel();
-    this.lastTimerSec = -1;
+    this.renderAll();
   }
 
   private makeNoise(): void {
@@ -1331,7 +1871,7 @@ export class HideSeekController {
         <div class="hs-curtain-status ${this.partnerHidden ? 'ready' : ''}">${
           this.partnerHidden ? '✅ 对方已经藏好了，马上开始找！' : '🤫 对方正在偷偷寻找藏身之处…'
         }</div>
-        <div class="hs-curtain-tip">本局范围：${this.cfg ? this.zonesText(this.cfg.zones) : ''}${
+        <div class="hs-curtain-tip">${this.cfg?.mode === 'prop_hunt' ? '🪑 家具伪装模式 · ' : ''}本局范围：${this.cfg ? this.zonesText(this.cfg.zones) : ''}${
           this.cfg?.blackout ? ' · 🕯️ 烛光停电模式' : ''
         }</div>
         <button type="button" class="hs-btn ghost small" data-hs="exit">退出捉迷藏</button>

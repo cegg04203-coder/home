@@ -5611,3 +5611,185 @@ body.window-view-active #hud-root {
     font-size: 12.5px;
   }
 }
+
+/* === 👁️ 躲藏者自由观战视角 (Spectator Camera) === */
+.hs-spectator {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 29;
+}
+
+.hs-spec-floors {
+  position: fixed;
+  top: 132px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(44, 27, 17, 0.88);
+  border: 1.5px solid rgba(245, 206, 138, 0.55);
+  box-shadow: 0 6px 18px rgba(18, 9, 4, 0.35);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  max-width: 94vw;
+  overflow-x: auto;
+}
+
+.hs-spec-tag {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffe3a8;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.hs-spec-pill {
+  border: 1px solid rgba(255, 224, 175, 0.32);
+  background: rgba(255, 245, 228, 0.12);
+  color: #fff6e5;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hs-spec-pill.active {
+  background: linear-gradient(180deg, #f2a65a, #d87b35);
+  border-color: #ffe4b5;
+  color: #2f180b;
+}
+
+.hs-spec-return {
+  position: fixed;
+  right: 18px;
+  bottom: 92px;
+  pointer-events: auto;
+  border: 1.5px solid #ffd9a8;
+  background: linear-gradient(180deg, #f2a65a, #d87b35);
+  color: #2f180b;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 9px 14px;
+  border-radius: 999px;
+  box-shadow: 0 8px 20px rgba(20, 10, 4, 0.36);
+  cursor: pointer;
+}
+
+/* === 🪑 家具伪装模式 (Prop Hunt) === */
+.hs-hp-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(255, 245, 232, 0.12);
+  border: 1px solid rgba(255, 200, 170, 0.36);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.hs-hp-text {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffb8b8;
+  white-space: nowrap;
+}
+
+.hs-hp-bar {
+  width: 96px;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.38);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.hs-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f07470, #ff9a76);
+  transition: width 0.25s ease;
+}
+
+.hs-hp-fill.low {
+  background: linear-gradient(90deg, #c9302c, #f05a4f);
+}
+
+.hs-hp-num {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffe9cf;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hs-prop-modal {
+  max-width: 500px;
+}
+
+.hs-prop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 14px;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.hs-prop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(111, 72, 40, 0.24);
+  background: rgba(255, 252, 245, 0.94);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.hs-prop-card:hover {
+  transform: translateY(-2px);
+  border-color: #d87b35;
+}
+
+.hs-prop-card.active {
+  background: #fff0d0;
+  border-color: #cf732f;
+  box-shadow: 0 0 0 2px rgba(234, 157, 77, 0.4);
+}
+
+.hs-prop-img {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.hs-prop-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--wood-dark);
+  text-align: center;
+  line-height: 1.2;
+}
+
+@media (max-width: 768px) {
+  .hs-spec-floors {
+    top: 158px;
+  }
+  .hs-spec-return {
+    right: 14px;
+    bottom: 110px;
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+  .hs-prop-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

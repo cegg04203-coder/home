@@ -139,6 +139,19 @@ export class VillaRenderer {
   private curTint = { r: 255, g: 240, b: 205, a: 0 };
   private curLampBoost = 0.22;
   private lightingInitialized = false;
+  private shakeUntil = 0;
+  private shakeAmp = 0;
+
+  public triggerScreenShake(ms = 260, amp = 5.5): void {
+    this.shakeUntil = Math.max(this.shakeUntil, performance.now() + ms);
+    this.shakeAmp = Math.max(this.shakeAmp, amp);
+  }
+
+  public panCameraBy(dxScreen: number, dyScreen: number, viewW: number, viewH: number): void {
+    this.camX -= dxScreen / this.zoom;
+    this.camY -= dyScreen / this.zoom;
+    this.clampCameraToInterior(viewW, viewH);
+  }
 
   constructor(assets: LoadedAssets) {
     this.assets = assets;
@@ -416,7 +429,13 @@ export class VillaRenderer {
     localPlayer: PlayerState,
     remotePlayer: PlayerState | null,
     world: WorldSyncState,
-    highlightedFurniture: FurnitureInstance | null
+    highlightedFurniture: FurnitureInstance | null,
+    hsOverlay?: {
+      localPropType?: string | null;
+      localHideLabel?: boolean;
+      remotePropType?: string | null;
+      remoteHideLabel?: boolean;
+    }
   ): void {
     const map = getFloorMap(floor);
     const xmasOn = isChristmasActive(world.christmasMode);
@@ -427,9 +446,20 @@ export class VillaRenderer {
     // 1. Warm architectural dark-walnut backdrop (zero jarring green/blue void outside!)
     this.drawInteriorBackdrop(ctx, viewW, viewH);
 
+    let shakeX = 0;
+    let shakeY = 0;
+    const nowPerf = performance.now();
+    if (nowPerf < this.shakeUntil) {
+      const rem = Math.min(1, (this.shakeUntil - nowPerf) / 260);
+      shakeX = (Math.random() - 0.5) * 2 * this.shakeAmp * rem;
+      shakeY = (Math.random() - 0.5) * 2 * this.shakeAmp * rem;
+    } else {
+      this.shakeAmp = 0;
+    }
+
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.translate(Math.round(viewW * 0.5), Math.round(viewH * 0.5));
+    ctx.translate(Math.round(viewW * 0.5 + shakeX), Math.round(viewH * 0.5 + shakeY));
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-Math.round(this.camX), -Math.round(this.camY));
 
@@ -676,18 +706,27 @@ export class VillaRenderer {
       }
     }
 
-    // Players on current floor
-    const visiblePlayers: PlayerState[] = [localPlayer];
+    // Players on current floor (respects spectator cross-floor preview: only draw localPlayer on their real floor!)
+    const visiblePlayers: PlayerState[] = [];
+    if (localPlayer.floor === floor) {
+      visiblePlayers.push(localPlayer);
+    }
     if (remotePlayer && remotePlayer.floor === floor) {
       visiblePlayers.push(remotePlayer);
     }
 
     for (const p of visiblePlayers) {
       const iso = tileToIso(p.x, p.y);
-      const footY = p.pose === 'sit' ? iso.y + 8 : iso.y;
+      const isLocal = p.id === localPlayer.id;
+      const propType = isLocal ? hsOverlay?.localPropType : hsOverlay?.remotePropType;
+      const footY = propType ? iso.y : p.pose === 'sit' ? iso.y + 8 : iso.y;
       drawQueue.push({
         footY,
         draw: () => {
+          if (propType) {
+            this.drawPropDisguise(ctx, propType, iso, timeSec);
+            return;
+          }
           const charMeta = this.drawCharacter(ctx, p, iso, map, timeSec);
           if (charMeta) drawnChars.push(charMeta);
         },
@@ -747,7 +786,10 @@ export class VillaRenderer {
 
     // 10. Crisp character nameplates, emotes & speech bubbles (redundant central [E] banner removed to free mobile viewport!)
     for (const p of visiblePlayers) {
-      this.drawPlayerOverlayUI(ctx, p, timeSec, p.id === localPlayer.id);
+      const isLocal = p.id === localPlayer.id;
+      const hideLabel = isLocal ? Boolean(hsOverlay?.localHideLabel) : Boolean(hsOverlay?.remoteHideLabel);
+      if (hideLabel) continue;
+      this.drawPlayerOverlayUI(ctx, p, timeSec, isLocal);
     }
 
     ctx.restore();
@@ -3223,6 +3265,240 @@ export class VillaRenderer {
 
     ctx.fillStyle = '#fff5dc';
     ctx.fillText(text, clampedX, y + 14);
+    ctx.restore();
+  }
+
+  public getPropPreviewDataUrl(propType: string): string {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    this.drawPropDisguise(g, propType, { x: 32, y: 54 }, 0, 0.52);
+    return c.toDataURL();
+  }
+
+  private drawPropDisguise(
+    ctx: CanvasRenderingContext2D,
+    propType: string,
+    iso: Vec2,
+    timeSec: number,
+    scaleOverride?: number
+  ): void {
+    const img = this.assets.furniture[propType];
+    const meta = this.assets.manifest.furniture[propType];
+    if (img && meta) {
+      const baseScale = propType === 'sofa' ? 0.56 : propType === 'bookshelf' ? 0.52 : propType === 'coffee_table' ? 0.72 : propType === 'floor_lamp' ? 0.62 : 0.68;
+      const scale = scaleOverride ?? baseScale;
+      const w = Math.round(meta.width * scale);
+      const h = Math.round(meta.height * scale);
+      const ax = Math.round(meta.anchorX * scale);
+      const ay = Math.round(meta.anchorY * scale);
+      ctx.save();
+      ctx.fillStyle = 'rgba(42, 24, 12, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(iso.x, iso.y - 2, Math.max(12, w * 0.4), Math.max(6, w * 0.14), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(img, Math.round(iso.x - ax), Math.round(iso.y - ay), w, h);
+      ctx.restore();
+      return;
+    }
+
+    // Procedural 2.5D pixel props matching the cozy villa aesthetic
+    const s = scaleOverride ? scaleOverride * 1.4 : 1;
+    ctx.save();
+    ctx.translate(Math.round(iso.x), Math.round(iso.y));
+    ctx.scale(s, s);
+    // Soft contact shadow
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(0, -1, 16, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    switch (propType) {
+      case 'prop_barrel': {
+        ctx.fillStyle = '#5c361e';
+        ctx.fillRect(-12, -32, 24, 30);
+        ctx.fillStyle = '#8b5732';
+        ctx.fillRect(-11, -30, 22, 26);
+        ctx.fillStyle = '#a56c42';
+        ctx.fillRect(-7, -30, 6, 26);
+        ctx.fillStyle = '#3b2416';
+        ctx.fillRect(-12, -24, 24, 3);
+        ctx.fillRect(-12, -10, 24, 3);
+        ctx.fillStyle = '#a06a40';
+        ctx.beginPath();
+        ctx.ellipse(0, -30, 11, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#4d2b16';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        break;
+      }
+      case 'prop_boxes': {
+        // Bottom box
+        ctx.fillStyle = '#b98d5c';
+        ctx.fillRect(-16, -20, 26, 18);
+        ctx.fillStyle = '#cf9f6e';
+        ctx.fillRect(-16, -20, 26, 6);
+        ctx.fillStyle = '#8c6239';
+        ctx.fillRect(-6, -20, 4, 18);
+        // Top tilted smaller box
+        ctx.fillStyle = '#c99b68';
+        ctx.fillRect(-8, -36, 22, 16);
+        ctx.fillStyle = '#dfba8c';
+        ctx.fillRect(-8, -36, 22, 5);
+        ctx.fillStyle = '#9e7346';
+        ctx.fillRect(1, -36, 3, 16);
+        ctx.strokeStyle = '#5c3d22';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-16, -20, 26, 18);
+        ctx.strokeRect(-8, -36, 22, 16);
+        break;
+      }
+      case 'prop_gift': {
+        ctx.fillStyle = '#c84b4b';
+        ctx.fillRect(-13, -24, 26, 22);
+        ctx.fillStyle = '#de5e5e';
+        ctx.fillRect(-15, -28, 30, 7);
+        ctx.fillStyle = '#f5d27a';
+        ctx.fillRect(-3, -28, 6, 26);
+        ctx.fillRect(-13, -15, 26, 5);
+        // Bow
+        ctx.fillStyle = '#ffe08a';
+        ctx.beginPath();
+        ctx.ellipse(-5, -31, 5, 3, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(5, -31, 5, 3, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#6b2222';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-13, -24, 26, 22);
+        break;
+      }
+      case 'prop_stool': {
+        ctx.fillStyle = '#6b4226';
+        ctx.fillRect(-9, -15, 4, 14);
+        ctx.fillRect(5, -15, 4, 14);
+        ctx.fillRect(-2, -13, 4, 12);
+        ctx.fillStyle = '#b9824f';
+        ctx.beginPath();
+        ctx.ellipse(0, -16, 12, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#d39f6b';
+        ctx.beginPath();
+        ctx.ellipse(0, -17.5, 10, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#4e2e18';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        break;
+      }
+      case 'prop_books': {
+        const books = [
+          { y: -8, w: 26, c: '#7a9e7e' },
+          { y: -15, w: 22, c: '#c96f53' },
+          { y: -22, w: 20, c: '#6f8ea6' },
+          { y: -28, w: 18, c: '#d8b46a' },
+        ];
+        books.forEach((b, i) => {
+          const ox = i % 2 === 0 ? -1 : 1;
+          ctx.fillStyle = b.c;
+          ctx.fillRect(-b.w / 2 + ox, b.y, b.w, 6);
+          ctx.fillStyle = '#f5ecd9';
+          ctx.fillRect(-b.w / 2 + ox + 2, b.y + 1, b.w - 4, 3);
+          ctx.strokeStyle = '#3f2c1f';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-b.w / 2 + ox, b.y, b.w, 6);
+        });
+        break;
+      }
+      case 'prop_flowerpot': {
+        // Terracotta pot
+        ctx.fillStyle = '#b85f3e';
+        ctx.beginPath();
+        ctx.moveTo(-10, -18);
+        ctx.lineTo(10, -18);
+        ctx.lineTo(7, -2);
+        ctx.lineTo(-7, -2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#cc704e';
+        ctx.fillRect(-12, -22, 24, 5);
+        // Leaves & blossoms
+        const sway = Math.sin(timeSec * 2.2) * 1.2;
+        ctx.fillStyle = '#538a4f';
+        ctx.beginPath();
+        ctx.ellipse(-6 + sway, -30, 6, 9, -0.45, 0, Math.PI * 2);
+        ctx.ellipse(6 + sway, -30, 6, 9, 0.45, 0, Math.PI * 2);
+        ctx.ellipse(sway, -34, 5, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f29eb0';
+        ctx.beginPath();
+        ctx.arc(-5 + sway, -36, 4, 0, Math.PI * 2);
+        ctx.arc(5 + sway, -34, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe28a';
+        ctx.beginPath();
+        ctx.arc(sway, -40, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'prop_crate': {
+        ctx.fillStyle = '#8d623b';
+        ctx.fillRect(-14, -26, 28, 24);
+        ctx.fillStyle = '#a8784d';
+        ctx.fillRect(-12, -24, 24, 5);
+        ctx.fillRect(-12, -16, 24, 5);
+        ctx.fillRect(-12, -8, 24, 5);
+        ctx.strokeStyle = '#52341c';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-14, -26, 28, 24);
+        ctx.beginPath();
+        ctx.moveTo(-12, -24);
+        ctx.lineTo(12, -4);
+        ctx.stroke();
+        break;
+      }
+      case 'prop_pillow': {
+        ctx.fillStyle = '#e8b9a3';
+        ctx.beginPath();
+        ctx.ellipse(0, -10, 15, 9, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f5d7c8';
+        ctx.beginPath();
+        ctx.ellipse(0, -12, 11, 5.5, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#8d5b4c';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -10, 15, 9, -0.08, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+      case 'prop_bowl': {
+        ctx.fillStyle = '#5f87a8';
+        ctx.beginPath();
+        ctx.ellipse(0, -8, 12, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-12, -8, 24, 6);
+        ctx.fillStyle = '#476882';
+        ctx.beginPath();
+        ctx.ellipse(0, -2, 12, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#c88d55';
+        ctx.beginPath();
+        ctx.ellipse(0, -8.5, 9, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e8c499';
+        ctx.fillRect(-4, -10, 2, 2);
+        ctx.fillRect(2, -9, 2, 2);
+        break;
+      }
+      default: {
+        ctx.fillStyle = '#b9824f';
+        ctx.fillRect(-10, -20, 20, 18);
+      }
+    }
     ctx.restore();
   }
 
