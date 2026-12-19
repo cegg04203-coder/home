@@ -167,7 +167,7 @@ export async function callDeepSeekChat(
         body: JSON.stringify({
           model: cfg.model || DEFAULT_DEEPSEEK_MODEL,
           temperature: opts?.temperature ?? 0.75,
-          max_tokens: Math.min(MAX_TOKENS_CAP, Math.max(8, opts?.maxTokens ?? 96)),
+          max_tokens: Math.min(260, Math.max(8, Math.min(opts?.maxTokens ?? 96, opts?.throttleKey === 'word_pair_gen' ? 240 : MAX_TOKENS_CAP))),
           messages,
         }),
       });
@@ -485,7 +485,16 @@ export async function judgeTurtleSoupWithAi(
   return judgeTurtleSoupLocally(puzzle, question);
 }
 
-// === Scene 7: Bilingual "Who's the Word" (谁是词王) Fresh Pair Generator ===
+// === Scene 7: Bilingual "Who's the Word · Taboo Edition" (谁是词王 · 禁语对抗版) Fresh Pair Generator ===
+function sanitizeTabooList(raw: unknown, maxLen: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((v): v is string => typeof v === 'string')
+    .map((s) => s.trim().slice(0, maxLen))
+    .filter(Boolean)
+    .slice(0, 3);
+}
+
 export async function generateBilingualWordPairWithAi(
   excludeZh?: string
 ): Promise<{ pair: BilingualWordPair; fromAi: boolean }> {
@@ -495,14 +504,14 @@ export async function generateBilingualWordPairWithAi(
       {
         role: 'system',
         content:
-          '你是治愈系中印双语双人猜词游戏的出题师。请生成一组接地气、有趣且相近但不同的中印双语词对（适合“谁是卧底”描述猜词）。严格只输出一行 JSON，不要任何代码块或解释：{"category":"food|fruit|animal|furniture|music|weather|outdoor|daily_id","aZh":"中文词A","aId":"印尼语词A","bZh":"中文词B","bId":"印尼语词B"}。',
+          '你是治愈系中印双语双人禁语猜词游戏的出题师。请生成一组接地气、有趣且相近但不同的中印双语词对，并为每张词卡各配2到3个中文+印尼语禁语词(Taboo)。严格只输出一行JSON，不要代码块或解释：{"category":"food|fruit|animal|furniture|music|weather|outdoor|daily_id","aZh":"中文词A","aId":"印尼语词A","aTabooZh":["禁语1","禁语2"],"aTabooId":["Taboo1","Taboo2"],"bZh":"中文词B","bId":"印尼语词B","bTabooZh":["禁语1","禁语2"],"bTabooId":["Taboo1","Taboo2"]}。',
       },
       {
         role: 'user',
-        content: `请生成一组新的高质量中印双语相近词对，${hint}直接输出 JSON：`,
+        content: `请生成一组新的高质量中印双语相近词对（含禁语词），${hint}直接输出 JSON：`,
       },
     ],
-    { maxTokens: 120, temperature: 0.95, throttleKey: 'word_pair_gen', throttleMs: 2500 }
+    { maxTokens: 240, temperature: 0.95, throttleKey: 'word_pair_gen', throttleMs: 2500 }
   );
 
   if (reply) {
@@ -513,13 +522,21 @@ export async function generateBilingualWordPairWithAi(
           category?: string;
           aZh?: string;
           aId?: string;
+          aTabooZh?: unknown;
+          aTabooId?: unknown;
           bZh?: string;
           bId?: string;
+          bTabooZh?: unknown;
+          bTabooId?: unknown;
         };
         const aZh = (parsed.aZh ?? '').trim().slice(0, 14);
         const aId = (parsed.aId ?? '').trim().slice(0, 26);
         const bZh = (parsed.bZh ?? '').trim().slice(0, 14);
         const bId = (parsed.bId ?? '').trim().slice(0, 26);
+        const aTabooZh = sanitizeTabooList(parsed.aTabooZh, 10);
+        const aTabooId = sanitizeTabooList(parsed.aTabooId, 18);
+        const bTabooZh = sanitizeTabooList(parsed.bTabooZh, 10);
+        const bTabooId = sanitizeTabooList(parsed.bTabooId, 18);
         const validCats: WordPairCategory[] = [
           'food',
           'fruit',
@@ -538,8 +555,8 @@ export async function generateBilingualWordPairWithAi(
             pair: {
               id: `ai_${Date.now().toString(36)}`,
               category,
-              a: { zh: aZh, id: aId },
-              b: { zh: bZh, id: bId },
+              a: { zh: aZh, id: aId, tabooZh: aTabooZh, tabooId: aTabooId },
+              b: { zh: bZh, id: bId, tabooZh: bTabooZh, tabooId: bTabooId },
             },
             fromAi: true,
           };

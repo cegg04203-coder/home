@@ -1,8 +1,11 @@
 import {
-  filterDescriptionText,
+  countClueUnits,
   isWordGuessCorrect,
+  MAX_CLUE_ID_WORDS,
+  MAX_CLUE_ZH_CHARS,
   pickRandomWordCard,
   pickRandomWordPair,
+  validateClueInput,
   WORD_CATEGORY_LABELS,
   type BilingualWordCard,
   type BilingualWordPair,
@@ -71,6 +74,21 @@ export type WordGameMsg =
       myCard: BilingualWordCard;
     }
   | {
+      k: 'buzz';
+      gameId: string;
+      slot: WordGameSlot;
+      buzzerName: string;
+      /** Committed atomically when buzzer triggers early guess that words are DIFFERENT. */
+      myCard: BilingualWordCard;
+    }
+  | {
+      k: 'buzz_resolve';
+      gameId: string;
+      slot: WordGameSlot;
+      /** Partner reveals their card only AFTER receiving the committed buzz packet. */
+      myCard: BilingualWordCard;
+    }
+  | {
       k: 'guess';
       gameId: string;
       text: string;
@@ -122,14 +140,19 @@ interface ActiveState {
   descriptions: WordGameDescEntry[];
   myVote: UndercoverVote | null;
   partnerVote: UndercoverVote | null;
+  buzzerSlot: WordGameSlot | null;
+  buzzerName: string;
   isSameOutcome: boolean | null;
-  chemistryScore: number;
+  myScore: number;
+  partnerScore: number;
+  myDeltaLast: number;
+  partnerDeltaLast: number;
+  clueWarning: string;
   // Mode B state
   describerSlot: WordGameSlot;
   guesses: WordGameGuessEntry[];
   attemptsLeft: number;
   guessWon: boolean | null;
-  scoreDeltaLast: number;
   // Lobby / UI
   pendingAiPair: { pair: BilingualWordPair; fromAi: boolean } | null;
   generatingAi: boolean;
@@ -175,13 +198,18 @@ export class WordGameManager {
       descriptions: [],
       myVote: null,
       partnerVote: null,
+      buzzerSlot: null,
+      buzzerName: '',
       isSameOutcome: null,
-      chemistryScore: 0,
+      myScore: 0,
+      partnerScore: 0,
+      myDeltaLast: 0,
+      partnerDeltaLast: 0,
+      clueWarning: '',
       describerSlot: 'host',
       guesses: [],
       attemptsLeft: 3,
       guessWon: null,
-      scoreDeltaLast: 0,
       pendingAiPair: null,
       generatingAi: false,
       lastDescriberSlot: null,
@@ -296,8 +324,12 @@ export class WordGameManager {
       descriptions: [],
       myVote: null,
       partnerVote: null,
+      buzzerSlot: null,
+      buzzerName: '',
       isSameOutcome: this.isOnline() ? null : isSame,
-      scoreDeltaLast: 0,
+      myDeltaLast: 0,
+      partnerDeltaLast: 0,
+      clueWarning: '',
     };
 
     if (this.isOnline()) {
@@ -369,7 +401,9 @@ export class WordGameManager {
       guessWon: null,
       describerSlot,
       lastDescriberSlot: describerSlot,
-      scoreDeltaLast: 0,
+      myDeltaLast: 0,
+      partnerDeltaLast: 0,
+      clueWarning: '',
     };
 
     if (this.isOnline()) {
@@ -392,32 +426,63 @@ export class WordGameManager {
 
   // ==================== ACTIONS ====================
 
-  private submitDescription(rawText: string): void {
-    const clean = rawText.trim();
-    if (!clean) return;
-    if (!this.state.myCard) return;
+  private formatClueError(reason: string, hitWord?: string): string {
+    switch (reason) {
+      case 'too_long_zh':
+        return tx(
+          `⚠️ 线索太长啦！中文最多 ${MAX_CLUE_ZH_CHARS} 个字`,
+          `⚠️ Terlalu panjang! Maks ${MAX_CLUE_ZH_CHARS} huruf Mandarin`
+        );
+      case 'too_long_id':
+        return tx(
+          `⚠️ 线索太长啦！印尼语最多 ${MAX_CLUE_ID_WORDS} 个单词`,
+          `⚠️ Terlalu panjang! Maks ${MAX_CLUE_ID_WORDS} kata Bahasa Indonesia`
+        );
+      case 'secret_word':
+        return tx(
+          `🚫 拦截！线索不能包含原词「${hitWord ?? ''}」`,
+          `🚫 Diblokir! Tidak boleh menyebut kata asli "${hitWord ?? ''}"`
+        );
+      case 'taboo_word':
+        return tx(
+          `🚫 触碰禁语！不能包含「${hitWord ?? ''}」，请换个线索～`,
+          `🚫 Kata terlarang "${hitWord ?? ''}"! Ganti petunjuk lain ya~`
+        );
+      default:
+        return tx('⚠️ 请输入极简线索', '⚠️ Silakan masukkan petunjuk singkat');
+    }
+  }
 
-    const { filtered, masked } = filterDescriptionText(clean, this.state.myCard);
-    if (masked) {
-      this.hooks.onToast(
-        tx('🤫 描述包含原词，已自动为你打码防剧透！', '🤫 Kata asli terdeteksi dan disamarkan otomatis!')
-      );
+  private submitDescription(rawText: string): boolean {
+    const clean = rawText.trim();
+    if (!clean) return false;
+    if (!this.state.myCard) return false;
+
+    const check = validateClueInput(clean, this.state.myCard);
+    if (!check.ok) {
+      const msg = this.formatClueError(check.reason ?? 'empty', check.hitWord);
+      this.state.clueWarning = msg;
+      this.hooks.onPlayPop(320);
+      this.hooks.onToast(msg);
+      this.render();
+      return false;
     }
 
+    this.state.clueWarning = '';
     const mySlot = this.getMySlot();
     const partnerSlot = this.getPartnerSlot();
 
     if (this.state.mode === 'undercover') {
-      if (this.state.phase !== 'describing') return;
-      if (this.isOnline() && this.state.turnSlot !== mySlot) return;
+      if (this.state.phase !== 'describing') return false;
+      if (this.isOnline() && this.state.turnSlot !== mySlot) return false;
 
       const myCount = this.state.descriptions.filter((d) => d.slot === mySlot).length;
       const entry: WordGameDescEntry = {
         slot: mySlot,
         senderName: this.hooks.getLocalName(),
         round: Math.min(2, myCount + 1),
-        text: filtered,
-        masked,
+        text: clean,
+        masked: false,
         at: Date.now(),
       };
       this.state.descriptions.push(entry);
@@ -448,19 +513,19 @@ export class WordGameManager {
 
       this.hooks.onPlayPop(580);
       this.render();
-      return;
+      return true;
     }
 
-    // Mode B: describer sends 1-2 clues
+    // Mode B: describer sends 1-2 minimal clues (also taboo-checked!)
     if (this.state.mode === 'describe_guess' && this.state.phase === 'guessing') {
-      if (this.state.describerSlot !== mySlot) return;
-      if (this.state.descriptions.length >= 2) return;
+      if (this.state.describerSlot !== mySlot) return false;
+      if (this.state.descriptions.length >= 2) return false;
       const entry: WordGameDescEntry = {
         slot: mySlot,
         senderName: this.hooks.getLocalName(),
         round: this.state.descriptions.length + 1,
-        text: filtered,
-        masked,
+        text: clean,
+        masked: false,
         at: Date.now(),
       };
       this.state.descriptions.push(entry);
@@ -474,7 +539,85 @@ export class WordGameManager {
       }
       this.hooks.onPlayPop(600);
       this.render();
+      return true;
     }
+    return false;
+  }
+
+  private submitBuzzDiff(): void {
+    if (this.state.mode !== 'undercover' || this.state.phase !== 'describing') return;
+    if (this.state.buzzerSlot || !this.state.myCard) return;
+
+    const mySlot = this.getMySlot();
+    this.state.buzzerSlot = mySlot;
+    this.state.buzzerName = this.hooks.getLocalName();
+    this.state.clueWarning = '';
+
+    if (this.isOnline()) {
+      this.hooks.sendPacket({
+        k: 'buzz',
+        gameId: this.state.gameId,
+        slot: mySlot,
+        buzzerName: this.state.buzzerName,
+        myCard: this.state.myCard,
+      });
+      this.hooks.onPlayPop(760);
+      this.hooks.onToast(
+        tx('🚨 已提前拍灯！等待对方亮出真词结算…', '🚨 Bel ditekan! Menunggu kartu lawan terbuka…')
+      );
+      this.render();
+    } else {
+      // Solo practice: resolve immediately against mock partnerCard
+      this.finalizeBuzzReveal();
+    }
+  }
+
+  private finalizeBuzzReveal(): void {
+    if (!this.state.myCard || !this.state.partnerCard || !this.state.buzzerSlot) return;
+    const isSame =
+      this.state.myCard.zh === this.state.partnerCard.zh &&
+      this.state.myCard.id.toLowerCase() === this.state.partnerCard.id.toLowerCase();
+    this.state.isSameOutcome = isSame;
+    this.state.phase = 'reveal';
+
+    const mySlot = this.getMySlot();
+    const iBuzzed = this.state.buzzerSlot === mySlot;
+    const buzzCorrect = !isSame; // Buzzing asserts "our words are DIFFERENT"
+
+    let myDelta = 0;
+    let partnerDelta = 0;
+    if (buzzCorrect) {
+      if (iBuzzed) myDelta = 2;
+      else partnerDelta = 2;
+    } else {
+      if (iBuzzed) {
+        myDelta = -1;
+        partnerDelta = 1;
+      } else {
+        myDelta = 1;
+        partnerDelta = -1;
+      }
+    }
+
+    this.state.myDeltaLast = myDelta;
+    this.state.partnerDeltaLast = partnerDelta;
+    this.state.myScore += myDelta;
+    this.state.partnerScore += partnerDelta;
+
+    if (buzzCorrect) this.hooks.onPlayCelebration();
+    else this.hooks.onPlayPop(380);
+
+    const summary = buzzCorrect
+      ? tx(
+          `🚨 ${this.state.buzzerName} 提前拍灯猜异词成功！独得 +2 分！「${this.state.myCard.zh}」vs「${this.state.partnerCard.zh}」`,
+          `🚨 ${this.state.buzzerName} benar menekan bel (kata beda)! +2 poin!`
+        )
+      : tx(
+          `💥 ${this.state.buzzerName} 提前拍灯失误！其实是同词「${this.state.myCard.zh}」，拍灯者 -1、对方 +1`,
+          `💥 ${this.state.buzzerName} salah tekan bel! Ternyata kata sama "${this.state.myCard.id}".`
+        );
+    this.hooks.onSystemChat(summary, buzzCorrect);
+    this.render();
   }
 
   private submitVote(vote: UndercoverVote): void {
@@ -512,13 +655,14 @@ export class WordGameManager {
     this.state.phase = 'reveal';
 
     const expected: UndercoverVote = isSame ? 'same' : 'diff';
-    const myRight = this.state.myVote === expected;
-    const partnerRight = this.state.partnerVote === expected;
-    const delta = (myRight ? 1 : 0) + (partnerRight ? 1 : 0);
-    this.state.scoreDeltaLast = delta;
-    this.state.chemistryScore += delta;
+    const myDelta = this.state.myVote === expected ? 1 : 0;
+    const partnerDelta = this.state.partnerVote === expected ? 1 : 0;
+    this.state.myDeltaLast = myDelta;
+    this.state.partnerDeltaLast = partnerDelta;
+    this.state.myScore += myDelta;
+    this.state.partnerScore += partnerDelta;
 
-    if (delta > 0) {
+    if (myDelta + partnerDelta > 0) {
       this.hooks.onPlayCelebration();
     } else {
       this.hooks.onPlayPop(440);
@@ -533,7 +677,7 @@ export class WordGameManager {
           `🕵️ 揭晓：你们拿到的是不同词！「${this.state.myCard.zh} / ${this.state.myCard.id}」vs「${this.state.partnerCard.zh} / ${this.state.partnerCard.id}」`,
           `🕵️ Hasil: Kata kalian BEDA! "${this.state.myCard.id}" vs "${this.state.partnerCard.id}"`
         );
-    this.hooks.onSystemChat(summary, delta === 2);
+    this.hooks.onSystemChat(summary, myDelta + partnerDelta === 2);
     this.render();
   }
 
@@ -565,7 +709,7 @@ export class WordGameManager {
     const correct = isWordGuessCorrect(guessText, this.state.myCard);
     const nextAttempts = correct ? this.state.attemptsLeft : Math.max(0, this.state.attemptsLeft - 1);
     const finished = correct || nextAttempts === 0;
-    const delta = correct ? 2 : 0;
+    const delta = correct ? 1 : 0;
 
     const entry: WordGameGuessEntry = {
       senderName,
@@ -579,15 +723,17 @@ export class WordGameManager {
     if (finished) {
       this.state.phase = 'reveal';
       this.state.guessWon = correct;
-      this.state.scoreDeltaLast = delta;
-      this.state.chemistryScore += delta;
+      this.state.myDeltaLast = delta;
+      this.state.partnerDeltaLast = delta;
+      this.state.myScore += delta;
+      this.state.partnerScore += delta;
       if (correct) this.hooks.onPlayCelebration();
       else this.hooks.onPlayPop(420);
       this.hooks.onSystemChat(
         correct
           ? tx(
-              `🎉 猜对啦！答案是「${this.state.myCard.zh} / ${this.state.myCard.id}」，双人默契 +2！`,
-              `🎉 Benar! Jawabannya "${this.state.myCard.id} / ${this.state.myCard.zh}", skor +2!`
+              `🎉 猜对啦！答案是「${this.state.myCard.zh} / ${this.state.myCard.id}」，双方各 +1 分！`,
+              `🎉 Benar! Jawabannya "${this.state.myCard.id} / ${this.state.myCard.zh}", masing-masing +1!`
             )
           : tx(
               `💡 机会用尽，揭晓答案：「${this.state.myCard.zh} / ${this.state.myCard.id}」`,
@@ -616,7 +762,8 @@ export class WordGameManager {
   }
 
   private returnToLobby(broadcast = true): void {
-    const score = this.state.chemistryScore;
+    const myScore = this.state.myScore;
+    const partnerScore = this.state.partnerScore;
     const mode = this.state.mode;
     if (broadcast && this.isOnline() && this.state.gameId) {
       this.hooks.sendPacket({
@@ -627,7 +774,8 @@ export class WordGameManager {
     }
     this.state = {
       ...this.createEmptyState(),
-      chemistryScore: score,
+      myScore,
+      partnerScore,
       mode,
     };
     this.render();
@@ -654,8 +802,12 @@ export class WordGameManager {
           descriptions: [],
           myVote: null,
           partnerVote: null,
+          buzzerSlot: null,
+          buzzerName: '',
           isSameOutcome: null,
-          scoreDeltaLast: 0,
+          myDeltaLast: 0,
+          partnerDeltaLast: 0,
+          clueWarning: '',
         };
         this.hooks.onPlayPop(660);
         this.hooks.onToast(
@@ -686,7 +838,9 @@ export class WordGameManager {
           guesses: [],
           attemptsLeft: 3,
           guessWon: null,
-          scoreDeltaLast: 0,
+          myDeltaLast: 0,
+          partnerDeltaLast: 0,
+          clueWarning: '',
         };
         this.hooks.onPlayPop(660);
         this.hooks.onToast(
@@ -721,6 +875,29 @@ export class WordGameManager {
         }
         break;
       }
+      case 'buzz': {
+        if (msg.gameId !== this.state.gameId) return;
+        if (this.state.buzzerSlot || !this.state.myCard) return;
+        this.state.buzzerSlot = msg.slot;
+        this.state.buzzerName = msg.buzzerName;
+        this.state.partnerCard = msg.myCard;
+        // Respond with own card so the buzzer also resolves identically
+        this.hooks.sendPacket({
+          k: 'buzz_resolve',
+          gameId: this.state.gameId,
+          slot: this.getMySlot(),
+          myCard: this.state.myCard,
+        });
+        this.finalizeBuzzReveal();
+        break;
+      }
+      case 'buzz_resolve': {
+        if (msg.gameId !== this.state.gameId) return;
+        if (!this.state.buzzerSlot) return;
+        this.state.partnerCard = msg.myCard;
+        this.finalizeBuzzReveal();
+        break;
+      }
       case 'guess': {
         if (msg.gameId !== this.state.gameId) return;
         if (this.state.describerSlot === this.getMySlot()) {
@@ -737,8 +914,10 @@ export class WordGameManager {
           this.state.guessWon = msg.won;
           if (msg.revealCard) this.state.myCard = msg.revealCard;
           const delta = msg.chemistryDelta ?? 0;
-          this.state.scoreDeltaLast = delta;
-          this.state.chemistryScore += delta;
+          this.state.myDeltaLast = delta;
+          this.state.partnerDeltaLast = delta;
+          this.state.myScore += delta;
+          this.state.partnerScore += delta;
           if (msg.won) this.hooks.onPlayCelebration();
           else this.hooks.onPlayPop(420);
         } else {
@@ -770,12 +949,12 @@ export class WordGameManager {
     this.cardEl.innerHTML = `
       <div class="modal-header wg-header">
         <div>
-          <h3>🕵️ ${tx('双人谁是词王 · 中印双语', "Who's the Word · Dwi Bahasa")}</h3>
+          <h3>🕵️ ${tx('双人谁是词王 · 禁语对抗版', "Who's the Word · Taboo")}</h3>
           <div class="wg-subtitle">
             ${online
               ? `🟢 ${tx(`已与 ${this.escape(partnerName)} 联机`, `Terhubung dengan ${this.escape(partnerName)}`)}`
               : `🟡 ${tx('单人练习 / 同屏体验模式', 'Mode latihan solo')}`}
-            · 💕 ${tx('默契分', 'Skor Kompak')}: <strong>${s.chemistryScore}</strong>
+            · 🏆 ${tx('我', 'Aku')} <strong>${s.myScore}</strong> : <strong>${s.partnerScore}</strong> ${this.escape(partnerName)}
           </div>
         </div>
         <button type="button" class="icon-close-btn" id="wg-close">✕</button>
@@ -808,13 +987,13 @@ export class WordGameManager {
       <div class="wg-mode-grid">
         <button type="button" class="wg-mode-card ${s.mode === 'undercover' ? 'active' : ''}" data-wg-mode="undercover">
           <div class="wg-mode-icon">🕵️</div>
-          <div class="wg-mode-title">${tx('模式 A：同词还是异词？', 'Mode A: Sama atau Beda?')}</div>
-          <div class="wg-mode-desc">${tx('50% 同词 · 50% 相近词对 · 2 轮描述后投票揭晓', '50% kata sama · 50% kata mirip · tebak bersama')}</div>
+          <div class="wg-mode-title">${tx('模式 A：同词还是异词？（禁语卧底）', 'Mode A: Sama atau Beda? (Taboo)')}</div>
+          <div class="wg-mode-desc">${tx('50% 同词/异词 · 禁语拦截 · 限4字/2词 · 支持🚨提前拍灯', '50% sama/beda · kata terlarang · maks 2 kata · bel cepat')}</div>
         </button>
         <button type="button" class="wg-mode-card ${s.mode === 'describe_guess' ? 'active' : ''}" data-wg-mode="describe_guess">
           <div class="wg-mode-icon">💡</div>
-          <div class="wg-mode-title">${tx('模式 B：你描述我猜', 'Mode B: Jelaskan & Tebak')}</div>
-          <div class="wg-mode-desc">${tx('出题者发 1~2 句提示 · 3 次机会中印双语作答', '1-2 petunjuk · 3 kesempatan tebak (ZH/ID)')}</div>
+          <div class="wg-mode-title">${tx('模式 B：禁语你描述我猜（双语教学）', 'Mode B: Jelaskan & Tebak (Taboo)')}</div>
+          <div class="wg-mode-desc">${tx('禁语+限词线索 · 3 次中印双语作答 · 猜中双方+1并互换', 'Petunjuk terbatas · 3 kesempatan · tukar peran')}</div>
         </button>
       </div>
 
@@ -823,14 +1002,30 @@ export class WordGameManager {
       <div class="wg-lobby-actions">
         ${aiReady
           ? `<button type="button" class="btn-warm" id="wg-ai-gen" ${s.generatingAi ? 'disabled' : ''}>
-              ${s.generatingAi ? '⏳ ' + tx('AI 出题中...', 'Membuat kata...') : '✨ ' + tx('AI 生成新词对', 'Buat Kata AI')}
+              ${s.generatingAi ? '⏳ ' + tx('AI 出题中...', 'Membuat kata...') : '✨ ' + tx('AI 生成新词对（含禁语）', 'Buat Kata AI (dgn Taboo)')}
             </button>`
-          : `<div class="wg-ai-hint">📚 ${tx('内置 42 组精选双语词库（配置 DeepSeek Key 可解锁 AI 动态出题）', '42 pasang kata bawaan (aktifkan DeepSeek Key untuk soal AI)')}</div>`}
+          : `<div class="wg-ai-hint">📚 ${tx('内置 42 组双语禁语词库（配置 DeepSeek Key 解锁 AI 无限出题）', '42 pasang kata taboo bawaan (aktifkan DeepSeek Key untuk soal AI)')}</div>`}
         <button type="button" class="btn-primary wg-start-btn" id="wg-start-btn">
           🚀 ${s.mode === 'undercover'
             ? tx('开始「同词还是异词」', 'Mulai Sama atau Beda')
             : tx('开始「你描述我猜」', 'Mulai Jelaskan & Tebak')}
         </button>
+      </div>
+    `;
+  }
+
+  private renderTabooChips(card: BilingualWordCard): string {
+    const zh = card.tabooZh ?? [];
+    const id = card.tabooId ?? [];
+    const all = [
+      ...zh.map((w) => `<span class="wg-taboo-chip">${this.escape(w)}</span>`),
+      ...id.map((w) => `<span class="wg-taboo-chip id">${this.escape(w)}</span>`),
+    ];
+    if (all.length === 0) return '';
+    return `
+      <div class="wg-taboo-box">
+        <div class="wg-taboo-title">🚫 ${tx('禁语词（不可说出）', 'Kata Terlarang (Taboo)')}</div>
+        <div class="wg-taboo-list">${all.join('')}</div>
       </div>
     `;
   }
@@ -845,9 +1040,10 @@ export class WordGameManager {
             ? `<div class="wg-card-cat">${this.getCategoryBadge(s.category)}${s.fromAi ? ' · ✨ AI' : ''}</div>
                <div class="wg-card-zh">${this.escape(s.myCard.zh)}</div>
                <div class="wg-card-id">${this.escape(s.myCard.id)}</div>
+               ${this.renderTabooChips(s.myCard)}
                <div class="wg-card-tip">${tx('再次点击收起防偷看', 'Ketuk lagi untuk sembunyikan')}</div>`
             : `<div class="wg-card-back-icon">👁️</div>
-               <div class="wg-card-back-text">${tx('点击查看我的词卡', 'Lihat Kartu Kataku')}</div>
+               <div class="wg-card-back-text">${tx('点击查看我的词卡与禁语', 'Lihat Kartu & Kata Terlarang')}</div>
                <div class="wg-card-tip">${this.getCategoryBadge(s.category)}</div>`}
         </button>
       </div>
@@ -882,22 +1078,34 @@ export class WordGameManager {
     const isMyTurn = !online || s.turnSlot === mySlot;
     const total = online ? 4 : 2;
     const step = s.descriptions.length;
+    const buzzPending = Boolean(s.buzzerSlot);
 
     return `
       <div class="wg-phase-bar">
-        <span>🕵️ ${tx(`第 ${s.roundNo} 轮 · 描述阶段`, `Ronde ${s.roundNo} · Deskripsi`)} (${step}/${total})</span>
+        <span>🕵️ ${tx(`第 ${s.roundNo} 轮 · 极简线索`, `Ronde ${s.roundNo} · Petunjuk Singkat`)} (${step}/${total})</span>
         <button type="button" class="chip-btn" id="wg-back-lobby">↩ ${tx('大厅', 'Lobi')}</button>
       </div>
 
       ${this.renderSecretCard()}
       ${this.renderDescFeed()}
 
-      ${isMyTurn
-        ? `<form class="wg-input-row" id="wg-desc-form">
-            <input type="text" id="wg-desc-input" maxlength="60" placeholder="${tx('输入中文/印尼语描述（请勿直接说出原词）...', 'Tulis petunjuk (ZH/ID), jangan sebut kata asli...')}" autocomplete="off" />
-            <button type="submit" class="btn-primary">${tx('发送', 'Kirim')}</button>
-          </form>`
-        : `<div class="wg-wait-banner">⏳ ${tx('等待伙伴输入描述线索中...', 'Menunggu petunjuk dari pasangan...')}</div>`}
+      ${s.clueWarning ? `<div class="wg-inline-warn">${this.escape(s.clueWarning)}</div>` : ''}
+
+      ${buzzPending
+        ? `<div class="wg-wait-banner">🚨 ${tx('已触发提前拍灯，正在结算双方真词…', 'Bel ditekan, membuka kartu…')}</div>`
+        : `${isMyTurn
+            ? `<div class="wg-clue-meta">
+                <span>📏 ${tx(`限中文 ≤${MAX_CLUE_ZH_CHARS} 字 或 印尼语 ≤${MAX_CLUE_ID_WORDS} 词`, `Maks ${MAX_CLUE_ZH_CHARS} huruf ZH / ${MAX_CLUE_ID_WORDS} kata ID`)}</span>
+                <span id="wg-clue-counter">0/${MAX_CLUE_ZH_CHARS} · 0/${MAX_CLUE_ID_WORDS}</span>
+              </div>
+              <form class="wg-input-row" id="wg-desc-form">
+                <input type="text" id="wg-desc-input" maxlength="32" placeholder="${tx('输入 1 个极简线索（勿含原词/禁语）...', '1 petunjuk singkat (tanpa kata terlarang)...')}" autocomplete="off" />
+                <button type="submit" class="btn-primary">${tx('发送', 'Kirim')}</button>
+              </form>`
+            : `<div class="wg-wait-banner">⏳ ${tx('等待伙伴发送极简线索中…', 'Menunggu petunjuk pasangan…')}</div>`}
+          <button type="button" class="wg-buzz-btn" id="wg-buzz-btn">
+            🚨 ${tx('拍灯猜异词（对+2 / 错-1）', 'Tekan Bel: Kata Beda (+2 / -1)')}
+          </button>`}
     `;
   }
 
@@ -954,9 +1162,15 @@ export class WordGameManager {
       ${this.renderDescFeed()}
       ${guessesHtml}
 
+      ${s.clueWarning ? `<div class="wg-inline-warn">${this.escape(s.clueWarning)}</div>` : ''}
+
       ${canSendMoreClue
-        ? `<form class="wg-input-row" id="wg-desc-form">
-            <input type="text" id="wg-desc-input" maxlength="60" placeholder="${tx(`发送第 ${s.descriptions.length + 1}/2 句提示线索...`, `Kirim petunjuk ke-${s.descriptions.length + 1}/2...`)}" autocomplete="off" />
+        ? `<div class="wg-clue-meta">
+            <span>📏 ${tx(`禁语生效 · 限中文 ≤${MAX_CLUE_ZH_CHARS} 字 或 印尼语 ≤${MAX_CLUE_ID_WORDS} 词`, `Taboo aktif · maks ${MAX_CLUE_ZH_CHARS} ZH / ${MAX_CLUE_ID_WORDS} ID`)}</span>
+            <span id="wg-clue-counter">0/${MAX_CLUE_ZH_CHARS} · 0/${MAX_CLUE_ID_WORDS}</span>
+          </div>
+          <form class="wg-input-row" id="wg-desc-form">
+            <input type="text" id="wg-desc-input" maxlength="32" placeholder="${tx(`发送第 ${s.descriptions.length + 1}/2 个极简提示...`, `Petunjuk singkat ke-${s.descriptions.length + 1}/2...`)}" autocomplete="off" />
             <button type="submit" class="btn-warm">${tx('发提示', 'Petunjuk')}</button>
           </form>`
         : ''}
@@ -970,31 +1184,55 @@ export class WordGameManager {
     `;
   }
 
+  private fmtDelta(d: number): string {
+    if (d > 0) return `+${d}`;
+    return `${d}`;
+  }
+
+  private renderTabooInline(card: BilingualWordCard | null): string {
+    if (!card) return '';
+    const terms = [...(card.tabooZh ?? []), ...(card.tabooId ?? [])].filter(Boolean);
+    if (terms.length === 0) return '';
+    return `<div class="wg-rc-taboo">🚫 ${this.escape(terms.join(' · '))}</div>`;
+  }
+
   private renderReveal(): string {
     const s = this.state;
+    const partnerName = this.hooks.getPartnerName() || tx('伙伴', 'Pasangan');
 
     if (s.mode === 'undercover') {
       const same = Boolean(s.isSameOutcome);
       const myText = s.myCard ? this.formatCardText(s.myCard) : '--';
       const peerText = s.partnerCard ? this.formatCardText(s.partnerCard) : '--';
+      const buzzBanner = s.buzzerSlot
+        ? `<div class="wg-buzz-result">
+            🚨 ${this.escape(s.buzzerName)} ${same
+              ? tx('提前拍灯失误！（其实是同词）', 'salah tekan bel! (ternyata sama)')
+              : tx('提前拍灯猜异词成功！独得 +2 分！', 'benar tekan bel! (+2 poin!)')}
+          </div>`
+        : '';
+
       return `
         <div class="wg-reveal-box">
           <div class="wg-reveal-badge ${same ? 'same' : 'diff'}">
             ${same ? `🤝 ${tx('真相：是同一个词！', 'Hasil: KATA SAMA!')}` : `🕵️ ${tx('真相：不是同一个词！', 'Hasil: KATA BEDA!')}`}
           </div>
+          ${buzzBanner}
           <div class="wg-reveal-pair">
             <div class="wg-reveal-card">
-              <div class="wg-rc-label">${tx('你的词卡', 'Kartumu')}</div>
+              <div class="wg-rc-label">${tx('你的词卡', 'Kartumu')} (${this.fmtDelta(s.myDeltaLast)})</div>
               <div class="wg-rc-word">${this.escape(myText)}</div>
-              <div class="wg-rc-vote">${s.myVote === 'same' ? '🤝 ' + tx('投：同词', 'Pilih: Sama') : '🕵️ ' + tx('投：异词', 'Pilih: Beda')}</div>
+              ${this.renderTabooInline(s.myCard)}
+              ${!s.buzzerSlot ? `<div class="wg-rc-vote">${s.myVote === 'same' ? '🤝 ' + tx('投：同词', 'Pilih: Sama') : '🕵️ ' + tx('投：异词', 'Pilih: Beda')}</div>` : ''}
             </div>
             <div class="wg-reveal-card">
-              <div class="wg-rc-label">${tx('伙伴词卡', 'Kartu Pasangan')}</div>
+              <div class="wg-rc-label">${this.escape(partnerName)} (${this.fmtDelta(s.partnerDeltaLast)})</div>
               <div class="wg-rc-word">${this.escape(peerText)}</div>
-              <div class="wg-rc-vote">${s.partnerVote === 'same' ? '🤝 ' + tx('投：同词', 'Pilih: Sama') : '🕵️ ' + tx('投：异词', 'Pilih: Beda')}</div>
+              ${this.renderTabooInline(s.partnerCard)}
+              ${!s.buzzerSlot ? `<div class="wg-rc-vote">${s.partnerVote === 'same' ? '🤝 ' + tx('投：同词', 'Pilih: Sama') : '🕵️ ' + tx('投：异词', 'Pilih: Beda')}</div>` : ''}
             </div>
           </div>
-          <div class="wg-score-pill">💕 ${tx(`本局默契 +${s.scoreDeltaLast} · 累计 ${s.chemistryScore}`, `Skor +${s.scoreDeltaLast} · Total ${s.chemistryScore}`)}</div>
+          <div class="wg-score-pill">🏆 ${tx('我', 'Aku')} ${s.myScore} (${this.fmtDelta(s.myDeltaLast)}) : ${s.partnerScore} (${this.fmtDelta(s.partnerDeltaLast)}) ${this.escape(partnerName)}</div>
           <div class="wg-reveal-actions">
             <button type="button" class="btn-secondary" id="wg-back-lobby">↩ ${tx('返回大厅', 'Kembali')}</button>
             <button type="button" class="btn-primary" id="wg-next-round">🔄 ${tx('再来一局', 'Ronde Baru')}</button>
@@ -1007,13 +1245,14 @@ export class WordGameManager {
     return `
       <div class="wg-reveal-box">
         <div class="wg-reveal-badge ${s.guessWon ? 'same' : 'diff'}">
-          ${s.guessWon ? `🎉 ${tx('猜中啦！太默契了！', 'Benar! Keren sekali!')}` : `💡 ${tx('差一点点！看看正确答案吧', 'Hampir benar! Ini jawabannya')}`}
+          ${s.guessWon ? `🎉 ${tx('猜中啦！双方各 +1 分！', 'Benar! Masing-masing +1!')}` : `💡 ${tx('差一点点！看看正确答案吧', 'Hampir benar! Ini jawabannya')}`}
         </div>
         <div class="wg-reveal-card single">
           <div class="wg-rc-label">${this.getCategoryBadge(s.category)}</div>
           <div class="wg-rc-word">${this.escape(ansText)}</div>
+          ${this.renderTabooInline(s.myCard)}
         </div>
-        <div class="wg-score-pill">💕 ${tx(`本局得分 +${s.scoreDeltaLast} · 累计 ${s.chemistryScore}`, `Skor +${s.scoreDeltaLast} · Total ${s.chemistryScore}`)}</div>
+        <div class="wg-score-pill">🏆 ${tx('我', 'Aku')} ${s.myScore} : ${s.partnerScore} ${this.escape(partnerName)}</div>
         <div class="wg-reveal-actions">
           <button type="button" class="btn-secondary" id="wg-back-lobby">↩ ${tx('返回大厅', 'Kembali')}</button>
           <button type="button" class="btn-primary" id="wg-next-round">🔄 ${tx('互换身份再来一局', 'Tukar Peran & Lanjut')}</button>
@@ -1055,13 +1294,28 @@ export class WordGameManager {
       this.render();
     });
 
+    const descInput = this.cardEl.querySelector<HTMLInputElement>('#wg-desc-input');
+    const clueCounter = this.cardEl.querySelector<HTMLElement>('#wg-clue-counter');
+    descInput?.addEventListener('input', () => {
+      if (!clueCounter) return;
+      const units = countClueUnits(descInput.value);
+      const over = units.hanziCount > MAX_CLUE_ZH_CHARS || units.latinWordCount > MAX_CLUE_ID_WORDS;
+      clueCounter.textContent = `${units.hanziCount}/${MAX_CLUE_ZH_CHARS} · ${units.latinWordCount}/${MAX_CLUE_ID_WORDS}`;
+      clueCounter.classList.toggle('over', over);
+    });
+
     this.cardEl.querySelector('#wg-desc-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const input = this.cardEl.querySelector<HTMLInputElement>('#wg-desc-input');
       if (!input) return;
       const val = input.value;
-      input.value = '';
-      this.submitDescription(val);
+      if (this.submitDescription(val)) {
+        input.value = '';
+      }
+    });
+
+    this.cardEl.querySelector('#wg-buzz-btn')?.addEventListener('click', () => {
+      this.submitBuzzDiff();
     });
 
     this.cardEl.querySelector('#wg-guess-form')?.addEventListener('submit', (e) => {

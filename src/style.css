@@ -6192,3 +6192,105 @@ body.window-view-active #hud-root {
     width: 100%;
   }
 }
+
+.wg-taboo-box {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(183, 62, 42, 0.08);
+  border: 1px dashed rgba(183, 62, 42, 0.35);
+  width: 100%;
+  box-sizing: border-box;
+}
+.wg-taboo-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9e3522;
+  margin-bottom: 5px;
+}
+.wg-taboo-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+.wg-taboo-chip {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fde8e4;
+  color: #8f2a19;
+  border: 1px solid #e7b1a6;
+}
+.wg-taboo-chip.id {
+  background: #fff3e0;
+  color: #8c4d14;
+  border-color: #e4c193;
+}
+.wg-clue-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #7c583c;
+  padding: 0 2px;
+  gap: 8px;
+}
+#wg-clue-counter {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f3e4cf;
+  color: #5d3a20;
+}
+#wg-clue-counter.over {
+  background: #fde2de;
+  color: #a62619;
+}
+.wg-inline-warn {
+  font-size: 12px;
+  font-weight: 700;
+  color: #9c2b1d;
+  background: #fdeae6;
+  border: 1px solid #e5b2a8;
+  border-radius: 10px;
+  padding: 7px 11px;
+  text-align: center;
+}
+.wg-buzz-btn {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #c94e32;
+  background: linear-gradient(135deg, #fff0ea, #fde1d6);
+  color: #8d2b15;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.wg-buzz-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(201, 78, 50, 0.22);
+}
+.wg-buzz-btn:active {
+  transform: translateY(0);
+}
+.wg-buzz-result {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #fff2e8;
+  border: 1px solid #e2b499;
+  color: #8c3d19;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.wg-rc-taboo {
+  margin-top: 5px;
+  font-size: 11px;
+  color: #9b3a28;
+  line-height: 1.4;
+}

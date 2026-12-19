@@ -157,7 +157,7 @@ export class VillaHud {
           <button type="button" class="hud-btn follow-btn hidden" id="hud-follow-btn" title="一键跟随联机伙伴（支持跨楼层）">🚶 跟随</button>
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
           <button type="button" class="hud-btn hs-entry-btn" id="hud-hideseek-btn" title="双人联机 · 别墅捉迷藏（Hide & Seek）">🙈 捉迷藏</button>
-          <button type="button" class="hud-btn wg-entry-btn" id="hud-wordgame-btn" title="双人谁是词王 · 中印双语版（Who's the Word）">🕵️ ${tx('猜词', 'Tebak Kata')}</button>
+          <button type="button" class="hud-btn wg-entry-btn" id="hud-wordgame-btn" title="双人谁是词王 · 禁语对抗版（中印双语）">🕵️ ${tx('猜词', 'Tebak Kata')}</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-camera-btn" title="一键拍立得抓拍">📷</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
