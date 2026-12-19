@@ -114,6 +114,21 @@ export interface Painting {
   pixels: string[];
 }
 
+export interface PolaroidPhoto {
+  id: string;
+  /** Lightweight compressed JPEG data URL (<= 35KB) */
+  imageDataUrl: string;
+  /** Formatted YYYY.MM.DD */
+  dateStr: string;
+  /** Auto-detected room or window scene name */
+  location: string;
+  /** Player nickname who captured the photo */
+  author: string;
+  /** Optional short commemorative caption */
+  note: string;
+  createdAt: number;
+}
+
 export interface CalendarEvent {
   id: string;
   dateKey: string; // YYYY-MM-DD
@@ -343,6 +358,7 @@ export interface WorldSyncState {
   calendarEvents: CalendarEvent[];
   christmasMode: ChristmasMode;
   paintings: Painting[];
+  polaroids: PolaroidPhoto[];
   radio: RadioState;
   gomoku: GomokuState;
   pictionary: PictionaryState;
@@ -381,6 +397,7 @@ export interface PersistedSave {
   notes: StickyNote[];
   calendarEvents: CalendarEvent[];
   paintings: Painting[];
+  polaroids?: PolaroidPhoto[];
   gardenPlots: GardenPlotState[];
   harvestedBouquets: Record<SeedType, number>;
   bottleLetters: BottleLetter[];
@@ -429,6 +446,7 @@ export type InteractionKind =
   | 'lamp_left'
   | 'lamp_right'
   | 'gallery_slot'
+  | 'photo_wall'
   | 'easel'
   | 'bookshelf'
   | 'bilingual_bookshelf'

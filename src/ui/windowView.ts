@@ -5,6 +5,7 @@ export type WindowViewScene = 'yard' | 'lake';
 interface WindowViewHooks {
   getEnv: () => { timeOfDay: TimeOfDay; weather: WeatherType };
   onClose: () => void;
+  onCapture?: (canvas: HTMLCanvasElement, scene: WindowViewScene) => void;
 }
 
 interface DropParticle {
@@ -52,7 +53,10 @@ export class WindowPanoramaView {
           <button type="button" class="wv-exit-btn" id="wv-exit-btn">✕ 离开赏景</button>
           <span class="wv-env-pill" id="wv-env-pill">☀️ 白天 · 晴朗</span>
         </div>
-        <button type="button" class="wv-pure-btn" id="wv-pure-btn">👁️ 纯享模式</button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="wv-pure-btn" id="wv-camera-btn" title="拍立得抓拍">📷</button>
+          <button type="button" class="wv-pure-btn" id="wv-pure-btn">👁️ 纯享模式</button>
+        </div>
       </div>
       <div class="wv-swipe-hint" id="wv-swipe-hint">↔️ 左右滑动环视窗外全景</div>
     `;
@@ -130,6 +134,9 @@ export class WindowPanoramaView {
 
   private bindEvents(): void {
     this.root.querySelector('#wv-exit-btn')!.addEventListener('click', () => this.close());
+    this.root.querySelector('#wv-camera-btn')?.addEventListener('click', () => {
+      this.hooks.onCapture?.(this.canvas, this.scene);
+    });
     this.pureBtn.addEventListener('click', () => {
       this.pureMode = !this.pureMode;
       this.root.classList.toggle('pure-scenic', this.pureMode);

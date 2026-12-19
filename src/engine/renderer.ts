@@ -907,7 +907,9 @@ export class VillaRenderer {
   ): void {
     const paintingsKey =
       map.floor === 2 ? world.paintings.map((p) => p.id).join(',') : '';
-    const key = `${map.floor}|${world.timeOfDay}|${world.weather}|${xmasOn ? 1 : 0}|${paintingsKey}`;
+    const polaroidsKey =
+      map.floor === 1 ? world.polaroids.slice(0, 6).map((p) => p.id).join(',') : '';
+    const key = `${map.floor}|${world.timeOfDay}|${world.weather}|${xmasOn ? 1 : 0}|${paintingsKey}|${polaroidsKey}`;
     const originX = -800;
     const originY = -230;
     const cacheW = 1600;
@@ -982,6 +984,9 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
+    if (map.floor === 1) {
+      this.drawPhotoWall(ctx, world.polaroids);
+    }
     if (map.floor === 2) {
       this.drawGalleryWallFrames(ctx, world.paintings);
     }
@@ -1204,6 +1209,116 @@ export class VillaRenderer {
     ctx.moveTo(p1.x, p1.y - topOff + 34);
     ctx.lineTo(p2.x, p2.y - topOff + 34);
     ctx.stroke();
+  }
+
+  private drawPhotoWall(
+    ctx: CanvasRenderingContext2D,
+    polaroids: WorldSyncState['polaroids']
+  ): void {
+    const startP = tileToIso(3.2, 0);
+    const endP = tileToIso(8.8, 0);
+    const yOff = -126;
+
+    // Warm wood mounting pegs on wall
+    for (const peg of [startP, endP]) {
+      ctx.fillStyle = '#5c381f';
+      ctx.beginPath();
+      ctx.arc(peg.x, peg.y + yOff, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#b9824f';
+      ctx.beginPath();
+      ctx.arc(peg.x - 1, peg.y + yOff - 1, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draped jute twine (gentle catenary curve)
+    const midX = (startP.x + endP.x) * 0.5;
+    const midY = (startP.y + endP.y) * 0.5 + yOff + 22;
+    ctx.strokeStyle = '#9b744c';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(startP.x, startP.y + yOff);
+    ctx.quadraticCurveTo(midX, midY, endP.x, endP.y + yOff);
+    ctx.stroke();
+
+    // Small warm fairy dots along the twine
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const fx = (1 - t) * (1 - t) * startP.x + 2 * (1 - t) * t * midX + t * t * endP.x;
+      const fy = (1 - t) * (1 - t) * (startP.y + yOff) + 2 * (1 - t) * t * midY + t * t * (endP.y + yOff);
+      ctx.fillStyle = 'rgba(255, 224, 130, 0.32)';
+      ctx.beginPath();
+      ctx.arc(fx, fy + 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff3b8';
+      ctx.fillRect(Math.round(fx - 1.5), Math.round(fy + 0.5), 3, 3);
+    }
+
+    // Up to 5 hanging Polaroid cards with tiny wooden clothespins
+    const count = 5;
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.65) / (count + 0.3);
+      const px = (1 - t) * (1 - t) * startP.x + 2 * (1 - t) * t * midX + t * t * endP.x;
+      const py = (1 - t) * (1 - t) * (startP.y + yOff) + 2 * (1 - t) * t * midY + t * t * (endP.y + yOff);
+      const tilt = ((i % 2 === 0 ? -1 : 1) * (0.04 + (i % 3) * 0.025));
+
+      ctx.save();
+      ctx.translate(px, py + 4);
+      ctx.transform(1, 0.5, 0, 1, 0, 0);
+      ctx.rotate(tilt);
+
+      // Soft shadow
+      ctx.fillStyle = 'rgba(42, 24, 12, 0.25)';
+      ctx.fillRect(-10, 4, 24, 30);
+
+      // Cream Polaroid paper frame
+      ctx.fillStyle = '#faf2e1';
+      ctx.fillRect(-12, 0, 24, 30);
+      ctx.strokeStyle = 'rgba(130, 96, 62, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-12, 0, 24, 30);
+
+      // Inner photo area
+      const photo = polaroids[i];
+      if (photo) {
+        const cached = this.getPolaroidThumb(photo);
+        if (cached && cached.complete && cached.naturalWidth > 0) {
+          ctx.drawImage(cached, -10, 3, 20, 18);
+        } else {
+          ctx.fillStyle = '#c8a98a';
+          ctx.fillRect(-10, 3, 20, 18);
+        }
+      } else {
+        ctx.fillStyle = '#e7dac2';
+        ctx.fillRect(-10, 3, 20, 18);
+        ctx.fillStyle = '#b99d7d';
+        ctx.fillRect(-3, 11, 6, 2);
+        ctx.fillRect(-1, 9, 2, 6);
+      }
+
+      // Tiny wooden clothespin at top center
+      ctx.fillStyle = '#b8824c';
+      ctx.fillRect(-2, -6, 4, 9);
+      ctx.fillStyle = '#734b28';
+      ctx.fillRect(-2, -2, 4, 1.5);
+
+      ctx.restore();
+    }
+  }
+
+  private polaroidThumbCache = new Map<string, HTMLImageElement>();
+
+  private getPolaroidThumb(photo: WorldSyncState['polaroids'][number]): HTMLImageElement | null {
+    const existing = this.polaroidThumbCache.get(photo.id);
+    if (existing) return existing;
+    const img = new Image();
+    img.onload = () => {
+      // Force static cache rebuild once thumbnail decodes
+      this.staticLayerKey = '';
+    };
+    img.src = photo.imageDataUrl;
+    this.polaroidThumbCache.set(photo.id, img);
+    return img;
   }
 
   private drawGalleryWallFrames(ctx: CanvasRenderingContext2D, paintings: Painting[]): void {

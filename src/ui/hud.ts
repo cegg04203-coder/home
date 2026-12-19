@@ -53,6 +53,7 @@ export interface HudCallbacks {
   onOpenCalendar: () => void;
   onOpenFeedback: () => void;
   onOpenHideSeek?: () => void;
+  onCapturePhoto?: () => void;
   onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
@@ -156,6 +157,7 @@ export class VillaHud {
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
           <button type="button" class="hud-btn hs-entry-btn" id="hud-hideseek-btn" title="双人联机 · 别墅捉迷藏（Hide & Seek）">🙈 捉迷藏</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
+          <button type="button" class="hud-btn" id="hud-camera-btn" title="一键拍立得抓拍">📷</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
         </div>
       </div>
@@ -251,6 +253,7 @@ export class VillaHud {
     this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
     this.root.querySelector('#hud-hideseek-btn')!.addEventListener('click', () => this.cb.onOpenHideSeek?.());
+    this.root.querySelector('#hud-camera-btn')?.addEventListener('click', () => this.cb.onCapturePhoto?.());
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
     this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
     this.actionBtnEl.addEventListener('click', () => this.cb.onPrimaryAction());

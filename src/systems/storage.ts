@@ -12,6 +12,7 @@ import type {
   SeedType,
   StickyNote,
   Painting,
+  PolaroidPhoto,
 } from '../types';
 
 import { createDefaultPiglet } from '../data/pigletData';
@@ -139,6 +140,7 @@ export function getDefaultSave(): PersistedSave {
     notes: [...DEFAULT_NOTES],
     calendarEvents: [...DEFAULT_CALENDAR_EVENTS],
     paintings: [createSamplePainting()],
+    polaroids: [],
     gardenPlots: createDefaultGardenPlots(),
     harvestedBouquets: createDefaultBouquets(),
     bottleLetters: [],
@@ -196,6 +198,28 @@ export function sanitizeSave(
           pixels: p.pixels.map((c) => (typeof c === 'string' ? c : '')),
         }))
     : fallback.paintings;
+
+  const validPolaroids: PolaroidPhoto[] = Array.isArray(parsed.polaroids)
+    ? parsed.polaroids
+        .filter(
+          (p) =>
+            p &&
+            typeof p.id === 'string' &&
+            typeof p.imageDataUrl === 'string' &&
+            p.imageDataUrl.startsWith('data:image/') &&
+            p.imageDataUrl.length <= 64_000
+        )
+        .slice(0, 24)
+        .map((p) => ({
+          id: p.id.slice(0, 64),
+          imageDataUrl: p.imageDataUrl,
+          dateStr: typeof p.dateStr === 'string' ? p.dateStr.slice(0, 16) : '',
+          location: typeof p.location === 'string' ? p.location.slice(0, 40) : '暖木别墅',
+          author: typeof p.author === 'string' ? p.author.slice(0, 24) : '暖木旅人',
+          note: typeof p.note === 'string' ? p.note.slice(0, 80) : '',
+          createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
+        }))
+    : fallback.polaroids ?? [];
 
   const validCalendarEvents: CalendarEvent[] = Array.isArray(parsed.calendarEvents)
     ? parsed.calendarEvents
@@ -334,6 +358,7 @@ export function sanitizeSave(
     notes: validNotes,
     calendarEvents: validCalendarEvents,
     paintings: validPaintings,
+    polaroids: validPolaroids,
     gardenPlots: validGardenPlots,
     harvestedBouquets: validBouquets,
     bottleLetters: validBottleLetters,

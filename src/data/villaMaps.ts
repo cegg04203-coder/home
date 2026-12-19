@@ -126,6 +126,17 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       interactionRadius: 3.0,
       colliders: [{ x: 10.0, y: 1.0, w: 2.4, h: 2.1 }],
     },
+    // === 2.5. 暖木麻绳双人时光照片墙 ===
+    {
+      id: 'f1_photo_wall',
+      floor: 1,
+      spriteKey: 'invisible_hotspot',
+      label: '📷 暖木时光照片墙（浏览双人拍立得相册）',
+      x: 6.2,
+      y: 1.6,
+      interaction: 'photo_wall',
+      interactionRadius: 3.4,
+    },
 
     // === 3. 落地窗与宠物角（橘猫） ===
     {

@@ -20,6 +20,7 @@ import type {
   SeedType,
   StickyNote,
   Painting,
+  PolaroidPhoto,
   TableItem,
   TimeOfDay,
   TurtleSoupState,
@@ -111,6 +112,8 @@ export type NetPacket =
   | { type: 'NOTES_UPDATE'; notes: StickyNote[] }
   | { type: 'CALENDAR_UPDATE'; calendarEvents: CalendarEvent[]; christmasMode: ChristmasMode }
   | { type: 'PAINTINGS_UPDATE'; paintings: Painting[] }
+  | { type: 'POLAROID_ADD'; photo: PolaroidPhoto }
+  | { type: 'POLAROID_DELETE'; photoId: string }
   | { type: 'XMAS_TREE_CHEER'; byName: string }
   | { type: 'XMAS_MUSIC_UPDATE'; playing: boolean; byName: string }
   | { type: 'TREE_CONFIG_UPDATE'; treeConfig: ChristmasTreeConfig; byName: string; editedSlot?: number }
@@ -189,6 +192,8 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'NOTES_UPDATE',
   'CALENDAR_UPDATE',
   'PAINTINGS_UPDATE',
+  'POLAROID_ADD',
+  'POLAROID_DELETE',
   'RADIO_UPDATE',
   'GOMOKU_UPDATE',
   'PICTIONARY_UPDATE',

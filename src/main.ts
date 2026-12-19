@@ -53,6 +53,8 @@ import {
 import { VillaFeatureModals } from './ui/modals';
 import { DiningFirstPersonView } from './ui/diningView';
 import { WindowPanoramaView } from './ui/windowView';
+import { PolaroidController } from './ui/polaroidModal';
+import { detectPolaroidSceneName, MAX_POLAROID_PHOTOS } from './systems/polaroid';
 import { getFoodDef } from './data/foodCatalog';
 import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './systems/pictionaryJudge';
 import {
@@ -107,6 +109,7 @@ class VillaApp {
   private featureModals!: VillaFeatureModals;
   private diningView!: DiningFirstPersonView;
   private windowView!: WindowPanoramaView;
+  private polaroid!: PolaroidController;
   private hideSeek!: HideSeekController;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
@@ -207,6 +210,7 @@ class VillaApp {
       calendarEvents: save.calendarEvents,
       christmasMode: save.christmasMode,
       paintings: save.paintings,
+      polaroids: save.polaroids ?? [],
       radio: {
         rain: 0,
         fireplace: 0,
@@ -610,6 +614,22 @@ class VillaApp {
         this.featureModals.refreshIfOpen();
         break;
       }
+      case 'POLAROID_ADD': {
+        const photo = packet.photo;
+        if (photo && photo.id && !this.world.polaroids.some((p) => p.id === photo.id)) {
+          this.world.polaroids = [photo, ...this.world.polaroids].slice(0, MAX_POLAROID_PHOTOS);
+          this.persistLocalSave();
+          this.polaroid?.syncAlbumPhotos(this.world.polaroids);
+          this.toast(`📷 ${photo.author} 在「${photo.location}」拍了一张新拍立得并贴上了照片墙！`);
+        }
+        break;
+      }
+      case 'POLAROID_DELETE': {
+        this.world.polaroids = this.world.polaroids.filter((p) => p.id !== packet.photoId);
+        this.persistLocalSave();
+        this.polaroid?.syncAlbumPhotos(this.world.polaroids);
+        break;
+      }
       case 'RADIO_UPDATE': {
         this.world.radio = { ...packet.radio };
         this.audio.applyRadioState(this.world.radio);
@@ -838,6 +858,11 @@ class VillaApp {
       onOpenCalendar: () => this.featureModals.openCalendar(),
       onOpenFeedback: () => this.featureModals.openFeedback(),
       onOpenHideSeek: () => this.hideSeek?.openEntry(),
+      onCapturePhoto: () => {
+        this.audio.playCameraShutter();
+        const loc = detectPolaroidSceneName(this.localPlayer.floor, null);
+        this.polaroid.captureAndPreview(this.canvas, loc, this.localPlayer.name);
+      },
       onLangChange: () => {
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
@@ -1784,6 +1809,34 @@ class VillaApp {
       onClose: () => {
         this.audio.playPop(460);
       },
+      onCapture: (wvCanvas, scene) => {
+        this.audio.playCameraShutter();
+        const loc = detectPolaroidSceneName(this.localPlayer.floor, scene);
+        this.polaroid.captureAndPreview(wvCanvas, loc, this.localPlayer.name);
+      },
+    });
+
+    this.polaroid = new PolaroidController({
+      onPinPhoto: (photo) => {
+        this.world.polaroids = [photo, ...this.world.polaroids].slice(0, MAX_POLAROID_PHOTOS);
+        this.persistLocalSave();
+        this.network.send({ type: 'POLAROID_ADD', photo }, { reliable: true });
+        this.polaroid.syncAlbumPhotos(this.world.polaroids);
+        this.audio.playPop(680);
+        this.toast(
+          this.network.isConnected()
+            ? '📌 已贴上照片墙并同步给伙伴！'
+            : '📌 已贴上暖木照片墙！'
+        );
+      },
+      onDeletePhoto: (photoId) => {
+        this.world.polaroids = this.world.polaroids.filter((p) => p.id !== photoId);
+        this.persistLocalSave();
+        this.network.send({ type: 'POLAROID_DELETE', photoId }, { reliable: true });
+        this.polaroid.syncAlbumPhotos(this.world.polaroids);
+        this.toast('已从相册移除该照片');
+      },
+      onToast: (msg) => this.toast(msg),
     });
 
     this.hideSeek = new HideSeekController({
@@ -2480,6 +2533,10 @@ class VillaApp {
       case 'gallery_slot':
         this.featureModals.openGallerySlot(furn.galleryIndex ?? 0);
         break;
+      case 'photo_wall':
+        this.audio.playPop(560);
+        this.polaroid.openAlbum(this.world.polaroids);
+        break;
       case 'telescope':
         this.featureModals.openTelescope();
         break;
@@ -3142,6 +3199,7 @@ class VillaApp {
       },
       treeConfig: this.world.treeConfig,
       favoriteBookmarks: this.favoriteBookmarks,
+      polaroids: this.world.polaroids,
     };
   }
 

@@ -236,6 +236,42 @@ export class CozyAudioEngine {
     osc.stop(now + 0.12);
   }
 
+  /** Crisp mechanical Polaroid shutter click (two-stage noise + soft mirror return) */
+  public playCameraShutter(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const triggerClick = (offset: number, freq: number, gainPeak: number, dur: number) => {
+      const t = now + offset;
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.28));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = freq;
+      bp.Q.value = 1.6;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(gainPeak, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain!);
+      src.start(t);
+    };
+    // Stage 1: shutter release snap
+    triggerClick(0, 2600, 0.34, 0.032);
+    // Stage 2: soft curtain close
+    triggerClick(0.048, 1800, 0.2, 0.042);
+  }
+
   /** 捉迷藏（家具伪装模式）：敲错真家具的低沉闷响 */
   public playLowThud(): void {
     const ctx = this.ensureContext();
