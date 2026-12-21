@@ -219,6 +219,28 @@ export class WordSyncManager {
     return this.state.startedOnline;
   }
 
+  public isActiveMatch(): boolean {
+    return this.state.phase === 'playing' || this.state.phase === 'revealed';
+  }
+
+  /** 轻量状态快照：供 1v1 retain 恢复与重连后检测「思考中…」卡顿 */
+  public getSyncSnapshot(): {
+    gameId: string;
+    phase: WordSyncPhase;
+    roundNo: number;
+    myLocked: boolean;
+    partnerLocked: boolean;
+  } | null {
+    if (!this.state.gameId || this.state.phase === 'lobby') return null;
+    return {
+      gameId: this.state.gameId,
+      phase: this.state.phase,
+      roundNo: this.state.roundNo,
+      myLocked: this.state.myLocked,
+      partnerLocked: this.state.partnerLocked,
+    };
+  }
+
   /** 外部网络状态变化时刷新顶部连接状态徽章（不打断用户输入） */
   public refreshConnectionState(): void {
     if (!this.isOpen) return;

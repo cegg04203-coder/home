@@ -905,6 +905,27 @@ export class HideSeekController {
     this.sendState(true);
   }
 
+  /** 轻量状态快照：供 1v1 retain 恢复与重连对账 */
+  public getLiteSnapshot(): {
+    gameId: string | null;
+    phase: HsPhase;
+    remainMs: number;
+    hidden: boolean;
+  } {
+    const remainMs = this.phase === 'idle' ? 0 : Math.max(0, Math.round(this.phaseEndsAt - performance.now()));
+    const hidden = this.localIsHider
+      ? this.getMode() === 'prop_hunt'
+        ? this.propLocked
+        : this.hiderLocked
+      : this.partnerHidden;
+    return {
+      gameId: this.cfg?.gameId ?? null,
+      phase: this.phase,
+      remainMs,
+      hidden,
+    };
+  }
+
   /** 寻找方：倒计时归零 1.5s 仍未收到躲藏方阶段包 → 本地兜底切入搜寻并重发一次状态同步请求 */
   private enterSeekingFallback(): void {
     if (!this.cfg || this.localIsHider || this.phase !== 'hiding') return;

@@ -293,8 +293,8 @@ class VillaApp {
 
     const urlRoom = new URLSearchParams(window.location.search).get('room');
     if (urlRoom) {
-      this.toast(`检测到邀请链接，正在加入房间 ${urlRoom.toUpperCase()}...`);
-      this.network.joinRoom(urlRoom);
+      this.toast(`检测到邀请链接，正在自动配对房间 ${urlRoom}...`);
+      this.network.autoPairRoom(urlRoom);
     }
 
     this.lastTimeMs = performance.now();
@@ -331,7 +331,8 @@ class VillaApp {
               : '🟢 已成功连接到房主的大别墅！正在同步房间状态...'
           );
         }
-        // 重连或恢复后自动拉取 / 补发当前进行中的小游戏状态
+        // 重连或恢复后自动广播低频快照并拉取 / 补发当前进行中的小游戏状态
+        this.network.publishLiteSnapshot(true);
         this.hideSeek?.requestSync();
         this.wordSync?.resyncOnReconnect();
         this.miniGames?.refresh();
@@ -348,6 +349,7 @@ class VillaApp {
         this.miniGames?.refresh();
       },
       onResyncNeeded: () => {
+        this.network.publishLiteSnapshot(true);
         this.hideSeek?.requestSync();
         this.wordSync?.resyncOnReconnect();
         const role = this.network.getRole();
@@ -357,8 +359,67 @@ class VillaApp {
           this.network.send({ type: 'REQUEST_SNAPSHOT' }, { reliable: true });
         }
       },
+      onLiteSnapshot: (snap) => {
+        // 收到对端低频关键状态快照：检测并自动修正卡顿（如捉迷藏阶段不一致 / 心电感应卡在「思考中…」）
+        if (snap.hideSeekGameId && this.hideSeek?.isActive()) {
+          const localHs = this.hideSeek.getLiteSnapshot();
+          if (
+            localHs.gameId === snap.hideSeekGameId &&
+            (localHs.phase !== snap.hideSeekPhase || (localHs.phase === 'hiding' && localHs.remainMs <= 500))
+          ) {
+            this.hideSeek.requestSync();
+          }
+        }
+        if (snap.wordSync && this.wordSync?.isActiveMatch()) {
+          const localWs = this.wordSync.getSyncSnapshot();
+          if (
+            localWs &&
+            localWs.gameId === snap.wordSync.gameId &&
+            (localWs.roundNo !== snap.wordSync.roundNo ||
+              localWs.partnerLocked !== snap.wordSync.myLocked ||
+              localWs.phase !== snap.wordSync.phase)
+          ) {
+            this.wordSync.resyncOnReconnect();
+          }
+        }
+        if (snap.activeGame === 'memory' && snap.turn && this.world.memory.phase === 'playing') {
+          if (this.world.memory.turnRole !== snap.turn && this.network.getRole() === 'host') {
+            this.network.send({ type: 'MEMORY_UPDATE', memory: this.world.memory }, { reliable: true, qos: 1 });
+          }
+        }
+      },
       onAutoReconnectToast: (msg) => this.toast(msg),
       onPacket: (packet) => this.handlePacket(packet),
+    });
+    this.network.setLiteSnapshotProvider(() => {
+      const hs = this.hideSeek?.getLiteSnapshot();
+      const ws = this.wordSync?.getSyncSnapshot() ?? null;
+      let activeGame: 'none' | 'hideSeek' | 'wordSync' | 'memory' | 'gomoku' | 'pictionary' = 'none';
+      let turn: string | null = null;
+      if (hs && hs.phase !== 'idle') {
+        activeGame = 'hideSeek';
+      } else if (ws && ws.phase !== 'lobby' && ws.phase !== 'matched') {
+        activeGame = 'wordSync';
+      } else if (this.world.memory.phase === 'playing') {
+        activeGame = 'memory';
+        turn = this.world.memory.turnRole;
+      } else if (this.world.gomoku.winner === 0 && this.world.gomoku.lastMove >= 0) {
+        activeGame = 'gomoku';
+        turn = this.world.gomoku.turn === 1 ? 'black' : 'white';
+      } else if (this.world.pictionary.phase === 'drawing') {
+        activeGame = 'pictionary';
+        turn = this.world.pictionary.drawerRole;
+      }
+      return {
+        floor: this.hideSeek?.suppressLocalBroadcast() ? 1 : this.localPlayer.floor,
+        activeGame,
+        turn,
+        hideSeekPhase: hs?.phase ?? 'idle',
+        hideSeekGameId: hs?.gameId ?? null,
+        hideSeekRemainMs: hs?.remainMs ?? 0,
+        hideSeekHidden: hs?.hidden ?? false,
+        wordSync: ws,
+      };
     });
     this.network.setHostStateProvider(() => ({
       player: this.hideSeek?.suppressLocalBroadcast()
@@ -926,6 +987,10 @@ class VillaApp {
         this.syncPlayerNow(true);
         this.toast(character === 'milo' ? '👦 角色形象已切换为 Milo（栗色短发）' : '👧 角色形象已切换为 Lin（黑茶齐肩发）');
       },
+      onAutoPairRoom: (custom) => {
+        const code = this.network.autoPairRoom(custom);
+        this.toast(`🤝 正在自动配对专属小屋 ${code}...`);
+      },
       onCreateRoom: (custom) => {
         const code = this.network.createRoom(custom);
         this.toast(`🏠 正在创建房间 ${code}...`);
@@ -1047,6 +1112,7 @@ class VillaApp {
       onMemoryChange: (next) => {
         this.world.memory = next;
         this.network.send({ type: 'MEMORY_UPDATE', memory: next }, { reliable: true, qos: 1 });
+        this.network.publishLiteSnapshot();
         if (next.phase === 'finished') {
           this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 22);
         }
@@ -1054,6 +1120,7 @@ class VillaApp {
       },
       onMemoryFlip: (index, seq, round, role) => {
         this.network.send({ type: 'MEMORY_FLIP', index, seq, round, role }, { reliable: true, qos: 1 });
+        this.network.publishLiteSnapshot();
       },
       onMemoryLocalSync: (next) => {
         this.world.memory = next;
@@ -1919,7 +1986,10 @@ class VillaApp {
       isSessionLive: () => this.network.isSessionLive(),
       getLocalName: () => this.localPlayer.name,
       getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
-      sendPacket: (msg) => this.network.send({ type: 'WORD_SYNC', msg }, { reliable: true, qos: 1 }),
+      sendPacket: (msg) => {
+        this.network.send({ type: 'WORD_SYNC', msg }, { reliable: true, qos: 1 });
+        this.network.publishLiteSnapshot();
+      },
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
       onPlayCelebration: () => this.audio.playCelebration(),
@@ -1936,7 +2006,12 @@ class VillaApp {
       getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
       getLocalPlayer: () => this.localPlayer,
       getRemotePlayer: () => this.remotePlayer,
-      send: (msg, reliable) => this.network.send({ type: 'HIDE_SEEK', msg }, { reliable: reliable ?? true, qos: 1 }),
+      send: (msg, reliable) => {
+        this.network.send({ type: 'HIDE_SEEK', msg }, { reliable: reliable ?? true, qos: 1 });
+        if (msg.k === 'start' || msg.k === 'seek_start' || msg.k === 'ready_state' || msg.k === 'end' || msg.k === 'exit') {
+          this.network.publishLiteSnapshot();
+        }
+      },
       toast: (msg) => this.toast(msg),
       pushSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
       worldToScreen: (x, y, lift = 0) => {
@@ -3134,6 +3209,7 @@ class VillaApp {
         const destMap = getFloorMap(ev.targetFloor);
         const leaving4F = this.localPlayer.floor === 4 && ev.targetFloor !== 4;
         this.localPlayer.floor = ev.targetFloor;
+        this.network.publishLiteSnapshot();
         this.localPlayer.inPool = false;
         this.localPlayer.inBath = false;
         if (leaving4F && this.localPlayer.wearingBathrobe) {
@@ -3440,6 +3516,7 @@ class VillaApp {
       }
     }
     this.localPlayer.floor = floor;
+    this.network.publishLiteSnapshot();
     this.localPlayer.x = tx;
     this.localPlayer.y = ty;
     this.localPlayer.pose = 'idle';

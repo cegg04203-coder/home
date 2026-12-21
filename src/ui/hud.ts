@@ -9,7 +9,7 @@ import {
   type HeldItem,
   type TimeOfDay,
 } from '../types';
-import { MQTT_BROKERS, ROOM_PREFIX } from '../systems/network';
+import { DEFAULT_ROOM_CODE, getEffectiveRoomCode, MQTT_BROKERS, ROOM_PREFIX } from '../systems/network';
 import { getCostumeDef } from '../engine/costumeBaker';
 import { formatLocalClock, getTimeOfDayMeta } from '../systems/timeOfDay';
 import { formatShortDate } from '../systems/calendar';
@@ -59,6 +59,7 @@ export interface HudCallbacks {
   onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
+  onAutoPairRoom?: (customCode?: string) => void;
   onCreateRoom: (customCode?: string) => void;
   onJoinRoom: (code: string) => void;
   onRetryRoom: () => void;
@@ -254,7 +255,12 @@ export class VillaHud {
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
     this.followBtnEl.addEventListener('click', () => this.cb.onToggleFollow());
     this.edgeIndicatorEl.addEventListener('click', () => this.cb.onToggleFollow());
-    this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => this.openRoomModal());
+    this.root.querySelector('#hud-room-btn')!.addEventListener('click', () => {
+      if (this.cb.getConnectionStatus().phase === 'solo') {
+        this.cb.onAutoPairRoom?.();
+      }
+      this.openRoomModal();
+    });
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
     this.root.querySelector('#hud-hideseek-btn')!.addEventListener('click', () => this.cb.onOpenHideSeek?.());
     this.root.querySelector('#hud-wordgame-btn')?.addEventListener('click', () => this.cb.onOpenWordGame?.());
@@ -517,7 +523,7 @@ export class VillaHud {
     const channelLabel = status.brokerLabel || 'MQTT 实时';
 
     if (isReconnecting) {
-      this.connTextEl.textContent = window.innerWidth < 768 ? '🟠 重连中…' : '🟠 网络重连中…';
+      this.connTextEl.textContent = '🟠 重连中…';
     } else if (status.phase === 'solo') {
       this.connTextEl.textContent = window.innerWidth < 768 ? '单人·点此联机' : '单人漫游 · 点击开启双人联机';
     } else if (status.phase === 'creating') {
@@ -712,7 +718,7 @@ export class VillaHud {
       </div>
 
       <div class="room-section">
-        <h4>🌐 公共 MQTT WebSocket 联机（全网秒连 · <code>${ROOM_PREFIX}xxxx</code>）</h4>
+        <h4>🌐 1v1 专属小屋联机（免输暗号自动配对 · <code>${ROOM_PREFIX}${this.escape(getEffectiveRoomCode())}</code>）</h4>
         <div class="inline-row" style="margin-bottom: 10px; justify-content: space-between; gap: 8px;">
           <label for="rm-broker-select" style="font-size:12.5px; color:#755844; white-space:nowrap;">🛰️ 切换线路节点</label>
           <select id="rm-broker-select" style="flex:1; padding:6px 10px; border-radius:10px; border:1.5px solid #dfd1be; background:#fffdf8; color:#4b3628; font-size:12.5px;">
@@ -727,8 +733,8 @@ export class VillaHud {
             ? `
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
             <div>
-              <div style="font-size:12px; color:#755844;">当前房间码（${status.role === 'host' ? '房主' : '访客'}）</div>
-              <div class="room-code-big">${status.roomCode}</div>
+              <div style="font-size:12px; color:#755844;">当前房间（${status.role === 'host' ? '房主' : '访客'}）</div>
+              <div class="room-code-big" style="font-size:${status.roomCode.length > 10 ? '14px' : '22px'}; word-break:break-all;">${this.escape(status.roomCode)}</div>
             </div>
             <div class="inline-row">
               <button type="button" class="btn-secondary" id="rm-copy-code">📋 复制房间码</button>
@@ -740,16 +746,16 @@ export class VillaHud {
               ⚡ ${this.escape(status.brokerLabel || 'EMQX WSS')}
             </span>
             <span class="net-chip">⏱ RTT: ${status.pingMs !== null ? `${status.pingMs} ms` : '--'}</span>
-            <span class="net-chip">🛡️ 自动心跳保活 & ACK</span>
+            <span class="net-chip">🛡️ msgId 去重 · ACK 重发</span>
           </div>
           <div id="rm-stage-live" style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
               status.reconnecting
-                ? `🟠 网络重连中…（保留联机状态，恢复后自动同步小游戏进度）`
+                ? `🟠 重连中…（保留联机状态，恢复后自动同步快照与小游戏进度）`
                 : status.phase === 'connected'
                   ? this.hideSeekMaskFloor
                     ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（🙈 捉迷藏进行中 · 位置已隐藏）`
-                    : `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 切回自动重连恢复进度）`
+                    : `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 切回自动恢复快照）`
                   : `🟡 ${this.escape(status.stageText || '正在连接 MQTT 房间频道...')}`
             }
           </div>
@@ -760,10 +766,13 @@ export class VillaHud {
         `
             : `
           <div class="inline-row" style="margin-bottom: 10px;">
-            <button type="button" class="btn-primary full-w" id="rm-create">🏠 创建双人别墅房间（我是房主）</button>
+            <button type="button" class="btn-primary full-w" id="rm-autopair">🤝 一键进入专属小屋自动配对（推荐 · 免输暗号）</button>
+          </div>
+          <div class="inline-row" style="margin-bottom: 8px;">
+            <button type="button" class="btn-secondary full-w" id="rm-create">🏠 指定房主身份创建房间</button>
           </div>
           <div class="inline-row">
-            <input type="text" id="rm-join-code" value="${this.escape(status.roomCode || new URLSearchParams(window.location.search).get('room') || '')}" placeholder="输入伙伴的 4 位房间码 (如 A7K9)" maxlength="18" />
+            <input type="text" id="rm-join-code" value="${this.escape(status.roomCode || new URLSearchParams(window.location.search).get('room') || DEFAULT_ROOM_CODE)}" placeholder="自定义房间码（留空默认专属小屋）" maxlength="48" />
             <button type="button" class="btn-warm" id="rm-join" style="flex-shrink:0;">🚪 加入房间</button>
           </div>
         `
@@ -849,6 +858,10 @@ export class VillaHud {
     this.roomModalCard.querySelector('#rm-open-wardrobe')?.addEventListener('click', () => {
       this.closeRoomModal();
       this.cb.onOpenWardrobe();
+    });
+
+    this.roomModalCard.querySelector('#rm-autopair')?.addEventListener('click', () => {
+      this.cb.onAutoPairRoom?.();
     });
 
     this.roomModalCard.querySelector('#rm-create')?.addEventListener('click', () => {

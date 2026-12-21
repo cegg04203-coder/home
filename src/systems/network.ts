@@ -73,17 +73,29 @@ declare global {
 }
 
 export const ROOM_PREFIX = 'villa150/room/';
+/** 固定 1v1 专属高随机度默认房间频道（兼容 URL ?room= 覆盖） */
+export const DEFAULT_ROOM_CODE = 'warmwood_villa_7x9k2m_cegg';
 const HEARTBEAT_INTERVAL_MS = 3000;
 /** 对端静默超过该时长（毫秒）后进入「网络重连中」宽限期（心跳 3s，故 15s 内无任何对端包才算可疑） */
 const SILENCE_SUSPECT_MS = 15000;
-/** 判定掉线的宽限期：期间保持联机态（不踢回单人、不中止小游戏），恢复后自动补发状态 */
+/** 判定波动重连的宽限期：期间保持联机态（绝不踢回单人/AI、不中止小游戏），持续尝试重连与节点回退 */
 const RECONNECT_GRACE_MS = 12000;
 /** 前台 / 网络恢复时，若对端静默超过该时长则强制重建 MQTT 连接 */
 const FOREGROUND_FORCE_RECONNECT_MS = 6000;
 const BROKER_CONNECT_TIMEOUT_MS = 6500;
-const ACK_RETRY_INTERVAL_MS = 1200;
+/** 关键消息未收到 ACK 时的静默重发间隔：1.5s */
+const ACK_RETRY_INTERVAL_MS = 1500;
+/** 关键小游戏操作最多静默重发 2 次（共最多 3 次投递） */
+const CRITICAL_ACK_MAX_RETRIES = 2;
 const ACK_MAX_RETRIES = 8;
 const RTT_SMOOTH_WINDOW = 3;
+const HIGH_LATENCY_FAILOVER_MS = 1500;
+const HIGH_LATENCY_STREAK_LIMIT = 2;
+const RECONNECT_FAILURE_FAILOVER_LIMIT = 2;
+const BROKER_SWITCH_COOLDOWN_MS = 20000;
+const AUTO_PAIR_PROBE_MS = 900;
+const LITE_SNAPSHOT_MIN_INTERVAL_MS = 600;
+const LITE_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 const BROKER_STORAGE_KEY = 'villa150_mqtt_broker_idx';
 
 export const MQTT_BROKERS: Array<{ id: Exclude<ChannelType, 'unknown'>; label: string; url: string }> = [
@@ -106,11 +118,44 @@ function getPacketQos(packet: NetPacket): 0 | 1 {
   return QOS0_PACKET_TYPES.has(packet.type) ? 0 : 1;
 }
 
+export type ActiveMiniGameType =
+  | 'none'
+  | 'hideSeek'
+  | 'wordSync'
+  | 'memory'
+  | 'gomoku'
+  | 'pictionary'
+  | 'turtleSoup'
+  | 'mastermind'
+  | 'wordGame';
+
+export interface LiteStateSnapshot {
+  floor: FloorId;
+  activeGame: ActiveMiniGameType;
+  turn: string | null;
+  hideSeekPhase?: 'idle' | 'hiding' | 'seeking' | 'result';
+  hideSeekGameId?: string | null;
+  hideSeekRemainMs?: number;
+  hideSeekHidden?: boolean;
+  wordSync?: {
+    gameId: string;
+    phase: 'lobby' | 'playing' | 'revealed' | 'matched';
+    roundNo: number;
+    myLocked: boolean;
+    partnerLocked: boolean;
+  } | null;
+  updatedAt: number;
+  senderRole: 'host' | 'guest';
+  senderClientId: string;
+}
+
 export type NetPacket =
   | { type: 'HELLO'; player: PlayerState }
   | { type: 'PLAYER_STATE'; player: PlayerState }
   | { type: 'WORLD_SNAPSHOT'; world: WorldSyncState }
   | { type: 'REQUEST_SNAPSHOT' }
+  | { type: 'LITE_SNAPSHOT'; snapshot: LiteStateSnapshot }
+  | { type: 'REQUEST_LITE_SNAPSHOT' }
   | { type: 'CHAT'; message: ChatMessage }
   | { type: 'EMOTE'; emote: EmoteId }
   | { type: 'ENV_UPDATE'; timeOfDay: TimeOfDay; weather: WeatherType; autoTimeOfDay: boolean }
@@ -163,11 +208,12 @@ export type NetPacket =
   | { type: 'WORD_SYNC'; msg: WordSyncMsg }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
-  | { type: 'ACK'; seq: number };
+  | { type: 'ACK'; seq: number; msgId?: string };
 
 interface WireEnvelope {
   s: string; // sender clientId
   seq?: number; // reliable seq if ACK tracked
+  msgId?: string; // unique message ID for critical event deduplication & ACK
   p: NetPacket;
 }
 
@@ -187,15 +233,28 @@ interface GuestJoinPayload {
 
 interface UnackedEntry {
   seq: number;
+  msgId?: string;
   packet: NetPacket;
   sentAt: number;
   retries: number;
+  maxRetries: number;
 }
+
+/** 关键小游戏操作：附加唯一 msgId（qos: 1），接收端去重并回短 ACK，1.5s 未收 ACK 静默重发最多 2 次 */
+const CRITICAL_MSG_ID_TYPES = new Set<NetPacket['type']>([
+  'HIDE_SEEK',
+  'WORD_SYNC',
+  'MEMORY_FLIP',
+  'MEMORY_UPDATE',
+  'POLAROID_ADD',
+]);
 
 const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'HELLO',
   'WORLD_SNAPSHOT',
   'REQUEST_SNAPSHOT',
+  'LITE_SNAPSHOT',
+  'REQUEST_LITE_SNAPSHOT',
   'CHAT',
   'ENV_UPDATE',
   'LAMPS_UPDATE',
@@ -217,6 +276,7 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'FISH_CATCH',
   'CAMPFIRE_ROAST',
   'MEMORY_FLIP',
+  'MEMORY_UPDATE',
   'WISH_CARDS_UPDATE',
   'FIREWORK_BURST',
   'XMAS_TREE_CHEER',
@@ -258,6 +318,8 @@ export interface NetworkCallbacks {
   onAutoReconnectToast?: (msg: string) => void;
   /** 前台恢复 / 网络恢复后，通知上层向对端补发或拉取当前小游戏状态 */
   onResyncNeeded?: () => void;
+  /** 收到对端低频关键状态快照（retain 恢复或重连广播） */
+  onLiteSnapshot?: (snapshot: LiteStateSnapshot) => void;
 }
 
 export function generateRoomCode(): string {
@@ -272,16 +334,22 @@ export function generateRoomCode(): string {
 export function normalizeRoomCode(raw: string): string {
   return raw
     .trim()
-    .toUpperCase()
-    .replace(/^VILLA150\/ROOM\//i, '')
-    .replace(/^VILLA-150-/i, '')
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 8);
+    .toLowerCase()
+    .replace(/^villa150\/room\//i, '')
+    .replace(/^villa-150-/i, '')
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, 48);
+}
+
+export function getEffectiveRoomCode(search = window.location.search): string {
+  const fromUrl = new URLSearchParams(search).get('room');
+  const normalized = fromUrl ? normalizeRoomCode(fromUrl) : '';
+  return normalized || DEFAULT_ROOM_CODE;
 }
 
 export function buildRoomTopicPrefix(rawCode: string): string {
   const code = normalizeRoomCode(rawCode);
-  return `${ROOM_PREFIX}${code.toLowerCase()}`;
+  return `${ROOM_PREFIX}${code}`;
 }
 
 export class VillaNetwork {
@@ -290,25 +358,34 @@ export class VillaNetwork {
   private remoteClientId = '';
   private brokerIndex = 0;
   private brokerFailoverCount = 0;
+  private consecutiveReconnectFailures = 0;
+  private highLatencyStreak = 0;
+  private lastBrokerSwitchAt = 0;
   private rttSamples: number[] = [];
   private pingTimer: number | null = null;
   private ackTimer: number | null = null;
   private brokerSwitchTimer: number | null = null;
   private guestJoinRetryTimer: number | null = null;
+  private autoPairTimer: number | null = null;
   private graceTimer: number | null = null;
   private lastActivityAt = 0;
+  private lastLiteSnapshotAt = 0;
   private callbacks: NetworkCallbacks;
 
   // Cached host state for retained presence so guests get instant state on subscribe!
   private hostStateProvider: (() => { player: PlayerState; world: WorldSyncState }) | null = null;
+  private liteSnapshotProvider: (() => Omit<LiteStateSnapshot, 'updatedAt' | 'senderRole' | 'senderClientId'>) | null = null;
 
-  // Reliable delivery sequence + ACK retransmission buffer
+  // Reliable delivery sequence + msgId deduplication + ACK retransmission buffer
   private nextSeq = 1;
   private unackedMap = new Map<number, UnackedEntry>();
   private receivedSeqs: number[] = [];
   private receivedSeqSet = new Set<number>();
+  private receivedMsgIds: string[] = [];
+  private receivedMsgIdSet = new Set<string>();
 
-  private activeSession: { role: 'host' | 'guest'; roomCode: string; hasEverConnected: boolean } | null = null;
+  private activeSession: { role: 'host' | 'guest'; roomCode: string; hasEverConnected: boolean; autoPair?: boolean } | null = null;
+  private autoPairDecided = false;
   private peerOnline = false;
   private snapshotReceivedForConn = false;
 
@@ -369,6 +446,47 @@ export class VillaNetwork {
     this.hostStateProvider = provider;
   }
 
+  public setLiteSnapshotProvider(
+    provider: () => Omit<LiteStateSnapshot, 'updatedAt' | 'senderRole' | 'senderClientId'>
+  ): void {
+    this.liteSnapshotProvider = provider;
+  }
+
+  private buildLiteSnapshot(): LiteStateSnapshot | null {
+    if (!this.liteSnapshotProvider || !this.activeSession) return null;
+    const base = this.liteSnapshotProvider();
+    return {
+      ...base,
+      updatedAt: Date.now(),
+      senderRole: this.activeSession.role,
+      senderClientId: this.clientId,
+    };
+  }
+
+  /**
+   * 发布 1v1 专属低频状态快照（retained topic + 实时包），用于切后台/重连后快速恢复。
+   */
+  public publishLiteSnapshot(force = false): void {
+    if (!this.activeSession || !this.client?.connected) return;
+    const now = Date.now();
+    if (!force && now - this.lastLiteSnapshotAt < LITE_SNAPSHOT_MIN_INTERVAL_MS) return;
+    const snap = this.buildLiteSnapshot();
+    if (!snap) return;
+    this.lastLiteSnapshotAt = now;
+    const prefix = buildRoomTopicPrefix(this.activeSession.roomCode);
+    try {
+      this.client.publish(`${prefix}/snapshot/${this.activeSession.role}`, JSON.stringify(snap), {
+        qos: 1,
+        retain: true,
+      });
+    } catch {
+      // ignore publish error
+    }
+    if (force && this.peerOnline) {
+      this.publishWire({ s: this.clientId, p: { type: 'LITE_SNAPSHOT', snapshot: snap } }, 1);
+    }
+  }
+
   private bindLifecycleRecovery(): void {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
@@ -398,7 +516,7 @@ export class VillaNetwork {
     if (this.client && this.client.connected) {
       const zombie = this.peerOnline && (forceReconnect || silentMs > FOREGROUND_FORCE_RECONNECT_MS);
       if (zombie) {
-        this.beginGrace('网络恢复中，正在静默重连...');
+        this.beginGrace('🟠 重连中… 正在静默恢复实时通道');
         try {
           this.client.reconnect();
           return;
@@ -411,14 +529,19 @@ export class VillaNetwork {
       } else {
         this.publishGuestJoin(roomCode);
       }
+      // 回到前台：自动广播最新低频快照并请求拉取对端快照
+      this.publishLiteSnapshot(true);
       if (this.peerOnline) {
         this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
+        this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
         this.callbacks.onResyncNeeded?.();
       }
       return;
     }
 
-    if (this.peerOnline) this.beginGrace('网络恢复中，正在静默重连...');
+    if (this.peerOnline || this.activeSession.hasEverConnected) {
+      this.beginGrace('🟠 重连中… 正在恢复连接');
+    }
     if (!silent) {
       this.callbacks.onAutoReconnectToast?.(`🔄 正在自动重连房间 ${roomCode}...`);
     }
@@ -430,7 +553,8 @@ export class VillaNetwork {
         // Fallback to full reconnect below
       }
     }
-    if (role === 'host') this.createRoom(roomCode, this.brokerIndex);
+    if (this.activeSession.autoPair) this.autoPairRoom(roomCode, this.brokerIndex);
+    else if (role === 'host') this.createRoom(roomCode, this.brokerIndex);
     else this.joinRoom(roomCode, this.brokerIndex);
   }
 
@@ -499,28 +623,43 @@ export class VillaNetwork {
   }
 
   private expireGrace(): void {
-    if (!this.activeSession || !this.peerOnline) return;
-    const role = this.activeSession.role;
-    this.peerOnline = false;
-    this.stopHeartbeat();
-    this.callbacks.onPeerDisconnected();
-    this.emitStatus(
-      role === 'host'
-        ? {
-            phase: 'waiting',
-            reconnecting: false,
-            remoteName: '',
-            pingMs: null,
-            stageText: `伙伴暂时离线，房间 ${this.activeSession.roomCode} 保持开启等待重连...`,
-          }
-        : {
-            phase: 'connecting',
-            reconnecting: false,
-            remoteName: '',
-            pingMs: null,
-            stageText: `房主已暂离，等待房主重新上线房间 ${this.activeSession.roomCode}...`,
-          }
+    if (!this.activeSession) return;
+    // 强化弱网保护：联机会话开启后严禁静默切回单人 / AI 模式，始终保持联机态并提示「🟠 重连中…」
+    const nextStage = `🟠 重连中… 正在持续等待伙伴响应（${this.activeSession.roomCode}）`;
+    this.emitStatus({
+      reconnecting: true,
+      pingMs: null,
+      stageText: nextStage,
+    });
+    // 若长时间无响应且冷却时间已过，自动尝试切换到备用 WSS 节点
+    const now = Date.now();
+    if (now - this.lastBrokerSwitchAt > BROKER_SWITCH_COOLDOWN_MS && this.client && !this.client.connected) {
+      this.tryFailoverBroker('节点连接持续不稳定');
+    } else if (this.client?.connected) {
+      if (this.activeSession.role === 'host') this.publishHostPresence(this.activeSession.roomCode);
+      else this.publishGuestJoin(this.activeSession.roomCode);
+      this.publishLiteSnapshot(true);
+      this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+    }
+  }
+
+  private tryFailoverBroker(reason: string): boolean {
+    if (!this.activeSession) return false;
+    const now = Date.now();
+    if (now - this.lastBrokerSwitchAt < BROKER_SWITCH_COOLDOWN_MS) return false;
+    this.lastBrokerSwitchAt = now;
+    const prevBroker = MQTT_BROKERS[this.brokerIndex];
+    const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
+    const nextBroker = MQTT_BROKERS[nextIdx];
+    this.consecutiveReconnectFailures = 0;
+    this.highLatencyStreak = 0;
+    this.brokerFailoverCount += 1;
+    this.callbacks.onAutoReconnectToast?.(
+      `🛰️ ${prevBroker.label} ${reason}，自动切换备用节点 ${nextBroker.label}...`
     );
+    const { role, roomCode, autoPair } = this.activeSession;
+    this.connectMqttRoom(role, roomCode, nextIdx, Boolean(autoPair));
+    return true;
   }
 
   public getRole(): 'solo' | 'host' | 'guest' {
@@ -541,18 +680,38 @@ export class VillaNetwork {
       clearTimeout(this.guestJoinRetryTimer);
       this.guestJoinRetryTimer = null;
     }
+    if (this.autoPairTimer !== null) {
+      clearTimeout(this.autoPairTimer);
+      this.autoPairTimer = null;
+    }
   }
 
   public retryLastSession(): void {
     if (!this.activeSession) return;
+    this.lastBrokerSwitchAt = Date.now();
     const nextBroker = (this.brokerIndex + 1) % MQTT_BROKERS.length;
     this.switchBroker(nextBroker);
   }
 
-  public createRoom(customCode?: string, brokerIdx = this.brokerIndex): string {
-    const code = normalizeRoomCode(customCode || '') || generateRoomCode();
+  /**
+   * 固定 1v1 专属房间一键自动配对（无需手动输入房间号或选择房主/访客）
+   * 优先使用 URL ?room= 参数，否则回退 DEFAULT_ROOM_CODE
+   */
+  public autoPairRoom(customCode?: string, brokerIdx = this.brokerIndex): string {
+    const code = normalizeRoomCode(customCode || '') || getEffectiveRoomCode();
     this.brokerFailoverCount = 0;
-    this.connectMqttRoom('host', code, brokerIdx);
+    this.consecutiveReconnectFailures = 0;
+    this.highLatencyStreak = 0;
+    this.connectMqttRoom('host', code, brokerIdx, true);
+    return code;
+  }
+
+  public createRoom(customCode?: string, brokerIdx = this.brokerIndex): string {
+    const code = normalizeRoomCode(customCode || '') || getEffectiveRoomCode() || generateRoomCode();
+    this.brokerFailoverCount = 0;
+    this.consecutiveReconnectFailures = 0;
+    this.highLatencyStreak = 0;
+    this.connectMqttRoom('host', code, brokerIdx, false);
     return code;
   }
 
@@ -562,15 +721,17 @@ export class VillaNetwork {
       this.emitStatus({
         phase: 'error',
         stageText: '房间码格式无效',
-        errorMessage: '请输入有效的 4 位房间码',
+        errorMessage: '请输入有效的房间码或直接使用默认专属小屋',
       });
       return;
     }
     this.brokerFailoverCount = 0;
-    this.connectMqttRoom('guest', code, brokerIdx);
+    this.consecutiveReconnectFailures = 0;
+    this.highLatencyStreak = 0;
+    this.connectMqttRoom('guest', code, brokerIdx, false);
   }
 
-  private connectMqttRoom(role: 'host' | 'guest', code: string, brokerIdx: number): void {
+  private connectMqttRoom(role: 'host' | 'guest', code: string, brokerIdx: number, autoPair = false): void {
     const mqttLib = window.mqtt;
     if (!mqttLib || typeof mqttLib.connect !== 'function') {
       this.emitStatus({
@@ -591,27 +752,32 @@ export class VillaNetwork {
     const presenceTopic = `${prefix}/presence`;
     const joinTopic = `${prefix}/join`;
 
-    this.clientId = `villa150_${role[0]}_${code.toLowerCase()}_${Math.random().toString(36).slice(2, 8)}`;
+    this.clientId = `villa150_${role[0]}_${code.slice(0, 12)}_${Math.random().toString(36).slice(2, 8)}`;
     this.remoteClientId = '';
     this.peerOnline = false;
+    this.autoPairDecided = !autoPair;
     this.snapshotReceivedForConn = false;
     this.receivedSeqs = [];
     this.receivedSeqSet.clear();
+    this.receivedMsgIds = [];
+    this.receivedMsgIdSet.clear();
 
     const prevEver = this.activeSession?.roomCode === code ? this.activeSession.hasEverConnected : false;
-    this.activeSession = { role, roomCode: code, hasEverConnected: prevEver };
+    this.activeSession = { role, roomCode: code, hasEverConnected: prevEver, autoPair };
 
     this.emitStatus({
-      phase: role === 'host' ? 'creating' : 'connecting',
-      reconnecting: false,
+      phase: autoPair ? 'connecting' : role === 'host' ? 'creating' : 'connecting',
+      reconnecting: prevEver,
       role,
       roomCode: code,
       retryCount: this.brokerIndex,
       channelType: broker.id,
       brokerLabel: broker.label,
-      stageText: `正在连接 ${broker.label} 公共节点（${prefix}）...`,
+      stageText: autoPair
+        ? `正在自动配对专属小屋 ${code}（${broker.label}）...`
+        : `正在连接 ${broker.label} 公共节点（${prefix}）...`,
       errorMessage: '',
-      remoteName: '',
+      remoteName: prevEver ? this.status.remoteName : '',
       pingMs: null,
     });
 
@@ -621,15 +787,17 @@ export class VillaNetwork {
       if (this.client?.connected) return;
       if (this.brokerFailoverCount < MQTT_BROKERS.length - 1) {
         this.brokerFailoverCount += 1;
+        this.lastBrokerSwitchAt = Date.now();
         const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
         this.callbacks.onAutoReconnectToast?.(
           `🛰️ ${broker.label} 响应较慢，自动切换备用节点 ${MQTT_BROKERS[nextIdx].label}...`
         );
-        this.connectMqttRoom(role, code, nextIdx);
+        this.connectMqttRoom(role, code, nextIdx, autoPair);
       } else {
         this.emitStatus({
-          phase: 'error',
-          stageText: 'MQTT 节点连接超时',
+          phase: prevEver ? 'connected' : 'error',
+          reconnecting: prevEver,
+          stageText: prevEver ? `🟠 重连中… 公共节点暂不可达` : 'MQTT 节点连接超时',
           errorMessage: '无法连接公共 MQTT WebSocket 节点，请在弹窗内切换线路节点或检查网络后重试。',
         });
       }
@@ -642,7 +810,7 @@ export class VillaNetwork {
       reconnectPeriod: 1500,
       connectTimeout: 6000,
       will:
-        role === 'host'
+        !autoPair && role === 'host'
           ? {
               topic: presenceTopic,
               payload: '',
@@ -654,27 +822,57 @@ export class VillaNetwork {
     this.client = client;
 
     client.on('connect', () => {
-      if (this.client !== client) return;
+      if (this.client !== client || !this.activeSession) return;
+      this.consecutiveReconnectFailures = 0;
+      this.highLatencyStreak = 0;
       if (this.brokerSwitchTimer !== null) {
         clearTimeout(this.brokerSwitchTimer);
         this.brokerSwitchTimer = null;
       }
 
       client.subscribe(`${prefix}/#`, { qos: 1 }, (err) => {
-        if (err || this.client !== client) return;
-        if (role === 'host') {
+        if (err || this.client !== client || !this.activeSession) return;
+        const activeRole = this.activeSession.role;
+        if (autoPair && !this.autoPairDecided) {
+          // 探测 retain presence：若 900ms 内发现已有房主在线则自动作为访客加入，否则自动认领房主
+          this.autoPairTimer = window.setTimeout(() => {
+            if (this.client !== client || !this.activeSession || this.autoPairDecided) return;
+            this.autoPairDecided = true;
+            this.activeSession.role = 'host';
+            this.publishHostPresence(code);
+            this.publishLiteSnapshot(true);
+            if (!this.peerOnline) {
+              this.emitStatus({
+                phase: 'waiting',
+                role: 'host',
+                channelType: broker.id,
+                brokerLabel: broker.label,
+                stageText: `🏠 已进入专属小屋（${code}），等待伙伴点击「联机」自动配对...`,
+                errorMessage: '',
+              });
+            }
+          }, AUTO_PAIR_PROBE_MS);
+          return;
+        }
+
+        if (activeRole === 'host') {
           this.publishHostPresence(code);
+          this.publishLiteSnapshot(true);
           if (!this.peerOnline) {
             this.emitStatus({
               phase: 'waiting',
               channelType: broker.id,
               brokerLabel: broker.label,
-              stageText: `${broker.label} 已上线 · 等待伙伴输入房间码 ${code} 加入`,
+              stageText: `${broker.label} 已上线 · 等待伙伴加入房间 ${code}`,
               errorMessage: '',
             });
+          } else {
+            this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+            this.callbacks.onResyncNeeded?.();
           }
         } else {
           this.publishGuestJoin(code);
+          this.publishLiteSnapshot(true);
           if (!this.peerOnline) {
             this.emitStatus({
               phase: 'connecting',
@@ -683,6 +881,9 @@ export class VillaNetwork {
               stageText: `${broker.label} 已连上，正在同步房间 ${code} 状态...`,
               errorMessage: '',
             });
+          } else {
+            this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+            this.callbacks.onResyncNeeded?.();
           }
           // Safety nudge if host presence hasn't arrived in 2s
           this.guestJoinRetryTimer = window.setTimeout(() => {
@@ -696,23 +897,29 @@ export class VillaNetwork {
 
     client.on('reconnect', () => {
       if (this.client !== client || !this.activeSession) return;
-      this.beginGrace(`🟠 网络重连中… ${broker.label} 正在自动重连房间 ${code}`);
+      this.consecutiveReconnectFailures += 1;
+      this.beginGrace(`🟠 重连中… ${broker.label} 正在自动重连房间 ${code}`);
       this.emitStatus({
-        stageText: `${broker.label} 网络波动，正在自动重连房间 ${code}...`,
+        reconnecting: true,
+        stageText: `🟠 重连中… ${broker.label} 网络波动（第 ${this.consecutiveReconnectFailures} 次尝试）`,
       });
+      if (this.consecutiveReconnectFailures >= RECONNECT_FAILURE_FAILOVER_LIMIT) {
+        this.tryFailoverBroker(`连续重连失败 ${this.consecutiveReconnectFailures} 次`);
+      }
     });
 
     client.on('offline', () => {
       if (this.client !== client || !this.activeSession) return;
-      this.beginGrace(`🟠 网络重连中… ${broker.label} 离线`);
+      this.beginGrace(`🟠 重连中… ${broker.label} 离线`);
       this.emitStatus({
-        stageText: `${broker.label} 离线，1.5s 后自动恢复连接...`,
+        reconnecting: true,
+        stageText: `🟠 重连中… ${broker.label} 离线，1.5s 后自动恢复`,
       });
     });
 
     client.on('close', () => {
       if (this.client !== client || !this.activeSession) return;
-      this.beginGrace(`🟠 网络重连中… ${broker.label} 连接中断`);
+      this.beginGrace(`🟠 重连中… ${broker.label} 连接中断`);
     });
 
     client.on('error', () => {
@@ -720,11 +927,12 @@ export class VillaNetwork {
       if (!client.connected && this.brokerFailoverCount < MQTT_BROKERS.length - 1) {
         this.clearTimers();
         this.brokerFailoverCount += 1;
+        this.lastBrokerSwitchAt = Date.now();
         const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
         this.callbacks.onAutoReconnectToast?.(
           `🛰️ ${broker.label} 连接受阻，自动切换 ${MQTT_BROKERS[nextIdx].label}...`
         );
-        this.connectMqttRoom(role, code, nextIdx);
+        this.connectMqttRoom(role, code, nextIdx, autoPair);
       }
     });
 
@@ -732,25 +940,90 @@ export class VillaNetwork {
       if (this.client !== client || !this.activeSession) return;
       const topic = String(topicRaw);
       const text = typeof payloadRaw === 'string' ? payloadRaw : String(payloadRaw ?? '');
+      const currentRole = this.activeSession.role;
 
       if (topic === presenceTopic) {
-        if (role === 'guest') {
+        if (autoPair && !this.autoPairDecided) {
+          // 自动配对探测阶段：发现有效房主则立即切为访客加入
+          this.handleAutoPairPresence(text);
+          return;
+        }
+        if (currentRole === 'guest') {
           this.handlePresenceMessage(text);
+        } else if (autoPair && currentRole === 'host') {
+          // 并发建房冲突消解：clientId 字典序更大的一方主动降级为访客
+          this.handleConcurrentHostPresence(text);
         }
         return;
       }
 
       if (topic === joinTopic) {
-        if (role === 'host') {
+        if (currentRole === 'host') {
           this.handleGuestJoinMessage(text);
         }
         return;
       }
 
+      if (topic.startsWith(`${prefix}/snapshot/`)) {
+        this.handleLiteSnapshotMessage(text);
+        return;
+      }
+
       if (topic === `${prefix}/packet`) {
-        this.handlePacketMessage(text, role);
+        this.handlePacketMessage(text, currentRole);
       }
     });
+  }
+
+  private handleAutoPairPresence(text: string): void {
+    if (!text.trim() || !this.activeSession) return;
+    try {
+      const pres = JSON.parse(text) as HostPresencePayload;
+      if (!pres.online || !pres.hostClientId || pres.hostClientId === this.clientId) return;
+      if (this.autoPairTimer !== null) {
+        clearTimeout(this.autoPairTimer);
+        this.autoPairTimer = null;
+      }
+      this.autoPairDecided = true;
+      this.activeSession.role = 'guest';
+      this.emitStatus({ role: 'guest', phase: 'connecting', stageText: '发现伙伴已在小屋中，正在自动配对...' });
+      this.publishGuestJoin(this.activeSession.roomCode);
+      this.publishLiteSnapshot(true);
+      this.handlePresenceMessage(text);
+    } catch {
+      // ignore
+    }
+  }
+
+  private handleConcurrentHostPresence(text: string): void {
+    if (!text.trim() || !this.activeSession) return;
+    try {
+      const pres = JSON.parse(text) as HostPresencePayload;
+      if (!pres.online || !pres.hostClientId || pres.hostClientId === this.clientId) return;
+      if (this.clientId > pres.hostClientId) {
+        this.activeSession.role = 'guest';
+        this.emitStatus({ role: 'guest' });
+        this.publishGuestJoin(this.activeSession.roomCode);
+        this.publishLiteSnapshot(true);
+        this.handlePresenceMessage(text);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private handleLiteSnapshotMessage(text: string): void {
+    if (!text.trim()) return;
+    try {
+      const snap = JSON.parse(text) as LiteStateSnapshot;
+      if (!snap || typeof snap !== 'object' || snap.senderClientId === this.clientId) return;
+      if (typeof snap.updatedAt === 'number' && Date.now() - snap.updatedAt > LITE_SNAPSHOT_MAX_AGE_MS) {
+        return;
+      }
+      this.callbacks.onLiteSnapshot?.(snap);
+    } catch {
+      // ignore malformed snapshot
+    }
   }
 
   public publishHostPresence(roomCode?: string): void {
@@ -877,21 +1150,55 @@ export class VillaNetwork {
       this.markPeerConnected(role);
     }
 
-    if (typeof env.seq === 'number') {
-      this.publishWire({ s: this.clientId, p: { type: 'ACK', seq: env.seq } });
-      if (this.receivedSeqSet.has(env.seq)) {
-        return;
+    if (typeof env.seq === 'number' || typeof env.msgId === 'string') {
+      this.publishWire(
+        {
+          s: this.clientId,
+          p: { type: 'ACK', seq: env.seq ?? 0, ...(env.msgId ? { msgId: env.msgId } : {}) },
+        },
+        0
+      );
+      if (env.msgId) {
+        if (this.receivedMsgIdSet.has(env.msgId)) {
+          return;
+        }
+        this.receivedMsgIdSet.add(env.msgId);
+        this.receivedMsgIds.push(env.msgId);
+        if (this.receivedMsgIds.length > 300) {
+          const oldId = this.receivedMsgIds.shift()!;
+          this.receivedMsgIdSet.delete(oldId);
+        }
       }
-      this.receivedSeqSet.add(env.seq);
-      this.receivedSeqs.push(env.seq);
-      if (this.receivedSeqs.length > 240) {
-        const old = this.receivedSeqs.shift()!;
-        this.receivedSeqSet.delete(old);
+      if (typeof env.seq === 'number') {
+        if (this.receivedSeqSet.has(env.seq)) {
+          return;
+        }
+        this.receivedSeqSet.add(env.seq);
+        this.receivedSeqs.push(env.seq);
+        if (this.receivedSeqs.length > 240) {
+          const old = this.receivedSeqs.shift()!;
+          this.receivedSeqSet.delete(old);
+        }
       }
     }
 
     if (packet.type === 'ACK') {
-      this.unackedMap.delete(packet.seq);
+      if (packet.seq) this.unackedMap.delete(packet.seq);
+      if (packet.msgId) {
+        for (const [k, entry] of this.unackedMap.entries()) {
+          if (entry.msgId === packet.msgId) {
+            this.unackedMap.delete(k);
+          }
+        }
+      }
+      return;
+    }
+    if (packet.type === 'REQUEST_LITE_SNAPSHOT') {
+      this.publishLiteSnapshot(true);
+      return;
+    }
+    if (packet.type === 'LITE_SNAPSHOT') {
+      this.callbacks.onLiteSnapshot?.(packet.snapshot);
       return;
     }
     if (packet.type === 'PING') {
@@ -910,6 +1217,14 @@ export class VillaNetwork {
           Math.round(this.rttSamples.reduce((sum, v) => sum + v, 0) / this.rttSamples.length)
         );
         this.emitStatus({ pingMs: avgRtt });
+        if (rawRtt > HIGH_LATENCY_FAILOVER_MS) {
+          this.highLatencyStreak += 1;
+          if (this.highLatencyStreak >= HIGH_LATENCY_STREAK_LIMIT) {
+            this.tryFailoverBroker(`延迟持续高于 1500ms (${avgRtt}ms)`);
+          }
+        } else {
+          this.highLatencyStreak = 0;
+        }
       }
       return;
     }
@@ -964,15 +1279,23 @@ export class VillaNetwork {
       const now = Date.now();
       for (const [seq, entry] of this.unackedMap.entries()) {
         if (now - entry.sentAt < ACK_RETRY_INTERVAL_MS) continue;
-        if (entry.retries >= ACK_MAX_RETRIES) {
+        if (entry.retries >= entry.maxRetries) {
           this.unackedMap.delete(seq);
           continue;
         }
         entry.retries += 1;
         entry.sentAt = now;
-        this.publishWire({ s: this.clientId, seq: entry.seq, p: entry.packet });
+        this.publishWire(
+          {
+            s: this.clientId,
+            seq: entry.seq,
+            ...(entry.msgId ? { msgId: entry.msgId } : {}),
+            p: entry.packet,
+          },
+          1
+        );
       }
-    }, 600);
+    }, 500);
   }
 
   private flushUnackedEntries(): void {
@@ -981,7 +1304,15 @@ export class VillaNetwork {
     const now = Date.now();
     for (const entry of sorted) {
       entry.sentAt = now;
-      this.publishWire({ s: this.clientId, seq: entry.seq, p: entry.packet });
+      this.publishWire(
+        {
+          s: this.clientId,
+          seq: entry.seq,
+          ...(entry.msgId ? { msgId: entry.msgId } : {}),
+          p: entry.packet,
+        },
+        1
+      );
     }
   }
 
@@ -1014,11 +1345,17 @@ export class VillaNetwork {
     }
 
     const seq = this.nextSeq++;
+    const isCritical = CRITICAL_MSG_ID_TYPES.has(packet.type);
+    const msgId = isCritical
+      ? `${this.clientId}_${seq}_${Math.random().toString(36).slice(2, 6)}`
+      : undefined;
     const entry: UnackedEntry = {
       seq,
+      msgId,
       packet,
       sentAt: Date.now(),
       retries: 0,
+      maxRetries: isCritical ? CRITICAL_ACK_MAX_RETRIES : ACK_MAX_RETRIES,
     };
     this.unackedMap.set(seq, entry);
     if (this.unackedMap.size > 60) {
@@ -1027,7 +1364,15 @@ export class VillaNetwork {
     }
 
     if (this.client?.connected) {
-      this.publishWire({ s: this.clientId, seq, p: packet });
+      this.publishWire(
+        {
+          s: this.clientId,
+          seq,
+          ...(msgId ? { msgId } : {}),
+          p: packet,
+        },
+        isCritical ? 1 : opts?.qos
+      );
     }
   }
 
@@ -1068,6 +1413,8 @@ export class VillaNetwork {
     this.unackedMap.clear();
     this.receivedSeqs = [];
     this.receivedSeqSet.clear();
+    this.receivedMsgIds = [];
+    this.receivedMsgIdSet.clear();
     if (!silent) {
       this.emitStatus({
         phase: 'solo',
