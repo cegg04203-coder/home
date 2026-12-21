@@ -192,6 +192,8 @@ export interface MiniGamesModalHooks {
   onPictionaryChange: (next: PictionaryState) => void;
   onPictionaryPixel: (index: number, color: string) => void;
   onMemoryChange: (next: MemoryGameState) => void;
+  onMemoryFlip?: (index: number, seq: number, round: number, role: 'host' | 'guest') => void;
+  onMemoryLocalSync?: (next: MemoryGameState) => void;
   onSendChatGuess: (text: string) => void;
   onBroadcastSystemHint: (hintText: string) => void;
   onCollectPainting: (painting: Painting) => void;
@@ -249,6 +251,10 @@ export class MiniGamesModal {
   private memModeSelect!: HTMLSelectElement;
   private memBoardSignature = '';
   private memMismatchTimer: number | null = null;
+  private memReviewTimer: number | null = null;
+  private memRemoteFlipPair: { round: number; indices: number[]; shownAt: number } | null = null;
+  private memPendingTurnChange: MemoryGameState | null = null;
+  private memLastRemoteFlipSeq = 0;
   private seenMatchAt = 0;
   private vanishedUids = new Set<number>();
   private vanishingUids = new Set<number>();
@@ -716,6 +722,7 @@ export class MiniGamesModal {
         clearTimeout(this.memMismatchTimer);
         this.memMismatchTimer = null;
       }
+      this.clearMemoryReviewState();
       const prev = this.hooks.getMemory();
       const theme = this.memThemeSelect.value as MemoryThemeId;
       const gridSize = this.memGridSelect.value as MemoryGridSize;
@@ -1180,7 +1187,156 @@ export class MiniGamesModal {
 
   // ==================== COZY 3D MEMORY CARDS ====================
 
+  private static readonly REMOTE_FLIP_REVIEW_MS = 900;
+
+  private clearMemoryReviewState(): void {
+    if (this.memReviewTimer !== null) {
+      clearTimeout(this.memReviewTimer);
+      this.memReviewTimer = null;
+    }
+    this.memRemoteFlipPair = null;
+    this.memPendingTurnChange = null;
+  }
+
+  /** 对端每次翻牌事件（QoS 1）：即时在本端翻开对应卡片并记录展示时间，确保可见翻牌过程 */
+  public handleRemoteMemoryFlip(index: number, seq: number, round: number, fromRole: 'host' | 'guest'): void {
+    const m = this.hooks.getMemory();
+    if (m.round !== round || m.phase !== 'playing') return;
+    if (fromRole === this.hooks.getRole()) return;
+    if (seq <= this.memLastRemoteFlipSeq) return;
+    const card = m.cards[index];
+    if (!card || card.matched) return;
+
+    this.memLastRemoteFlipSeq = seq;
+    const nextCards = m.cards.map((c, i) => (i === index ? { ...c, flipped: true } : c));
+    const nextRevealed = m.revealedIndices.includes(index) ? m.revealedIndices : [...m.revealedIndices, index].slice(-2);
+
+    const prevPair = this.memRemoteFlipPair;
+    if (prevPair && prevPair.round === round && prevPair.indices.length === 1 && prevPair.indices[0] !== index) {
+      this.memRemoteFlipPair = { round, indices: [prevPair.indices[0], index], shownAt: Date.now() };
+    } else {
+      this.memRemoteFlipPair = { round, indices: [index], shownAt: Date.now() };
+    }
+
+    this.hooks.onPlayPop(540 + nextRevealed.length * 80);
+    this.hooks.onMemoryLocalSync?.({
+      ...m,
+      cards: nextCards,
+      revealedIndices: nextRevealed,
+      flipSeq: Math.max(m.flipSeq ?? 0, seq),
+    });
+    this.renderMemory();
+  }
+
+  /** 对端状态同步：在切换回己方回合（turnChange）前，强制保留对方翻开的两张牌展示至少 900ms */
+  public handleRemoteMemoryUpdate(incoming: MemoryGameState): void {
+    const current = this.hooks.getMemory();
+    const localRole = this.hooks.getRole();
+
+    if (incoming.round !== current.round) {
+      this.clearMemoryReviewState();
+      this.memLastRemoteFlipSeq = incoming.flipSeq ?? 0;
+      this.hooks.onMemoryLocalSync?.(incoming);
+      this.renderMemory();
+      return;
+    }
+
+    if (typeof incoming.flipSeq === 'number') {
+      this.memLastRemoteFlipSeq = Math.max(this.memLastRemoteFlipSeq, incoming.flipSeq);
+    }
+
+    // 对方翻开第 2 张且未配对：记录双牌完整可见的时间戳
+    if (incoming.revealedIndices.length === 2 && localRole !== 'solo' && incoming.turnRole !== localRole) {
+      if (this.memReviewTimer !== null) {
+        clearTimeout(this.memReviewTimer);
+        this.memReviewTimer = null;
+      }
+      this.memPendingTurnChange = null;
+      const prev = this.memRemoteFlipPair;
+      const samePair =
+        prev &&
+        prev.round === incoming.round &&
+        prev.indices.length === 2 &&
+        prev.indices.every((idx) => incoming.revealedIndices.includes(idx));
+      this.memRemoteFlipPair = {
+        round: incoming.round,
+        indices: [...incoming.revealedIndices],
+        shownAt: samePair ? prev.shownAt : Date.now(),
+      };
+      this.hooks.onMemoryLocalSync?.(incoming);
+      this.renderMemory();
+      return;
+    }
+
+    // 检测到对方未配对后切换回己方回合（turnChange）
+    const isMismatchTurnChange =
+      localRole !== 'solo' &&
+      incoming.phase === 'playing' &&
+      incoming.turnRole === localRole &&
+      incoming.revealedIndices.length === 0 &&
+      incoming.lastMatchedAt === current.lastMatchedAt &&
+      (current.turnRole !== localRole || this.memRemoteFlipPair !== null || (incoming.lastMismatchIndices?.length ?? 0) === 2);
+
+    if (isMismatchTurnChange) {
+      const pairFromTracked =
+        this.memRemoteFlipPair && this.memRemoteFlipPair.round === incoming.round && this.memRemoteFlipPair.indices.length === 2
+          ? this.memRemoteFlipPair
+          : null;
+      const fallbackIndices =
+        current.revealedIndices.length === 2
+          ? current.revealedIndices
+          : incoming.lastMismatchIndices && incoming.lastMismatchIndices.length === 2
+            ? incoming.lastMismatchIndices
+            : null;
+      const reviewIndices = pairFromTracked?.indices ?? fallbackIndices;
+
+      if (reviewIndices && reviewIndices.length === 2) {
+        const shownAt = pairFromTracked ? pairFromTracked.shownAt : Date.now();
+        const elapsed = Date.now() - shownAt;
+        const waitMs = MiniGamesModal.REMOTE_FLIP_REVIEW_MS - elapsed;
+        if (waitMs > 40) {
+          this.memRemoteFlipPair = { round: incoming.round, indices: [...reviewIndices], shownAt };
+          this.memPendingTurnChange = incoming;
+          const [a, b] = reviewIndices;
+          const previewCards = incoming.cards.map((c, i) =>
+            i === a || i === b ? { ...c, flipped: true } : c
+          );
+          const opponentRole: 'host' | 'guest' = localRole === 'host' ? 'guest' : 'host';
+          this.hooks.onMemoryLocalSync?.({
+            ...incoming,
+            cards: previewCards,
+            revealedIndices: [a, b],
+            turnRole: opponentRole,
+            lockUntil: Date.now() + waitMs,
+          });
+          this.renderMemory();
+          if (this.memReviewTimer !== null) clearTimeout(this.memReviewTimer);
+          this.memReviewTimer = window.setTimeout(() => {
+            this.memReviewTimer = null;
+            const pending = this.memPendingTurnChange;
+            this.memPendingTurnChange = null;
+            this.memRemoteFlipPair = null;
+            if (pending && this.hooks.getMemory().round === pending.round) {
+              this.hooks.onMemoryLocalSync?.(pending);
+              this.renderMemory();
+            }
+          }, waitMs);
+          return;
+        }
+      }
+      this.clearMemoryReviewState();
+    } else if (incoming.revealedIndices.length === 1 && localRole !== 'solo' && incoming.turnRole !== localRole) {
+      this.memRemoteFlipPair = { round: incoming.round, indices: [...incoming.revealedIndices], shownAt: Date.now() };
+    } else if (incoming.lastMatchedAt > current.lastMatchedAt || incoming.phase === 'finished') {
+      this.clearMemoryReviewState();
+    }
+
+    this.hooks.onMemoryLocalSync?.(incoming);
+    this.renderMemory();
+  }
+
   private canFlipMemoryCard(): boolean {
+    if (this.memPendingTurnChange !== null) return false;
     const m = this.hooks.getMemory();
     if (m.phase !== 'playing') return false;
     if (Date.now() < m.lockUntil) return false;
@@ -1202,6 +1358,12 @@ export class MiniGamesModal {
     const card = m.cards[index];
     if (!card || card.flipped || card.matched) return;
 
+    const nextSeq = (m.flipSeq ?? 0) + 1;
+    const role = this.hooks.getRole();
+    if (role === 'host' || role === 'guest') {
+      this.hooks.onMemoryFlip?.(index, nextSeq, m.round, role);
+    }
+
     const nextCards = m.cards.map((c, i) => (i === index ? { ...c, flipped: true } : c));
     const nextRevealed = [...m.revealedIndices, index];
     this.hooks.onPlayPop(540 + nextRevealed.length * 80);
@@ -1211,6 +1373,8 @@ export class MiniGamesModal {
         ...m,
         cards: nextCards,
         revealedIndices: nextRevealed,
+        flipSeq: nextSeq,
+        lastMismatchIndices: undefined,
       });
       return;
     }
@@ -1219,7 +1383,6 @@ export class MiniGamesModal {
     const [idxA, idxB] = nextRevealed;
     const cardA = nextCards[idxA];
     const cardB = nextCards[idxB];
-    const role = this.hooks.getRole();
     const scorerRole: 'host' | 'guest' = role === 'guest' ? 'guest' : 'host';
     const nextMoves = m.moves + 1;
 
@@ -1262,10 +1425,12 @@ export class MiniGamesModal {
         lastMatchedIcon: cardA.icon,
         lastMatchedAt: nowMatched,
         phase: allMatched ? 'finished' : 'playing',
+        flipSeq: nextSeq,
+        lastMismatchIndices: undefined,
       });
     } else {
-      // Mismatch -> show both for 850ms so both peers see what was flipped, then flip back!
-      const lockUntil = Date.now() + 850;
+      // Mismatch -> show both for 950ms so both peers see what was flipped, then flip back!
+      const lockUntil = Date.now() + 950;
       this.hooks.onMemoryChange({
         ...m,
         cards: nextCards,
@@ -1273,6 +1438,8 @@ export class MiniGamesModal {
         moves: nextMoves,
         combo: 0,
         lockUntil,
+        flipSeq: nextSeq,
+        lastMismatchIndices: undefined,
       });
 
       if (this.memMismatchTimer !== null) clearTimeout(this.memMismatchTimer);
@@ -1291,8 +1458,10 @@ export class MiniGamesModal {
           revealedIndices: [],
           turnRole: nextTurn,
           lockUntil: 0,
+          flipSeq: (latest.flipSeq ?? nextSeq) + 1,
+          lastMismatchIndices: [a, b],
         });
-      }, 860);
+      }, 950);
     }
   }
 
@@ -1419,11 +1588,13 @@ export class MiniGamesModal {
     const matchedPairs = m.cards.filter((c) => c.matched).length / 2;
     const totalPairs = m.cards.length / 2;
     const turnLabel =
-      role === 'solo'
-        ? `🃏 单人练习 · 已配对 ${matchedPairs}/${totalPairs} · 步数 ${m.moves}`
-        : m.turnRole === role
-          ? `✨ 轮到你翻牌！`
-          : `⏳ 等待${m.turnRole === 'host' ? '房主' : '访客'}翻牌...`;
+      this.memPendingTurnChange !== null
+        ? `👀 对方刚翻开两张牌，回看中…`
+        : role === 'solo'
+          ? `🃏 单人练习 · 已配对 ${matchedPairs}/${totalPairs} · 步数 ${m.moves}`
+          : m.turnRole === role
+            ? `✨ 轮到你翻牌！`
+            : `⏳ 等待${m.turnRole === 'host' ? '房主' : '访客'}翻牌...`;
     const scoreHtml =
       role === 'solo'
         ? `最高连击 ${m.maxCombo}`

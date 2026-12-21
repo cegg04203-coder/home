@@ -305,29 +305,40 @@ class VillaApp {
     this.network = new VillaNetwork({
       onStatusChange: (status) => {
         this.hud?.updateConnection(status, this.localPlayer.floor);
+        this.wordSync?.refreshConnectionState();
       },
-      onPeerConnected: (role, isReconnect) => {
-        this.audio.playCelebration();
-        this.network.send({ type: 'HELLO', player: this.localPlayer }, { reliable: true });
+      onPeerConnected: (role, isReconnect, silent) => {
+        if (!silent) {
+          this.audio.playCelebration();
+        }
+        if (!this.hideSeek?.suppressLocalBroadcast()) {
+          this.network.send({ type: 'HELLO', player: this.localPlayer }, { reliable: true });
+        }
         if (role === 'host') {
           this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world }, { reliable: true });
           this.network.publishHostPresence();
-          this.pushSystemChat(
-            isReconnect
-              ? '🔄 伙伴已无缝重连！已自动下发全量房间快照（小游戏棋盘、日历与餐桌状态已恢复）。'
-              : '🟢 伙伴已加入别墅！已自动同步共享便签、日历、画廊画作与小游戏状态。'
-          );
-        } else {
+          if (!silent) {
+            this.pushSystemChat(
+              isReconnect
+                ? '🔄 伙伴已无缝重连！已自动下发全量房间快照（小游戏棋盘、日历与餐桌状态已恢复）。'
+                : '🟢 伙伴已加入别墅！已自动同步共享便签、日历、画廊画作与小游戏状态。'
+            );
+          }
+        } else if (!silent) {
           this.pushSystemChat(
             isReconnect
               ? '🔄 已自动重连回房主别墅！正在无缝恢复全量房间与小游戏进度...'
               : '🟢 已成功连接到房主的大别墅！正在同步房间状态...'
           );
         }
+        // 重连或恢复后自动拉取 / 补发当前进行中的小游戏状态
+        this.hideSeek?.requestSync();
+        this.wordSync?.resyncOnReconnect();
         this.miniGames?.refresh();
       },
       onPeerDisconnected: () => {
         this.hideSeek?.onPeerDisconnected();
+        this.wordSync?.refreshConnectionState();
         if (this.remotePlayer) {
           this.pushSystemChat(`伙伴「${this.remotePlayer.name}」暂时离开了小屋。`);
         }
@@ -335,6 +346,16 @@ class VillaApp {
         this.remotePlayer = null;
         this.remoteTarget = null;
         this.miniGames?.refresh();
+      },
+      onResyncNeeded: () => {
+        this.hideSeek?.requestSync();
+        this.wordSync?.resyncOnReconnect();
+        const role = this.network.getRole();
+        if (role === 'host') {
+          this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world }, { reliable: true });
+        } else if (role === 'guest') {
+          this.network.send({ type: 'REQUEST_SNAPSHOT' }, { reliable: true });
+        }
       },
       onAutoReconnectToast: (msg) => this.toast(msg),
       onPacket: (packet) => this.handlePacket(packet),
@@ -670,9 +691,13 @@ class VillaApp {
         this.miniGames.refresh();
         break;
       }
+      case 'MEMORY_FLIP': {
+        this.miniGames.handleRemoteMemoryFlip(packet.index, packet.seq, packet.round, packet.role);
+        break;
+      }
       case 'MEMORY_UPDATE': {
         const prevMatched = this.world.memory.lastMatchedAt;
-        this.world.memory = packet.memory;
+        this.miniGames.handleRemoteMemoryUpdate(packet.memory);
         if (packet.memory.lastMatchedAt > prevMatched) {
           this.audio.playPop(720);
           if (packet.memory.phase === 'finished') {
@@ -680,7 +705,6 @@ class VillaApp {
             this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 22);
           }
         }
-        this.miniGames.refresh();
         break;
       }
       case 'TURTLE_SOUP_UPDATE': {
@@ -1022,11 +1046,17 @@ class VillaApp {
       },
       onMemoryChange: (next) => {
         this.world.memory = next;
-        this.network.send({ type: 'MEMORY_UPDATE', memory: next });
+        this.network.send({ type: 'MEMORY_UPDATE', memory: next }, { reliable: true, qos: 1 });
         if (next.phase === 'finished') {
           this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 22);
         }
         this.miniGames.refresh();
+      },
+      onMemoryFlip: (index, seq, round, role) => {
+        this.network.send({ type: 'MEMORY_FLIP', index, seq, round, role }, { reliable: true, qos: 1 });
+      },
+      onMemoryLocalSync: (next) => {
+        this.world.memory = next;
       },
       onSendChatGuess: (text) => this.sendChat(text),
       onBroadcastSystemHint: (hintText) => this.broadcastSystemNotice(hintText),
@@ -1885,9 +1915,11 @@ class VillaApp {
     this.wordSync = new WordSyncManager({
       getRole: () => this.network.getRole(),
       isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
+      isReconnecting: () => this.network.isReconnecting(),
+      isSessionLive: () => this.network.isSessionLive(),
       getLocalName: () => this.localPlayer.name,
       getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
-      sendPacket: (msg) => this.network.send({ type: 'WORD_SYNC', msg }, { reliable: true }),
+      sendPacket: (msg) => this.network.send({ type: 'WORD_SYNC', msg }, { reliable: true, qos: 1 }),
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
       onPlayCelebration: () => this.audio.playCelebration(),
@@ -1898,13 +1930,13 @@ class VillaApp {
     });
 
     this.hideSeek = new HideSeekController({
-      isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
+      isConnected: () => this.network.isSessionLive() && Boolean(this.remotePlayer),
       getRole: () => this.network.getRole(),
       getLocalName: () => this.localPlayer.name,
       getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
       getLocalPlayer: () => this.localPlayer,
       getRemotePlayer: () => this.remotePlayer,
-      send: (msg, reliable) => this.network.send({ type: 'HIDE_SEEK', msg }, { reliable }),
+      send: (msg, reliable) => this.network.send({ type: 'HIDE_SEEK', msg }, { reliable: reliable ?? true, qos: 1 }),
       toast: (msg) => this.toast(msg),
       pushSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
       worldToScreen: (x, y, lift = 0) => {

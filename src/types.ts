@@ -232,6 +232,10 @@ export interface MemoryGameState {
   lastMatchedAt: number;
   lockUntil: number;
   round: number;
+  /** 单调递增的翻牌/状态序号，用于联机有序回放 */
+  flipSeq?: number;
+  /** 本回合未配对而被扣回的两张牌索引，供对端至少展示 900ms 回看窗口 */
+  lastMismatchIndices?: number[];
 }
 
 export type TurtleSoupVerdict = 'yes' | 'no' | 'irrelevant' | 'close';
@@ -434,6 +438,8 @@ export interface ConnectionStatus {
   brokerLabel: string;
   errorMessage: string;
   pingMs: number | null;
+  /** 联机中途网络抖动的重连宽限期：保持联机态，UI 仅显示「🟠 网络重连中…」 */
+  reconnecting?: boolean;
 }
 
 export type InteractionKind =

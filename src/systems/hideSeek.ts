@@ -65,6 +65,8 @@ export type HideSeekMsg =
   | { k: 'start'; cfg: HsConfig; hidingMs: number }
   | { k: 'ready_state'; gameId: string; hidden: boolean }
   | { k: 'seek_start'; gameId: string; seekMs: number }
+  /** hideSeekState：阶段同步 / 拉取（req=true 表示请求对端回传其当前阶段）。QoS 1，用于倒计时归零兜底与断线重连后拉取最新阶段 */
+  | { k: 'hideSeekState'; gameId: string; phase: HsPhase; remainMs: number; hidden: boolean; req: boolean }
   | { k: 'hint'; gameId: string; n: 1 | 2; text: string }
   | { k: 'check'; gameId: string; spotId: string }
   | { k: 'check_result'; gameId: string; spotId: string; found: boolean }
@@ -183,6 +185,8 @@ const MAX_SEEK_CHECKS = 6;
 const MAX_NOISE_USES = 2;
 const RELOCATE_MS = 4_000;
 const DECOY_SHAKE_MS = 3_200;
+/** 闭眼倒计时归零后，若这段时间内仍未收到躲藏方的阶段同步包，则寻找方本地兜底切入搜寻阶段 */
+const HIDING_SYNC_FALLBACK_MS = 1_500;
 
 const SPECTATOR_FLOORS: Array<{ id: FloorId; label: string }> = [
   { id: 0, label: 'B1' },
@@ -286,6 +290,8 @@ export class HideSeekController {
   private checkedSpots = new Set<string>();
   private seekerChecks = 0;
   private seekerMisses = 0;
+  /** 寻找方：倒计时归零后因未收到同步包而本地兜底进入搜寻阶段 */
+  private fallbackSeek = false;
 
   private hints: string[] = [];
   private pendingInvite: { inviteId: string; cfg: HsInviteCfg } | null = null;
@@ -877,6 +883,44 @@ export class HideSeekController {
     this.partnerLeftResult = false;
     this.lastResult = null;
     this.lastTimerSec = -1;
+    this.fallbackSeek = false;
+  }
+
+  // ===================== hideSeekState sync (QoS 1) =====================
+
+  private sendState(req: boolean): void {
+    if (!this.cfg) return;
+    const remainMs = Math.max(0, Math.round(this.phaseEndsAt - performance.now()));
+    const hidden = this.localIsHider
+      ? this.getMode() === 'prop_hunt'
+        ? this.propLocked
+        : this.hiderLocked
+      : this.partnerHidden;
+    this.hooks.send({ k: 'hideSeekState', gameId: this.cfg.gameId, phase: this.phase, remainMs, hidden, req }, true);
+  }
+
+  /** 断线重连 / 回到前台后：自动向对方拉取一次当前捉迷藏最新阶段 */
+  public requestSync(): void {
+    if (!this.cfg || this.phase === 'idle') return;
+    this.sendState(true);
+  }
+
+  /** 寻找方：倒计时归零 1.5s 仍未收到躲藏方阶段包 → 本地兜底切入搜寻并重发一次状态同步请求 */
+  private enterSeekingFallback(): void {
+    if (!this.cfg || this.localIsHider || this.phase !== 'hiding') return;
+    this.fallbackSeek = true;
+    this.phase = 'seeking';
+    this.phaseStartedAt = this.phaseEndsAt;
+    this.phaseEndsAt = this.phaseStartedAt + SEEK_MS;
+    this.lastTimerSec = -1;
+    this.hooks.playPop(880);
+    this.hooks.toast(
+      this.getMode() === 'prop_hunt'
+        ? '🔍 开始搜寻！靠近可疑家具或真家具按「👀 辨认检查」'
+        : '🔍 开始搜寻！靠近藏身点按交互键「👀 掀开查看」'
+    );
+    this.sendState(true);
+    this.renderAll();
   }
 
   // ===================== Prop Hunt (hider) =====================
@@ -946,6 +990,7 @@ export class HideSeekController {
       { k: 'prop_state', gameId: this.cfg.gameId, propType: this.selectedPropType, locked: true, floor: p.floor, x: p.x, y: p.y },
       true
     );
+    this.sendState(false);
     this.hooks.toast('🔒 已锁定伪装并隐藏昵称！可点击「👁️ 自由观战」偷看动向');
     this.renderAll();
   }
@@ -1012,6 +1057,7 @@ export class HideSeekController {
     } else {
       this.hooks.toast(`🤫 已躲进「${spot.icon} ${spot.label}」！可点「✅ 藏好了」提前开始，或「↩️ 换个地方」`);
       this.hooks.send({ k: 'ready_state', gameId: this.cfg.gameId, hidden: true }, true);
+      this.sendState(false);
     }
     this.renderAll();
   }
@@ -1071,6 +1117,7 @@ export class HideSeekController {
       this.phaseStartedAt = performance.now();
       this.phaseEndsAt = this.phaseStartedAt + SEEK_MS;
       this.hooks.send({ k: 'seek_start', gameId: this.cfg.gameId, seekMs: SEEK_MS }, true);
+      this.sendState(false);
       this.hooks.playPop(480);
       this.renderAll();
       return;
@@ -1080,6 +1127,7 @@ export class HideSeekController {
     this.phaseStartedAt = performance.now();
     this.phaseEndsAt = this.phaseStartedAt + SEEK_MS;
     this.hooks.send({ k: 'seek_start', gameId: this.cfg.gameId, seekMs: SEEK_MS }, true);
+    this.sendState(false);
     this.hooks.setLocalBubble('🤫 嘘…', 4000);
     this.hooks.playPop(480);
     this.renderAll();
@@ -1316,6 +1364,53 @@ export class HideSeekController {
         this.phaseEndsAt = performance.now() + Math.max(1000, Math.min(HIDING_MS, msg.hidingMs));
         break;
       }
+      case 'hideSeekState': {
+        if (!this.cfg || msg.gameId !== this.cfg.gameId) return;
+        const now = performance.now();
+        if (!this.localIsHider) {
+          // 躲藏方是阶段权威：寻找方按其回传的阶段与剩余时间对齐
+          if (msg.phase === 'hiding') this.partnerHidden = msg.hidden;
+          if (msg.phase === 'seeking' && (this.phase === 'hiding' || this.phase === 'seeking')) {
+            const wasHiding = this.phase === 'hiding';
+            const remain = Math.max(1000, Math.min(SEEK_MS, msg.remainMs));
+            this.fallbackSeek = false;
+            this.phase = 'seeking';
+            this.phaseEndsAt = now + remain;
+            this.phaseStartedAt = this.phaseEndsAt - SEEK_MS;
+            this.lastTimerSec = -1;
+            if (wasHiding) {
+              this.hooks.playPop(880);
+              this.hooks.toast(
+                this.getMode() === 'prop_hunt'
+                  ? '🔍 开始搜寻！靠近可疑家具或真家具按「👀 辨认检查」'
+                  : '🔍 开始搜寻！靠近藏身点按交互键「👀 掀开查看」'
+              );
+            }
+          } else if (msg.phase === 'hiding' && this.phase === 'seeking' && this.fallbackSeek) {
+            // 本地兜底判断过早：躲藏方仍在倒计时，退回闭眼阶段
+            this.fallbackSeek = false;
+            this.phase = 'hiding';
+            this.phaseEndsAt = now + Math.max(500, Math.min(HIDING_MS, msg.remainMs));
+            this.phaseStartedAt = this.phaseEndsAt - HIDING_MS;
+            this.lastTimerSec = -1;
+          } else if (msg.phase === 'hiding' && this.phase === 'hiding') {
+            this.phaseEndsAt = now + Math.max(500, Math.min(HIDING_MS, msg.remainMs));
+            this.lastTimerSec = -1;
+          }
+          this.renderAll();
+        } else if (this.phase === 'result' && this.lastResult) {
+          // 寻找方漏收结算包：重发
+          this.hooks.send(this.lastResult, true);
+        } else if (this.getMode() === 'prop_hunt' && this.propLocked && this.selectedPropType) {
+          const p = this.hooks.getLocalPlayer();
+          this.hooks.send(
+            { k: 'prop_state', gameId: this.cfg.gameId, propType: this.selectedPropType, locked: true, floor: p.floor, x: p.x, y: p.y },
+            true
+          );
+        }
+        if (msg.req) this.sendState(false);
+        break;
+      }
       case 'ready_state': {
         if (!this.cfg || msg.gameId !== this.cfg.gameId || this.localIsHider) return;
         this.partnerHidden = msg.hidden;
@@ -1324,6 +1419,8 @@ export class HideSeekController {
       }
       case 'seek_start': {
         if (!this.cfg || msg.gameId !== this.cfg.gameId || this.localIsHider) return;
+        this.fallbackSeek = false;
+        this.lastTimerSec = -1;
         this.phase = 'seeking';
         this.phaseStartedAt = performance.now();
         this.phaseEndsAt = this.phaseStartedAt + Math.max(1000, Math.min(SEEK_MS, msg.seekMs));
@@ -1509,6 +1606,8 @@ export class HideSeekController {
             return;
           }
         }
+      } else if (this.phase === 'hiding') {
+        if (now >= this.phaseEndsAt + HIDING_SYNC_FALLBACK_MS) this.enterSeekingFallback();
       } else if (this.phase === 'seeking') {
         // 断线 / 丢包兜底：超时 5 秒仍未收到结算，本地判躲藏方胜
         if (now >= this.phaseEndsAt + 5000) {

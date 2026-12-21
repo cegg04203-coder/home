@@ -505,8 +505,9 @@ export class VillaHud {
   }
 
   public updateConnection(status: ConnectionStatus, currentFloor: FloorId): void {
+    const isReconnecting = Boolean(status.reconnecting);
     const isHighLatency = status.phase === 'connected' && status.pingMs !== null && status.pingMs > 1000;
-    const dotState = isHighLatency
+    const dotState = isReconnecting || isHighLatency
       ? 'high-latency'
       : status.phase === 'creating'
         ? 'connecting'
@@ -515,7 +516,9 @@ export class VillaHud {
 
     const channelLabel = status.brokerLabel || 'MQTT 实时';
 
-    if (status.phase === 'solo') {
+    if (isReconnecting) {
+      this.connTextEl.textContent = window.innerWidth < 768 ? '🟠 重连中…' : '🟠 网络重连中…';
+    } else if (status.phase === 'solo') {
       this.connTextEl.textContent = window.innerWidth < 768 ? '单人·点此联机' : '单人漫游 · 点击开启双人联机';
     } else if (status.phase === 'creating') {
       this.connTextEl.textContent = window.innerWidth < 768 ? `建房 ${status.roomCode}` : status.stageText || `正在创建房间 ${status.roomCode}...`;
@@ -547,8 +550,9 @@ export class VillaHud {
       if (editingInRoom) {
         const liveEl = this.roomModalCard.querySelector('#rm-stage-live');
         if (liveEl) {
-          liveEl.textContent =
-            status.phase === 'connected'
+          liveEl.textContent = status.reconnecting
+            ? '🟠 网络重连中…（保留联机态，恢复后自动同步小游戏）'
+            : status.phase === 'connected'
               ? `🟢 ${channelLabel} · ${status.remoteName || '伙伴'} (${status.pingMs ?? '--'}ms)`
               : status.stageText || status.errorMessage || '';
         }
@@ -740,11 +744,13 @@ export class VillaHud {
           </div>
           <div id="rm-stage-live" style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
-              status.phase === 'connected'
-                ? this.hideSeekMaskFloor
-                  ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（🙈 捉迷藏进行中 · 位置已隐藏）`
-                  : `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 切回自动重连恢复进度）`
-                : `🟡 ${this.escape(status.stageText || '正在连接 MQTT 房间频道...')}`
+              status.reconnecting
+                ? `🟠 网络重连中…（保留联机状态，恢复后自动同步小游戏进度）`
+                : status.phase === 'connected'
+                  ? this.hideSeekMaskFloor
+                    ? `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（🙈 捉迷藏进行中 · 位置已隐藏）`
+                    : `🟢 已与 <strong>${this.escape(status.remoteName || '伙伴')}</strong> 连通（位于 ${formatFloorCode(status.remoteFloor)} · 切回自动重连恢复进度）`
+                  : `🟡 ${this.escape(status.stageText || '正在连接 MQTT 房间频道...')}`
             }
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">

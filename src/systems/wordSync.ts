@@ -23,6 +23,7 @@ export type WordSyncMsg =
   | {
       k: 'lock';
       gameId: string;
+      round: number;
       roundNo: number;
       slot: WordSyncSlot;
       senderName: string;
@@ -30,6 +31,7 @@ export type WordSyncMsg =
   | {
       k: 'reveal_word';
       gameId: string;
+      round: number;
       roundNo: number;
       slot: WordSyncSlot;
       word: string;
@@ -38,9 +40,17 @@ export type WordSyncMsg =
   | {
       k: 'agree_same';
       gameId: string;
+      round: number;
       roundNo: number;
       slot: WordSyncSlot;
       senderName: string;
+    }
+  | {
+      k: 'sync_req';
+      gameId: string;
+      round: number;
+      roundNo: number;
+      slot: WordSyncSlot;
     }
   | {
       k: 'best_record';
@@ -56,6 +66,10 @@ export type WordSyncMsg =
 export interface WordSyncHooks {
   getRole: () => 'solo' | 'host' | 'guest';
   isConnected: () => boolean;
+  /** 是否处于网络重连宽限期（保留联机态，不切单人 AI） */
+  isReconnecting?: () => boolean;
+  /** 是否处于逻辑联机会话内（含重连宽限期） */
+  isSessionLive?: () => boolean;
   getLocalName: () => string;
   getPartnerName: () => string;
   sendPacket: (msg: WordSyncMsg) => void;
@@ -113,6 +127,8 @@ function saveBestRounds(rounds: number): void {
 
 interface ActiveSyncState {
   gameId: string;
+  /** 本局是否在联机状态下开局：为 true 时严禁中途切入单人 AI 模式 */
+  startedOnline: boolean;
   phase: WordSyncPhase;
   roundNo: number;
   // Current round locking state (anti-cheat: plaintext word stays local until both locked!)
@@ -171,6 +187,7 @@ export class WordSyncManager {
   private createEmptyState(): ActiveSyncState {
     return {
       gameId: '',
+      startedOnline: false,
       phase: 'lobby',
       roundNo: 1,
       myLocked: false,
@@ -196,6 +213,76 @@ export class WordSyncManager {
 
   private isOnline(): boolean {
     return this.hooks.isConnected() && this.hooks.getRole() !== 'solo';
+  }
+
+  private isMultiplayerMatch(): boolean {
+    return this.state.startedOnline;
+  }
+
+  /** 外部网络状态变化时刷新顶部连接状态徽章（不打断用户输入） */
+  public refreshConnectionState(): void {
+    if (!this.isOpen) return;
+    const subEl = this.cardEl.querySelector<HTMLElement>('.ws-subtitle');
+    if (subEl) {
+      subEl.innerHTML = this.renderSubtitleHtml();
+    }
+  }
+
+  /** 断线重连恢复后自动补发本轮己方状态（若已锁定则重发锁定/亮词标记），避免一端永远停在「思考中…」 */
+  public resyncOnReconnect(): void {
+    const s = this.state;
+    if (!s.startedOnline || !s.gameId || s.phase === 'lobby' || s.phase === 'matched') {
+      this.refreshConnectionState();
+      return;
+    }
+    const slot = this.getMySlot();
+    const senderName = this.hooks.getLocalName();
+    if (s.phase === 'playing') {
+      if (s.myLocked) {
+        this.hooks.sendPacket({
+          k: 'lock',
+          gameId: s.gameId,
+          round: s.roundNo,
+          roundNo: s.roundNo,
+          slot,
+          senderName,
+        });
+        if (s.partnerLocked && s.myWord) {
+          this.sendRevealWordIfReady(true);
+        }
+      } else {
+        this.hooks.sendPacket({
+          k: 'sync_req',
+          gameId: s.gameId,
+          round: s.roundNo,
+          roundNo: s.roundNo,
+          slot,
+        });
+      }
+    } else if (s.phase === 'revealed') {
+      if (s.myWord) {
+        this.hooks.sendPacket({
+          k: 'reveal_word',
+          gameId: s.gameId,
+          round: s.roundNo,
+          roundNo: s.roundNo,
+          slot,
+          word: s.myWord,
+          senderName,
+        });
+      }
+      if (s.myAgreedSame) {
+        this.hooks.sendPacket({
+          k: 'agree_same',
+          gameId: s.gameId,
+          round: s.roundNo,
+          roundNo: s.roundNo,
+          slot,
+          senderName,
+        });
+      }
+    }
+    this.refreshConnectionState();
   }
 
   public get openState(): boolean {
@@ -330,16 +417,18 @@ export class WordSyncManager {
     this.confettiEl.innerHTML = '';
     const gameId = `ws_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
     const best = this.state.bestRounds ?? loadBestRounds();
+    const onlineAtStart = this.isOnline() || Boolean(this.hooks.isSessionLive?.());
 
     this.state = {
       ...this.createEmptyState(),
       gameId,
+      startedOnline: onlineAtStart,
       phase: 'playing',
       roundNo: 1,
       bestRounds: best,
     };
 
-    if (broadcast && this.isOnline()) {
+    if (broadcast && onlineAtStart) {
       this.hooks.sendPacket({
         k: 'start',
         gameId,
@@ -367,16 +456,17 @@ export class WordSyncManager {
     }
   }
 
-  private sendRevealWordIfReady(): void {
-    if (!this.isOnline()) return;
+  private sendRevealWordIfReady(force = false): void {
+    if (!this.isMultiplayerMatch() && !this.isOnline()) return;
     if (!this.state.myLocked || !this.state.partnerLocked) return;
     if (!this.state.myWord) return;
-    if (this.state.myRevealSentForRound === this.state.roundNo) return;
+    if (!force && this.state.myRevealSentForRound === this.state.roundNo) return;
 
     this.state.myRevealSentForRound = this.state.roundNo;
     this.hooks.sendPacket({
       k: 'reveal_word',
       gameId: this.state.gameId,
+      round: this.state.roundNo,
       roundNo: this.state.roundNo,
       slot: this.getMySlot(),
       word: this.state.myWord,
@@ -427,11 +517,13 @@ export class WordSyncManager {
     this.state.myLocked = true;
     this.hooks.onPlayPop(600);
 
-    if (this.isOnline()) {
+    if (this.isMultiplayerMatch() || this.isOnline()) {
       // Anti-cheat step 1: NEVER send plaintext word inside lock packet!
+      // 联机开局后严禁在弱网/重连时切入单人 AI 模式，始终走联机锁定流程并在重连后自动补发
       this.hooks.sendPacket({
         k: 'lock',
         gameId: this.state.gameId,
+        round: this.state.roundNo,
         roundNo: this.state.roundNo,
         slot: this.getMySlot(),
         senderName: this.hooks.getLocalName(),
@@ -521,10 +613,11 @@ export class WordSyncManager {
     this.state.myAgreedSame = true;
     this.hooks.onPlayPop(680);
 
-    if (this.isOnline()) {
+    if (this.isMultiplayerMatch() || this.isOnline()) {
       this.hooks.sendPacket({
         k: 'agree_same',
         gameId: this.state.gameId,
+        round: this.state.roundNo,
         roundNo: this.state.roundNo,
         slot: this.getMySlot(),
         senderName: this.hooks.getLocalName(),
@@ -545,7 +638,7 @@ export class WordSyncManager {
     this.clearTimers();
     this.confettiEl.innerHTML = '';
     const best = this.state.bestRounds;
-    if (broadcast && this.isOnline() && this.state.gameId) {
+    if (broadcast && (this.isMultiplayerMatch() || this.isOnline()) && this.state.gameId) {
       this.hooks.sendPacket({
         k: 'exit',
         gameId: this.state.gameId,
@@ -574,6 +667,7 @@ export class WordSyncManager {
         this.state = {
           ...this.createEmptyState(),
           gameId: msg.gameId,
+          startedOnline: true,
           phase: 'playing',
           roundNo: 1,
           bestRounds: best,
@@ -592,16 +686,40 @@ export class WordSyncManager {
         if (msg.gameId !== this.state.gameId) return;
         if (msg.slot === this.getMySlot()) return;
 
-        // Partner might have already locked for the next round while we are viewing the reveal screen
-        this.advanceToNextRoundIfNeeded(msg.roundNo);
-        if (msg.roundNo !== this.state.roundNo) return;
+        const msgRound = msg.round ?? msg.roundNo;
+        // 若对方重连后重发了上一轮的锁定包，直接补发我方上一轮的亮词，帮助对方追平回合
+        if (msgRound < this.state.roundNo) {
+          const past = this.state.history.find((h) => h.roundNo === msgRound);
+          if (past) {
+            const mySlot = this.getMySlot();
+            const myPastWord = mySlot === 'host' ? past.hostWord : past.guestWord;
+            this.hooks.sendPacket({
+              k: 'reveal_word',
+              gameId: this.state.gameId,
+              round: msgRound,
+              roundNo: msgRound,
+              slot: mySlot,
+              word: myPastWord,
+              senderName: this.hooks.getLocalName(),
+            });
+          }
+          return;
+        }
 
+        // Partner might have already locked for the next round while we are viewing the reveal screen
+        this.advanceToNextRoundIfNeeded(msgRound);
+        if (msgRound !== this.state.roundNo) return;
+
+        const wasPartnerLocked = this.state.partnerLocked;
         this.state.partnerLocked = true;
-        this.hooks.onPlayPop(520);
+        if (!wasPartnerLocked) {
+          this.hooks.onPlayPop(520);
+        }
 
         if (this.state.myLocked) {
-          this.sendRevealWordIfReady();
-        } else {
+          // 强制补发一次亮词（防止对方断线期间丢包而卡在等待状态）
+          this.sendRevealWordIfReady(true);
+        } else if (!wasPartnerLocked) {
           this.hooks.onToast(
             tx('🔒 对方已锁定词频，轮到你啦！', '🔒 Pasangan sudah mengunci kata, giliranmu!')
           );
@@ -612,13 +730,14 @@ export class WordSyncManager {
       case 'reveal_word': {
         if (msg.gameId !== this.state.gameId) return;
         if (msg.slot === this.getMySlot()) return;
-        // Safety anti-cheat guard: ignore premature reveal if not both locked
-        if (msg.roundNo !== this.state.roundNo) return;
+        const msgRound = msg.round ?? msg.roundNo;
+        this.advanceToNextRoundIfNeeded(msgRound);
+        if (msgRound !== this.state.roundNo) return;
         this.state.partnerLocked = true;
         this.state.partnerWord = msg.word;
 
         if (this.state.myLocked && this.state.myWord) {
-          this.sendRevealWordIfReady();
+          this.sendRevealWordIfReady(true);
           this.resolveRoundReveal();
         } else {
           this.render();
@@ -628,7 +747,8 @@ export class WordSyncManager {
       case 'agree_same': {
         if (msg.gameId !== this.state.gameId) return;
         if (msg.slot === this.getMySlot()) return;
-        if (msg.roundNo !== this.state.roundNo || this.state.phase !== 'revealed') return;
+        const msgRound = msg.round ?? msg.roundNo;
+        if (msgRound !== this.state.roundNo || this.state.phase !== 'revealed') return;
 
         this.state.partnerAgreedSame = true;
         if (this.state.myAgreedSame) {
@@ -642,6 +762,63 @@ export class WordSyncManager {
             )
           );
           this.render();
+        }
+        break;
+      }
+      case 'sync_req': {
+        if (msg.gameId !== this.state.gameId) return;
+        if (msg.slot === this.getMySlot()) return;
+        const msgRound = msg.round ?? msg.roundNo;
+        const mySlot = this.getMySlot();
+        const senderName = this.hooks.getLocalName();
+        if (msgRound < this.state.roundNo) {
+          const past = this.state.history.find((h) => h.roundNo === msgRound);
+          if (past) {
+            const myPastWord = mySlot === 'host' ? past.hostWord : past.guestWord;
+            this.hooks.sendPacket({
+              k: 'reveal_word',
+              gameId: this.state.gameId,
+              round: msgRound,
+              roundNo: msgRound,
+              slot: mySlot,
+              word: myPastWord,
+              senderName,
+            });
+          }
+          return;
+        }
+        if (this.state.phase === 'playing' && this.state.myLocked) {
+          this.hooks.sendPacket({
+            k: 'lock',
+            gameId: this.state.gameId,
+            round: this.state.roundNo,
+            roundNo: this.state.roundNo,
+            slot: mySlot,
+            senderName,
+          });
+          if (this.state.partnerLocked && this.state.myWord) {
+            this.sendRevealWordIfReady(true);
+          }
+        } else if (this.state.phase === 'revealed' && this.state.myWord) {
+          this.hooks.sendPacket({
+            k: 'reveal_word',
+            gameId: this.state.gameId,
+            round: this.state.roundNo,
+            roundNo: this.state.roundNo,
+            slot: mySlot,
+            word: this.state.myWord,
+            senderName,
+          });
+          if (this.state.myAgreedSame) {
+            this.hooks.sendPacket({
+              k: 'agree_same',
+              gameId: this.state.gameId,
+              round: this.state.roundNo,
+              roundNo: this.state.roundNo,
+              slot: mySlot,
+              senderName,
+            });
+          }
         }
         break;
       }
@@ -668,25 +845,42 @@ export class WordSyncManager {
 
   // ==================== RENDER ====================
 
-  private render(): void {
+  private renderSubtitleHtml(): string {
     const s = this.state;
     const online = this.isOnline();
+    const reconnecting = Boolean(this.hooks.isReconnecting?.());
     const partnerName = this.hooks.getPartnerName() || tx('伙伴', 'Pasangan');
     const bestLabel =
       s.bestRounds !== null
         ? tx(`🏆 最佳：${s.bestRounds} 轮同频`, `🏆 Rekor: ${s.bestRounds} ronde`)
         : tx('🏆 暂无最佳纪录', '🏆 Belum ada rekor');
 
+    let connBadge: string;
+    if (s.phase !== 'lobby' && s.startedOnline) {
+      // 联机对局中途绝不显示或切换单人 AI 模式：弱网/重连时仅显示「🟠 网络重连中…」
+      connBadge =
+        online && !reconnecting
+          ? `🟢 ${tx(`已与 ${this.escape(partnerName)} 联机`, `Terhubung dgn ${this.escape(partnerName)}`)}`
+          : `🟠 ${tx('网络重连中…', 'Menghubungkan ulang…')}`;
+    } else if (reconnecting) {
+      connBadge = `🟠 ${tx('网络重连中…', 'Menghubungkan ulang…')}`;
+    } else if (online) {
+      connBadge = `🟢 ${tx(`已与 ${this.escape(partnerName)} 联机`, `Terhubung dgn ${this.escape(partnerName)}`)}`;
+    } else {
+      connBadge = `🟡 ${tx('单人练习模式', 'Mode latihan solo')}`;
+    }
+    return `${connBadge} · ${bestLabel}`;
+  }
+
+  private render(): void {
+    const s = this.state;
+    const partnerName = this.hooks.getPartnerName() || tx('伙伴', 'Pasangan');
+
     this.cardEl.innerHTML = `
       <div class="modal-header ws-header">
         <div>
           <h3>🧠 ${tx('心电感应 · 词频同频', 'Word Sync · Sinkron Pikiran')}</h3>
-          <div class="ws-subtitle">
-            ${online
-              ? `🟢 ${tx(`已与 ${this.escape(partnerName)} 联机`, `Terhubung dgn ${this.escape(partnerName)}`)}`
-              : `🟡 ${tx('单人练习模式', 'Mode latihan solo')}`}
-            · ${bestLabel}
-          </div>
+          <div class="ws-subtitle">${this.renderSubtitleHtml()}</div>
         </div>
         <button type="button" class="icon-close-btn" id="ws-close">✕</button>
       </div>

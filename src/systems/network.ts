@@ -74,10 +74,15 @@ declare global {
 
 export const ROOM_PREFIX = 'villa150/room/';
 const HEARTBEAT_INTERVAL_MS = 3000;
-const STALE_CONNECTION_MS = 30000;
+/** 对端静默超过该时长（毫秒）后进入「网络重连中」宽限期（心跳 3s，故 15s 内无任何对端包才算可疑） */
+const SILENCE_SUSPECT_MS = 15000;
+/** 判定掉线的宽限期：期间保持联机态（不踢回单人、不中止小游戏），恢复后自动补发状态 */
+const RECONNECT_GRACE_MS = 12000;
+/** 前台 / 网络恢复时，若对端静默超过该时长则强制重建 MQTT 连接 */
+const FOREGROUND_FORCE_RECONNECT_MS = 6000;
 const BROKER_CONNECT_TIMEOUT_MS = 6500;
 const ACK_RETRY_INTERVAL_MS = 1200;
-const ACK_MAX_RETRIES = 5;
+const ACK_MAX_RETRIES = 8;
 const RTT_SMOOTH_WINDOW = 3;
 const BROKER_STORAGE_KEY = 'villa150_mqtt_broker_idx';
 
@@ -124,6 +129,8 @@ export type NetPacket =
   | { type: 'PICTIONARY_UPDATE'; pictionary: PictionaryState }
   | { type: 'PICTIONARY_PIXEL'; index: number; color: string }
   | { type: 'MEMORY_UPDATE'; memory: MemoryGameState }
+  /** 翻牌事件：牌索引 + 回合序号 + 局号，QoS 1 逐张同步，供对端即时展示翻牌过程 */
+  | { type: 'MEMORY_FLIP'; index: number; seq: number; round: number; role: 'host' | 'guest' }
   | { type: 'TURTLE_SOUP_UPDATE'; turtleSoup: TurtleSoupState }
   | { type: 'MASTERMIND_UPDATE'; mastermind: MastermindState }
   | { type: 'PIGLET_UPDATE'; piglet: PigletState }
@@ -201,7 +208,6 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'RADIO_UPDATE',
   'GOMOKU_UPDATE',
   'PICTIONARY_UPDATE',
-  'MEMORY_UPDATE',
   'TURTLE_SOUP_UPDATE',
   'MASTERMIND_UPDATE',
   'PIGLET_UPDATE',
@@ -210,12 +216,14 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'BOTTLE_LETTERS_UPDATE',
   'FISH_CATCH',
   'CAMPFIRE_ROAST',
+  'MEMORY_FLIP',
   'WISH_CARDS_UPDATE',
   'FIREWORK_BURST',
   'XMAS_TREE_CHEER',
   'XMAS_MUSIC_UPDATE',
   'TREE_CONFIG_UPDATE',
   'STAR_WISH',
+  'HIDE_SEEK',
   'WORD_GAME',
   'WORD_SYNC',
 ]);
@@ -224,7 +232,6 @@ const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
   'WORLD_SNAPSHOT',
   'GOMOKU_UPDATE',
   'PICTIONARY_UPDATE',
-  'MEMORY_UPDATE',
   'TURTLE_SOUP_UPDATE',
   'MASTERMIND_UPDATE',
   'PIGLET_UPDATE',
@@ -245,9 +252,12 @@ const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
 export interface NetworkCallbacks {
   onStatusChange: (status: ConnectionStatus) => void;
   onPacket: (packet: NetPacket) => void;
-  onPeerConnected: (role: 'host' | 'guest', isReconnect: boolean) => void;
+  /** silent=true 表示宽限期内静默恢复（无需再播报「伙伴已加入」） */
+  onPeerConnected: (role: 'host' | 'guest', isReconnect: boolean, silent?: boolean) => void;
   onPeerDisconnected: () => void;
   onAutoReconnectToast?: (msg: string) => void;
+  /** 前台恢复 / 网络恢复后，通知上层向对端补发或拉取当前小游戏状态 */
+  onResyncNeeded?: () => void;
 }
 
 export function generateRoomCode(): string {
@@ -285,6 +295,7 @@ export class VillaNetwork {
   private ackTimer: number | null = null;
   private brokerSwitchTimer: number | null = null;
   private guestJoinRetryTimer: number | null = null;
+  private graceTimer: number | null = null;
   private lastActivityAt = 0;
   private callbacks: NetworkCallbacks;
 
@@ -361,19 +372,40 @@ export class VillaNetwork {
   private bindLifecycleRecovery(): void {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        this.attemptForegroundRecovery(true);
+        this.attemptForegroundRecovery(true, false);
       }
     });
     window.addEventListener('online', () => {
-      this.attemptForegroundRecovery(true);
+      this.attemptForegroundRecovery(true, true);
     });
   }
 
-  private attemptForegroundRecovery(silent = true): void {
+  /**
+   * 前台 / 网络恢复：立即静默重连并向对端拉取当前小游戏状态。
+   * @param forceReconnect 网络恢复（online）时强制重建底层 socket，避免僵尸连接
+   */
+  private attemptForegroundRecovery(silent = true, forceReconnect = false): void {
     if (!this.activeSession) return;
     const { role, roomCode } = this.activeSession;
+    const silentMs = Date.now() - this.lastActivityAt;
+    // 回到前台 / 网络恢复：给对端一个全新的宽限窗口
     this.lastActivityAt = Date.now();
+    if (this.status.reconnecting) {
+      this.clearGrace();
+      this.beginGrace(this.status.stageText);
+    }
+
     if (this.client && this.client.connected) {
+      const zombie = this.peerOnline && (forceReconnect || silentMs > FOREGROUND_FORCE_RECONNECT_MS);
+      if (zombie) {
+        this.beginGrace('网络恢复中，正在静默重连...');
+        try {
+          this.client.reconnect();
+          return;
+        } catch {
+          // fall through to lightweight probing
+        }
+      }
       if (role === 'host') {
         this.publishHostPresence(roomCode);
       } else {
@@ -381,10 +413,12 @@ export class VillaNetwork {
       }
       if (this.peerOnline) {
         this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
+        this.callbacks.onResyncNeeded?.();
       }
       return;
     }
 
+    if (this.peerOnline) this.beginGrace('网络恢复中，正在静默重连...');
     if (!silent) {
       this.callbacks.onAutoReconnectToast?.(`🔄 正在自动重连房间 ${roomCode}...`);
     }
@@ -409,6 +443,86 @@ export class VillaNetwork {
     return this.status.phase === 'connected' && Boolean(this.client?.connected) && this.peerOnline;
   }
 
+  /**
+   * 「逻辑联机」：伙伴仍处于会话内（含网络抖动宽限期），即使 MQTT 短暂重连也为 true。
+   * 小游戏中途不应因 isConnected() 短暂为 false 而切换单人 / AI 模式。
+   */
+  public isSessionLive(): boolean {
+    return Boolean(this.activeSession) && this.peerOnline;
+  }
+
+  /** 是否处于「网络重连中」宽限期（保留联机态，等待恢复） */
+  public isReconnecting(): boolean {
+    return Boolean(this.activeSession) && (Boolean(this.status.reconnecting) || (this.peerOnline && !this.client?.connected));
+  }
+
+  /** 进入重连宽限期：保持联机态，仅 UI 显示「网络重连中」；宽限期到期仍未恢复才真正判定伙伴离线 */
+  private beginGrace(stageText: string): boolean {
+    if (!this.activeSession || !this.peerOnline) return false;
+    const started = this.graceTimer === null;
+    if (started) {
+      this.graceTimer = window.setTimeout(() => {
+        this.graceTimer = null;
+        this.expireGrace();
+      }, RECONNECT_GRACE_MS);
+    }
+    if (!this.status.reconnecting) {
+      this.emitStatus({ reconnecting: true, stageText: stageText || '🟠 网络重连中…' });
+    }
+    return started;
+  }
+
+  private clearGrace(): void {
+    if (this.graceTimer !== null) {
+      clearTimeout(this.graceTimer);
+      this.graceTimer = null;
+    }
+  }
+
+  /** 收到对端活动证据（包 / presence / join）后结束宽限期并静默补发状态 */
+  private recoverFromGrace(): void {
+    if (!this.activeSession) return;
+    if (this.graceTimer === null && !this.status.reconnecting) return;
+    this.clearGrace();
+    this.lastActivityAt = Date.now();
+    if (!this.peerOnline) return;
+    const broker = MQTT_BROKERS[this.brokerIndex];
+    this.emitStatus({
+      phase: 'connected',
+      reconnecting: false,
+      errorMessage: '',
+      stageText: `${broker.label} 实时通道已恢复`,
+    });
+    this.startHeartbeat();
+    this.flushUnackedEntries();
+    this.callbacks.onPeerConnected(this.activeSession.role, true, true);
+  }
+
+  private expireGrace(): void {
+    if (!this.activeSession || !this.peerOnline) return;
+    const role = this.activeSession.role;
+    this.peerOnline = false;
+    this.stopHeartbeat();
+    this.callbacks.onPeerDisconnected();
+    this.emitStatus(
+      role === 'host'
+        ? {
+            phase: 'waiting',
+            reconnecting: false,
+            remoteName: '',
+            pingMs: null,
+            stageText: `伙伴暂时离线，房间 ${this.activeSession.roomCode} 保持开启等待重连...`,
+          }
+        : {
+            phase: 'connecting',
+            reconnecting: false,
+            remoteName: '',
+            pingMs: null,
+            stageText: `房主已暂离，等待房主重新上线房间 ${this.activeSession.roomCode}...`,
+          }
+    );
+  }
+
   public getRole(): 'solo' | 'host' | 'guest' {
     return this.status.role;
   }
@@ -418,6 +532,7 @@ export class VillaNetwork {
   }
 
   private clearTimers(): void {
+    this.clearGrace();
     if (this.brokerSwitchTimer !== null) {
       clearTimeout(this.brokerSwitchTimer);
       this.brokerSwitchTimer = null;
@@ -488,6 +603,7 @@ export class VillaNetwork {
 
     this.emitStatus({
       phase: role === 'host' ? 'creating' : 'connecting',
+      reconnecting: false,
       role,
       roomCode: code,
       retryCount: this.brokerIndex,
@@ -559,13 +675,15 @@ export class VillaNetwork {
           }
         } else {
           this.publishGuestJoin(code);
-          this.emitStatus({
-            phase: 'connecting',
-            channelType: broker.id,
-            brokerLabel: broker.label,
-            stageText: `${broker.label} 已连上，正在同步房间 ${code} 状态...`,
-            errorMessage: '',
-          });
+          if (!this.peerOnline) {
+            this.emitStatus({
+              phase: 'connecting',
+              channelType: broker.id,
+              brokerLabel: broker.label,
+              stageText: `${broker.label} 已连上，正在同步房间 ${code} 状态...`,
+              errorMessage: '',
+            });
+          }
           // Safety nudge if host presence hasn't arrived in 2s
           this.guestJoinRetryTimer = window.setTimeout(() => {
             if (this.client === client && client.connected && !this.peerOnline) {
@@ -578,6 +696,7 @@ export class VillaNetwork {
 
     client.on('reconnect', () => {
       if (this.client !== client || !this.activeSession) return;
+      this.beginGrace(`🟠 网络重连中… ${broker.label} 正在自动重连房间 ${code}`);
       this.emitStatus({
         stageText: `${broker.label} 网络波动，正在自动重连房间 ${code}...`,
       });
@@ -585,9 +704,15 @@ export class VillaNetwork {
 
     client.on('offline', () => {
       if (this.client !== client || !this.activeSession) return;
+      this.beginGrace(`🟠 网络重连中… ${broker.label} 离线`);
       this.emitStatus({
         stageText: `${broker.label} 离线，1.5s 后自动恢复连接...`,
       });
+    });
+
+    client.on('close', () => {
+      if (this.client !== client || !this.activeSession) return;
+      this.beginGrace(`🟠 网络重连中… ${broker.label} 连接中断`);
     });
 
     client.on('error', () => {
@@ -607,7 +732,6 @@ export class VillaNetwork {
       if (this.client !== client || !this.activeSession) return;
       const topic = String(topicRaw);
       const text = typeof payloadRaw === 'string' ? payloadRaw : String(payloadRaw ?? '');
-      this.lastActivityAt = Date.now();
 
       if (topic === presenceTopic) {
         if (role === 'guest') {
@@ -657,17 +781,9 @@ export class VillaNetwork {
 
   private handlePresenceMessage(text: string): void {
     if (!text.trim()) {
-      // Host cleared retained presence (closed tab or exited room)
+      // Host cleared retained presence (closed tab / will message): 进入宽限期，房主 12s 内重新上线则无感恢复
       if (this.peerOnline) {
-        this.peerOnline = false;
-        this.stopHeartbeat();
-        this.callbacks.onPeerDisconnected();
-        this.emitStatus({
-          phase: 'connecting',
-          remoteName: '',
-          pingMs: null,
-          stageText: `房主已暂离，等待房主重新上线房间 ${this.activeSession?.roomCode ?? ''}...`,
-        });
+        this.beginGrace(`🟠 网络重连中… 房主暂时离线，等待房主重新上线房间 ${this.activeSession?.roomCode ?? ''}`);
       }
       return;
     }
@@ -675,9 +791,11 @@ export class VillaNetwork {
     try {
       const pres = JSON.parse(text) as HostPresencePayload;
       if (!pres.online || !pres.hostClientId || pres.hostClientId === this.clientId) return;
+      this.lastActivityAt = Date.now();
 
       const isFirstOrNewHost = !this.peerOnline || this.remoteClientId !== pres.hostClientId;
       this.remoteClientId = pres.hostClientId;
+      if (!isFirstOrNewHost) this.recoverFromGrace();
 
       if (isFirstOrNewHost) {
         this.markPeerConnected('guest');
@@ -702,6 +820,7 @@ export class VillaNetwork {
     try {
       const msg = JSON.parse(text) as GuestJoinPayload;
       if (!msg.senderClientId || msg.senderClientId === this.clientId) return;
+      this.lastActivityAt = Date.now();
 
       const isReconnect = Boolean(this.activeSession?.hasEverConnected) && this.remoteClientId === msg.senderClientId;
       this.remoteClientId = msg.senderClientId;
@@ -713,6 +832,7 @@ export class VillaNetwork {
 
   private markPeerConnected(role: 'host' | 'guest', explicitReconnect?: boolean): void {
     const isReconnect = explicitReconnect ?? Boolean(this.activeSession?.hasEverConnected);
+    this.clearGrace();
     this.peerOnline = true;
     this.lastActivityAt = Date.now();
     if (this.activeSession) {
@@ -722,6 +842,7 @@ export class VillaNetwork {
     const broker = MQTT_BROKERS[this.brokerIndex];
     this.emitStatus({
       phase: 'connected',
+      reconnecting: false,
       role,
       retryCount: 0,
       channelType: broker.id,
@@ -746,6 +867,9 @@ export class VillaNetwork {
     if (!env || typeof env !== 'object' || env.s === this.clientId || !env.p) return;
 
     const packet = env.p;
+    // 仅对端真实发来的包才算活动（不再把自己回环的包误当作对端心跳）
+    this.lastActivityAt = Date.now();
+    if (this.peerOnline) this.recoverFromGrace();
 
     // If partner wasn't marked online yet (e.g., joined simultaneously), mark connected on any valid packet!
     if (!this.peerOnline && packet.type !== 'ACK') {
@@ -811,21 +935,17 @@ export class VillaNetwork {
     this.stopHeartbeat();
     this.lastActivityAt = Date.now();
     this.pingTimer = window.setInterval(() => {
-      if (!this.client?.connected || !this.peerOnline) return;
+      if (!this.peerOnline) return;
       const silentMs = Date.now() - this.lastActivityAt;
-      if (silentMs > STALE_CONNECTION_MS && this.status.role === 'host') {
-        // Keep host waiting cleanly if guest vanished without will
-        this.peerOnline = false;
-        this.stopHeartbeat();
-        this.callbacks.onPeerDisconnected();
-        this.emitStatus({
-          phase: 'waiting',
-          remoteName: '',
-          pingMs: null,
-          stageText: `伙伴暂时离线，房间 ${this.activeSession?.roomCode ?? ''} 保持开启等待重连...`,
-        });
-        return;
+      if (silentMs > SILENCE_SUSPECT_MS) {
+        // 对端长时间无任何包：进入 12s 宽限期（UI 仅显示「网络重连中」），期间主动探测
+        const started = this.beginGrace('🟠 网络重连中… 正在等待伙伴响应');
+        if (started && this.client?.connected && this.activeSession) {
+          if (this.activeSession.role === 'host') this.publishHostPresence(this.activeSession.roomCode);
+          else this.publishGuestJoin(this.activeSession.roomCode);
+        }
       }
+      if (!this.client?.connected) return;
       this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } });
     }, HEARTBEAT_INTERVAL_MS);
   }
@@ -877,8 +997,8 @@ export class VillaNetwork {
     }
   }
 
-  public send(packet: NetPacket, opts?: { reliable?: boolean }): void {
-    const isQos0Realtime = QOS0_PACKET_TYPES.has(packet.type);
+  public send(packet: NetPacket, opts?: { reliable?: boolean; qos?: 0 | 1 }): void {
+    const isQos0Realtime = QOS0_PACKET_TYPES.has(packet.type) && opts?.qos !== 1;
     const needAck = !isQos0Realtime && (Boolean(opts?.reliable) || ACK_REQUIRED_TYPES.has(packet.type));
     if (!needAck) {
       this.publishWire({ s: this.clientId, p: packet }, isQos0Realtime ? 0 : 1);
@@ -941,6 +1061,7 @@ export class VillaNetwork {
 
   public disconnect(silent = false): void {
     this.teardownClientOnly(true);
+    this.clearGrace();
     this.activeSession = null;
     this.peerOnline = false;
     this.remoteClientId = '';
@@ -950,6 +1071,7 @@ export class VillaNetwork {
     if (!silent) {
       this.emitStatus({
         phase: 'solo',
+        reconnecting: false,
         role: 'solo',
         roomCode: '',
         remoteName: '',
