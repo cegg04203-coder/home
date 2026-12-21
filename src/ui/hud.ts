@@ -453,14 +453,14 @@ export class VillaHud {
           : floor === 'yard'
             ? '🌿 庭院花房'
             : floor === 0
-              ? '🕯️ B1 地下'
+              ? '🍷 B1 酒窖'
               : floor === 1
                 ? '🏠 1F 客厅'
                 : floor === 2
-                  ? '🏡 2F 主卧'
+                  ? '🌿 2F 主卧'
                   : floor === 3
-                    ? '✨ 3F 露台'
-                    : `🛁 ${tx('4F 泳池', '4F Kolam')}`;
+                    ? '🌌 3F 阁楼'
+                    : `🏋️ ${tx('4F 健身泳池', '4F Gym & Kolam')}`;
       const partnerTag =
         status.phase === 'connected'
           ? this.hideSeekMaskFloor
@@ -476,14 +476,14 @@ export class VillaHud {
         : floor === 'yard'
           ? '🌿 户外 · 庭院与玻璃花房'
           : floor === 0
-            ? '🕯️ B1 · 私密地下听音收藏室'
+            ? '🍷 B1 · 复古红砖酒窖与秘密工坊'
             : floor === 1
-              ? '🏠 1F · 客厅与开放厨房'
+              ? '🏠 1F · 奶油暖木客厅与开放厨房'
               : floor === 2
-                ? '🏡 2F · 主卧、画廊与阳台'
+                ? '🌿 2F · 森系胡桃木主卧与书房'
                 : floor === 3
-                  ? '✨ 3F · 阁楼书房与观星露台'
-                  : `🛁 ${tx('4F · 暖木浴室与露天泳池露台', '4F · Kamar Mandi & Kolam Atap')}`;
+                  ? '🌌 3F · 波西米亚星空艺术阁楼'
+                  : `🏋️ ${tx('4F · 现代健身房与悬挑阳台泳池', '4F · Gym Modern & Kolam Balkon')}`;
     const partnerTag =
       status.phase === 'connected'
         ? this.hideSeekMaskFloor

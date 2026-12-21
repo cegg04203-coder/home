@@ -108,7 +108,7 @@ export const HS_ZONE_LABELS: Record<HsZoneId, string> = {
   f1: '🛋️ 1F 客厅与厨房',
   f2: '🛏️ 2F 主卧与书房',
   f3: '🔭 3F 阁楼与露台',
-  f4: '🛁 4F 浴室与泳池',
+  f4: '🏋️ 4F 健身房与阳台泳池',
   yard: '🌿 庭院花房',
   lake: '🌊 湖畔林地',
 };
@@ -148,12 +148,12 @@ export const HS_SPOTS: HsSpot[] = [
   { id: 'f3_telescope', zone: 'f3', floor: 3, x: 19.6, y: 11.6, r: 2.9, icon: '🔭', label: '天文望远镜旁', indoor: true, hint: '风从很高的地方吹来，隐约有金属支架与夜空的气息' },
   { id: 'f3_rattan_2', zone: 'f3', floor: 3, x: 19.0, y: 17.6, r: 3.0, icon: '🌌', label: '观星露台藤椅后', indoor: true, hint: '耳边有高空微微的风声，抬头仿佛能看见星光' },
 
-  // === 4F 暖木浴室 & 露天泳池露台（5） ===
-  { id: 'f4_hinoki_tub', zone: 'f4', floor: 4, x: 5.8, y: 8.2, r: 3.1, icon: '🛁', label: '桧木泡池与屏风后', indoor: true, hint: '空气湿润温热，飘着淡淡的桧木与柚子浴盐清香' },
-  { id: 'f4_robe_rack', zone: 'f4', floor: 4, x: 9.6, y: 7.4, r: 2.8, icon: '🧺', label: '浴室毛巾浴袍架旁', indoor: true, hint: '附近有松软棉毛巾和香薰蜡烛的暖味，隐约能听见轻柔水声' },
-  { id: 'f4_lounger_1', zone: 'f4', floor: 4, x: 15.2, y: 19.2, r: 3.0, icon: '🏖️', label: '泳池阳伞躺椅下', indoor: false, hint: '耳边有高处微风与泳池水波轻轻晃动的声音，好像闻到冰镇果汁香' },
-  { id: 'f4_planter_2', zone: 'f4', floor: 4, x: 22.0, y: 16.8, r: 2.9, icon: '🪴', label: '泳池露台花箱后', indoor: false, hint: '风里混着热带绿植和清凉水汽的味道，附近有暖暖的串灯微光' },
-  { id: 'f4_elevator_corner', zone: 'f4', floor: 4, x: 11.2, y: 4.8, r: 2.7, icon: '🛗', label: '4F 楼梯电梯转角', indoor: true, hint: '就在顶楼室内与露天水池交界附近，隐约传来水汽与木头香气' },
+  // === 4F 现代健身房 & 悬挑阳台小泳池（5） ===
+  { id: 'f4_squat_rack', zone: 'f4', floor: 4, x: 2.6, y: 7.4, r: 3.0, icon: '🏋️', label: '深蹲架后', indoor: true, hint: '隐约听到金属杠铃片碰撞声，脚下是带磨砂质感的深灰橡胶地垫' },
+  { id: 'f4_treadmill', zone: 'f4', floor: 4, x: 2.6, y: 14.2, r: 2.9, icon: '🏃', label: '跑步机侧', indoor: true, hint: '附近有跑步机青蓝面板的微光，空气里有清爽的冷白顶灯与运动毛巾味' },
+  { id: 'f4_yoga_screen', zone: 'f4', floor: 4, x: 10.6, y: 16.2, r: 2.9, icon: '🧘', label: '瑜伽垫屏风角', indoor: true, hint: '就在长虹磨砂屏风与瑜伽垫附近，回头还能看到全景落地镜的反光' },
+  { id: 'f4_pool_corner', zone: 'f4', floor: 4, x: 14.4, y: 15.2, r: 3.0, icon: '🏊', label: '悬挑池边转角', indoor: false, hint: '空气里有微凉的泳池水汽，透明玻璃护栏外就是高空微风与树梢' },
+  { id: 'f4_elevator_corner', zone: 'f4', floor: 4, x: 11.2, y: 4.8, r: 2.7, icon: '🛗', label: '4F 健身房入口转角', indoor: true, hint: '就在顶楼现代健身房与悬挑泳池交界附近，隐约传来水波与器械轻响' },
 
   // === 庭院花房（5） ===
   { id: 'yard_tree_1', zone: 'yard', floor: 'yard', x: 2.3, y: 5.8, r: 2.9, icon: '🌲', label: '庭院松树后', indoor: false, hint: '空气里有清凉的松针香，耳边还有轻微的风声' },
@@ -208,11 +208,9 @@ const WARM_GLOWS: Partial<Record<string, { x: number; y: number; r: number }[]>>
   ],
   '3': [{ x: 2.2, y: 12.6, r: 1.15 }], // 3F 阁楼壁炉
   '4': [
-    { x: 8.8, y: 12.6, r: 1.0 }, // 4F 香薰蜡烛台
-    { x: 2.0, y: 12.6, r: 0.85 }, // 4F 镜柜暖光
-    { x: 16.0, y: 10.6, r: 1.25 }, // 4F 泳池底暖灯（北）
-    { x: 19.4, y: 14.4, r: 1.25 }, // 4F 泳池底暖灯（南）
-    { x: 22.2, y: 12.0, r: 0.95 }, // 4F 露台暖光灯
+    { x: 2.6, y: 14.2, r: 0.9 }, // 4F 跑步机控制台微光
+    { x: 16.6, y: 9.6, r: 1.25 }, // 4F 悬挑泳池底蓝暖灯（北）
+    { x: 19.4, y: 13.0, r: 1.25 }, // 4F 悬挑泳池底蓝暖灯（南）
   ],
   yard: [{ x: 17.7, y: 8.1, r: 1.5 }], // 玻璃花房
   lake: [{ x: 12.6, y: 9.4, r: 1.0 }], // 栈桥暖光灯

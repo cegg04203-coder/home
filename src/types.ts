@@ -1,6 +1,6 @@
 import type { FoodId } from './data/foodCatalog';
 
-/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 4 = 4F (顶层浴室与泳池露台), 'yard' = 户外庭院, 'lake' = 户外湖畔栈桥 */
+/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 4 = 4F (现代健身房与悬挑阳台泳池), 'yard' = 户外庭院, 'lake' = 户外湖畔栈桥 */
 export type FloorId = 0 | 1 | 2 | 3 | 4 | 'yard' | 'lake';
 
 export function formatFloorCode(floor: FloorId): string {
@@ -90,6 +90,10 @@ export interface PlayerState {
   inBath?: boolean;
   /** Whether player is wearing the 4F spa white bathrobe (auto-restored when leaving 4F) */
   wearingBathrobe?: boolean;
+  /** Active 4F gym workout animation end timestamp (ms) */
+  workoutUntil?: number;
+  /** Active 4F gym workout exercise kind */
+  workoutKind?: 'squat' | 'dumbbell' | 'pullup' | 'treadmill' | 'kettlebell' | 'yoga';
   floor: FloorId;
   x: number;
   y: number;
@@ -483,7 +487,14 @@ export type InteractionKind =
   | 'bathrobe_rack'
   | 'pool_ladder'
   | 'juice_table'
-  | 'shower';
+  | 'shower'
+  | 'gym_squat'
+  | 'gym_dumbbell'
+  | 'gym_pullup'
+  | 'gym_treadmill'
+  | 'gym_kettlebell'
+  | 'gym_yoga'
+  | 'gym_hydrate';
 
 export interface SeatSlot {
   id: string;

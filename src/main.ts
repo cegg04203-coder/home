@@ -515,6 +515,8 @@ class VillaApp {
           inPool: Boolean(packet.player.inPool),
           inBath: Boolean(packet.player.inBath),
           wearingBathrobe: Boolean(packet.player.wearingBathrobe),
+          workoutUntil: packet.player.workoutUntil,
+          workoutKind: packet.player.workoutKind,
         };
         let floorChanged = false;
         if (!this.remotePlayer) {
@@ -2636,25 +2638,68 @@ class VillaApp {
           Boolean(this.localPlayer.inPool) ||
           isPointInPool(this.localPlayer.floor, this.localPlayer.x, this.localPlayer.y);
         if (currentlyIn) {
-          this.localPlayer.x = 13.0;
-          this.localPlayer.y = 12.6;
+          this.localPlayer.x = 13.5;
+          this.localPlayer.y = 11.2;
           this.localPlayer.dir = 'W';
           this.localPlayer.inPool = false;
           this.audio.playWaterSplash(false);
           this.toast(`🧖 ${HUD_TEXT.poolExit()}`);
         } else {
-          this.localPlayer.x = 15.2;
-          this.localPlayer.y = 12.6;
+          this.localPlayer.x = 16.0;
+          this.localPlayer.y = 11.2;
           this.localPlayer.dir = 'E';
           this.localPlayer.inPool = true;
+          this.localPlayer.workoutUntil = 0;
           this.audio.playWaterSplash(true);
-          this.renderer.spawnBurst(15.2, 12.6, 'sparkle', 7);
+          this.renderer.spawnBurst(16.0, 11.2, 'sparkle', 7);
           this.localPlayer.bubbleText = HUD_TEXT.poolEnter();
           this.localPlayer.bubbleUntil = Date.now() + 3800;
           this.toast(`🏊 ${HUD_TEXT.poolEnter()}`);
         }
         this.clickTarget = null;
         this.syncPlayerNow(true);
+        break;
+      }
+      case 'gym_squat':
+      case 'gym_dumbbell':
+      case 'gym_pullup':
+      case 'gym_treadmill':
+      case 'gym_kettlebell':
+      case 'gym_yoga': {
+        const kindMap = {
+          gym_squat: { kind: 'squat' as const, msg: HUD_TEXT.gymSquat(), pitch: 480 },
+          gym_dumbbell: { kind: 'dumbbell' as const, msg: HUD_TEXT.gymDumbbell(), pitch: 560 },
+          gym_pullup: { kind: 'pullup' as const, msg: HUD_TEXT.gymPullup(), pitch: 640 },
+          gym_treadmill: { kind: 'treadmill' as const, msg: HUD_TEXT.gymTreadmill(), pitch: 600 },
+          gym_kettlebell: { kind: 'kettlebell' as const, msg: HUD_TEXT.gymKettlebell(), pitch: 520 },
+          gym_yoga: { kind: 'yoga' as const, msg: HUD_TEXT.gymYoga(), pitch: 720 },
+        };
+        const ex = kindMap[furn.interaction];
+        this.clickTarget = null;
+        this.localPlayer.seatId = null;
+        this.localPlayer.pose = 'idle';
+        this.localPlayer.workoutKind = ex.kind;
+        this.localPlayer.workoutUntil = Date.now() + 4600;
+        this.localPlayer.bubbleText = ex.msg;
+        this.localPlayer.bubbleUntil = Date.now() + 4400;
+        this.localPlayer.emote = 'happy';
+        this.localPlayer.emoteUntil = Date.now() + 2600;
+        this.audio.playPop(ex.pitch);
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 6);
+        this.syncPlayerNow(true);
+        this.toast(ex.msg);
+        break;
+      }
+      case 'gym_hydrate': {
+        this.audio.playPop(700);
+        const msg = HUD_TEXT.gymHydrate();
+        this.localPlayer.bubbleText = msg;
+        this.localPlayer.bubbleUntil = Date.now() + 3800;
+        this.localPlayer.emote = 'happy';
+        this.localPlayer.emoteUntil = Date.now() + 2400;
+        this.renderer.spawnBurst(furn.x, furn.y, 'sparkle', 5);
+        this.syncPlayerNow(true);
+        this.toast(msg);
         break;
       }
       case 'juice_table': {
@@ -3618,6 +3663,7 @@ class VillaApp {
         this.localPlayer.y = resolved.y;
         if (moved > 0.004) {
           this.localPlayer.pose = 'walk';
+          this.localPlayer.workoutUntil = 0;
           this.localPlayer.walkPhase = (this.localPlayer.walkPhase + dt * 7.5) % 4;
         } else {
           this.localPlayer.pose = 'idle';
@@ -3662,6 +3708,7 @@ class VillaApp {
           const isoDy = (dx + dy) * 0.5;
           this.localPlayer.dir = screenVecToDir8(isoDx, isoDy, this.localPlayer.dir);
           this.localPlayer.pose = 'walk';
+          this.localPlayer.workoutUntil = 0;
           this.localPlayer.walkPhase = (this.localPlayer.walkPhase + dt * 7.5) % 4;
         }
       }

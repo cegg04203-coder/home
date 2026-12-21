@@ -11,8 +11,9 @@ interface BoxOut {
 }
 
 /**
- * Draw the 4F rooftop open-air turquoise pool directly onto the terrace deck,
- * dynamically synchronized with day / dusk / night lighting and snow onsen mist.
+ * Draw the 4F cantilevered balcony mini-pool extending out over the open sky,
+ * with deep sky/cloud/treetop abyss below, 3D structural underside, underwater blue-warm LEDs,
+ * water ripples, and snow-weather warm steam mist.
  */
 export function drawPoolDynamic(
   ctx: CanvasRenderingContext2D,
@@ -26,29 +27,168 @@ export function drawPoolDynamic(
   const p3 = tileToIso(x + w, y + h); // bottom (south)
   const p4 = tileToIso(x, y + h); // left (west)
 
-  // 1. Stone coping rim outer frame (light travertine tile with warm sunlight edge)
-  const rim = 0.42;
+  // === 0. Open-air high-altitude sky & distant treetop abyss beneath the cantilevered pool ===
+  const voidTL = tileToIso(14.4, 5.2);
+  const voidTR = tileToIso(24.0, 5.2);
+  const voidBR = tileToIso(24.0, 24.0);
+  const voidBL = tileToIso(14.4, 24.0);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(voidTL.x, voidTL.y - 12);
+  ctx.lineTo(voidTR.x + 28, voidTR.y - 12);
+  ctx.lineTo(voidBR.x + 28, voidBR.y + 42);
+  ctx.lineTo(voidBL.x - 16, voidBL.y + 42);
+  ctx.closePath();
+  ctx.clip();
+
+  const minSkyY = voidTL.y - 16;
+  const maxSkyY = voidBR.y + 46;
+  const skyGrad = ctx.createLinearGradient(0, minSkyY, 0, maxSkyY);
+  if (tod === 'day') {
+    if (weather === 'rain') {
+      skyGrad.addColorStop(0, '#7c94a8');
+      skyGrad.addColorStop(0.55, '#9eb3c4');
+      skyGrad.addColorStop(1, '#bccbd4');
+    } else if (weather === 'snow') {
+      skyGrad.addColorStop(0, '#96b4cc');
+      skyGrad.addColorStop(0.55, '#c4dae8');
+      skyGrad.addColorStop(1, '#e4eff5');
+    } else {
+      skyGrad.addColorStop(0, '#5ba8dc');
+      skyGrad.addColorStop(0.52, '#99d5f5');
+      skyGrad.addColorStop(1, '#d8f1fa');
+    }
+  } else if (tod === 'dusk') {
+    skyGrad.addColorStop(0, '#443566');
+    skyGrad.addColorStop(0.36, '#a95c78');
+    skyGrad.addColorStop(0.68, '#eb9268');
+    skyGrad.addColorStop(1, '#f7cc8c');
+  } else {
+    skyGrad.addColorStop(0, '#0b142c');
+    skyGrad.addColorStop(0.55, '#142447');
+    skyGrad.addColorStop(1, '#1d3254');
+  }
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(voidBL.x - 40, minSkyY, voidTR.x - voidBL.x + 120, maxSkyY - minSkyY);
+
+  // Drifting clouds far below the cantilevered pool
+  const cloudDrift = (timeSec * 8) % 340;
+  const cloudColor =
+    tod === 'night'
+      ? 'rgba(130, 165, 220, 0.14)'
+      : tod === 'dusk'
+        ? 'rgba(255, 205, 168, 0.44)'
+        : 'rgba(255, 255, 255, 0.56)';
+  ctx.fillStyle = cloudColor;
+  for (let c = 0; c < 6; c++) {
+    const cx = voidBL.x + ((c * 78 + cloudDrift) % 360) - 30;
+    const cy = minSkyY + 60 + c * 48;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 46 + (c % 3) * 14, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 22, cy - 6, 30, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Night stars visible in the sky void below
+  if (tod === 'night') {
+    for (let s = 0; s < 22; s++) {
+      const sx = voidBL.x + ((s * 61 + 23) % 340);
+      const sy = minSkyY + 28 + ((s * 43) % 270);
+      const tw = 0.35 + 0.65 * Math.sin(timeSec * 2.2 + s);
+      ctx.fillStyle = `rgba(255, 248, 214, ${tw * 0.78})`;
+      ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
+    }
+  }
+
+  // Distant low-altitude treetop canopies peeking up from far below for dramatic height perception!
+  const treeBaseY = maxSkyY - 22;
+  const treeColorFar =
+    tod === 'night' ? '#12242d' : tod === 'dusk' ? '#473a48' : weather === 'snow' ? '#c8dce6' : '#588263';
+  const treeColorNear =
+    tod === 'night' ? '#172e36' : tod === 'dusk' ? '#3a303d' : weather === 'snow' ? '#d8e9f2' : '#466f53';
+  ctx.fillStyle = treeColorFar;
+  for (let t = 0; t < 10; t++) {
+    const tx = voidBL.x - 10 + t * 44;
+    const tr = 28 + (t % 3) * 10;
+    ctx.beginPath();
+    ctx.arc(tx, treeBaseY - (t % 2) * 14, tr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = treeColorNear;
+  for (let t = 0; t < 9; t++) {
+    const tx = voidBL.x + 12 + t * 46;
+    const tr = 24 + ((t + 1) % 3) * 8;
+    ctx.beginPath();
+    ctx.arc(tx, treeBaseY + 10 - (t % 2) * 8, tr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // === 1. Cantilevered 3D concrete & dark-slate structural basin underside + diagonal support beams ===
+  const rim = 0.32;
   const r1 = tileToIso(x - rim, y - rim);
   const r2 = tileToIso(x + w + rim, y - rim);
   const r3 = tileToIso(x + w + rim, y + h + rim);
   const r4 = tileToIso(x - rim, y + h + rim);
+  const slabDepth = 42;
 
   ctx.save();
-  // Soft shadow lip beneath coping rim on deck
-  ctx.fillStyle = 'rgba(34, 22, 12, 0.25)';
+  // Two diagonal structural steel cantilever support struts anchoring back to the building wall
+  ctx.strokeStyle = tod === 'night' ? '#1e2633' : '#353e4a';
+  ctx.lineWidth = 7;
   ctx.beginPath();
-  ctx.moveTo(r1.x, r1.y + 4);
-  ctx.lineTo(r2.x, r2.y + 4);
-  ctx.lineTo(r3.x, r3.y + 5);
-  ctx.lineTo(r4.x, r4.y + 4);
+  ctx.moveTo(r4.x + 12, r4.y + slabDepth - 4);
+  ctx.lineTo(r4.x - 36, r4.y + slabDepth + 44);
+  ctx.moveTo(r3.x - 24, r3.y + slabDepth - 2);
+  ctx.lineTo(r3.x - 74, r3.y + slabDepth + 42);
+  ctx.stroke();
+
+  // Outer SW vertical concrete fascia slab (r4 -> r3)
+  ctx.fillStyle = tod === 'night' ? '#2c3340' : tod === 'dusk' ? '#6c5c63' : '#7b8491';
+  ctx.beginPath();
+  ctx.moveTo(r4.x, r4.y);
+  ctx.lineTo(r3.x, r3.y);
+  ctx.lineTo(r3.x, r3.y + slabDepth);
+  ctx.lineTo(r4.x, r4.y + slabDepth);
   ctx.closePath();
   ctx.fill();
 
-  // Coping stone fill (adapts softly to tod)
+  // Outer SE vertical concrete fascia slab (r3 -> r2)
+  ctx.fillStyle = tod === 'night' ? '#1f2530' : tod === 'dusk' ? '#52444d' : '#5f6875';
+  ctx.beginPath();
+  ctx.moveTo(r3.x, r3.y);
+  ctx.lineTo(r2.x, r2.y);
+  ctx.lineTo(r2.x, r2.y + slabDepth);
+  ctx.lineTo(r3.x, r3.y + slabDepth);
+  ctx.closePath();
+  ctx.fill();
+
+  // Architectural shadow & recessed underside bevel strip
+  ctx.strokeStyle = 'rgba(15, 20, 28, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(r4.x, r4.y + slabDepth);
+  ctx.lineTo(r3.x, r3.y + slabDepth);
+  ctx.lineTo(r2.x, r2.y + slabDepth);
+  ctx.stroke();
+
+  // Night warm/cyan under-cantilever LED accent strip along the outer bottom lip
+  if (tod === 'night' || tod === 'dusk') {
+    ctx.strokeStyle = tod === 'night' ? 'rgba(98, 224, 255, 0.65)' : 'rgba(255, 214, 148, 0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(r4.x + 2, r4.y + slabDepth - 4);
+    ctx.lineTo(r3.x, r3.y + slabDepth - 4);
+    ctx.lineTo(r2.x - 2, r2.y + slabDepth - 4);
+    ctx.stroke();
+  }
+
+  // Sleek light-stone / slate coping rim
   const stoneColor =
-    tod === 'night' ? '#8c95a3' : tod === 'dusk' ? '#ead2bf' : '#f1ebe0';
+    tod === 'night' ? '#7a8494' : tod === 'dusk' ? '#dfd0c4' : '#e6eaef';
   const stoneStroke =
-    tod === 'night' ? '#4a5260' : tod === 'dusk' ? '#a57c63' : '#b7a995';
+    tod === 'night' ? '#3d4554' : tod === 'dusk' ? '#8c7268' : '#9aa4b2';
   ctx.fillStyle = stoneColor;
   ctx.strokeStyle = stoneStroke;
   ctx.lineWidth = 2;
@@ -61,29 +201,22 @@ export function drawPoolDynamic(
   ctx.fill();
   ctx.stroke();
 
-  // Subtle tile joints around coping border
-  ctx.strokeStyle = 'rgba(130, 114, 96, 0.28)';
-  ctx.lineWidth = 1;
-  for (let i = 1; i < 6; i++) {
-    const t = i / 6;
-    const tx1 = r1.x + (r2.x - r1.x) * t;
-    const ty1 = r1.y + (r2.y - r1.y) * t;
-    const ix1 = p1.x + (p2.x - p1.x) * t;
-    const iy1 = p1.y + (p2.y - p1.y) * t;
-    ctx.beginPath();
-    ctx.moveTo(tx1, ty1);
-    ctx.lineTo(ix1, iy1);
-    ctx.stroke();
-
-    const tx2 = r1.x + (r4.x - r1.x) * t;
-    const ty2 = r1.y + (r4.y - r1.y) * t;
-    const ix2 = p1.x + (p4.x - p1.x) * t;
-    const iy2 = p1.y + (p4.y - p1.y) * t;
-    ctx.beginPath();
-    ctx.moveTo(tx2, ty2);
-    ctx.lineTo(ix2, iy2);
-    ctx.stroke();
-  }
+  // Rear NE frameless tempered glass infinity wall (p1 -> p2, sits behind swimmers)
+  const glassH = 26;
+  ctx.fillStyle = tod === 'night' ? 'rgba(150, 225, 255, 0.22)' : 'rgba(215, 245, 255, 0.34)';
+  ctx.beginPath();
+  ctx.moveTo(r1.x, r1.y - glassH);
+  ctx.lineTo(r2.x, r2.y - glassH);
+  ctx.lineTo(r2.x, r2.y);
+  ctx.lineTo(r1.x, r1.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235, 250, 255, 0.72)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(r1.x, r1.y - glassH);
+  ctx.lineTo(r2.x, r2.y - glassH);
+  ctx.stroke();
 
   // 2. Clipped water basin interior
   ctx.beginPath();
@@ -97,24 +230,24 @@ export function drawPoolDynamic(
   // Water base gradient synced to Time of Day
   const waterGrad = ctx.createLinearGradient(p1.x, p1.y, p3.x, p3.y);
   if (tod === 'day') {
-    waterGrad.addColorStop(0, '#44c9cf');
-    waterGrad.addColorStop(0.5, '#2eb2c4');
-    waterGrad.addColorStop(1, '#1f93ad');
+    waterGrad.addColorStop(0, '#44d0d9');
+    waterGrad.addColorStop(0.5, '#2bb6cc');
+    waterGrad.addColorStop(1, '#1d96b5');
   } else if (tod === 'dusk') {
-    waterGrad.addColorStop(0, '#f19c7c');
+    waterGrad.addColorStop(0, '#f29e7e');
     waterGrad.addColorStop(0.38, '#a06e9a');
-    waterGrad.addColorStop(1, '#2f5f7d');
+    waterGrad.addColorStop(1, '#2b5e80');
   } else {
-    waterGrad.addColorStop(0, '#173859');
-    waterGrad.addColorStop(0.55, '#134c6b');
-    waterGrad.addColorStop(1, '#0d2b47');
+    waterGrad.addColorStop(0, '#12385c');
+    waterGrad.addColorStop(0.55, '#105173');
+    waterGrad.addColorStop(1, '#0b2c4a');
   }
   ctx.fillStyle = waterGrad;
   ctx.fillRect(p4.x - 10, p1.y - 10, p2.x - p4.x + 20, p3.y - p1.y + 20);
 
   // Inner mosaic recessed wall lip along NW & NE sides for 2.5D depth
   const depth = 16;
-  ctx.fillStyle = tod === 'night' ? '#204e6e' : tod === 'dusk' ? '#705875' : '#85d9dc';
+  ctx.fillStyle = tod === 'night' ? '#1c5478' : tod === 'dusk' ? '#705875' : '#82dfe3';
   ctx.beginPath();
   ctx.moveTo(p4.x, p4.y);
   ctx.lineTo(p1.x, p1.y);
@@ -123,7 +256,7 @@ export function drawPoolDynamic(
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = tod === 'night' ? '#296385' : tod === 'dusk' ? '#a66e76' : '#a8e6e8';
+  ctx.fillStyle = tod === 'night' ? '#246b94' : tod === 'dusk' ? '#a66e76' : '#a8ecef';
   ctx.beginPath();
   ctx.moveTo(p1.x, p1.y);
   ctx.lineTo(p2.x, p2.y);
@@ -135,10 +268,10 @@ export function drawPoolDynamic(
   // Underwater pool steps near ladder (west corner)
   for (let s = 0; s < 3; s++) {
     const sx = x + 0.15 + s * 0.35;
-    const sy = y + 3.6;
+    const sy = y + 3.4;
     const sp = tileToIso(sx, sy);
     ctx.strokeStyle =
-      tod === 'night' ? 'rgba(130, 224, 240, 0.38)' : 'rgba(225, 252, 255, 0.55)';
+      tod === 'night' ? 'rgba(130, 224, 240, 0.42)' : 'rgba(225, 252, 255, 0.58)';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(sp.x - 14, sp.y - 7);
@@ -147,17 +280,17 @@ export function drawPoolDynamic(
   }
 
   // Animated underwater caustics grid lines
-  const causticAlpha = tod === 'day' ? 0.22 : tod === 'dusk' ? 0.16 : 0.12;
+  const causticAlpha = tod === 'day' ? 0.24 : tod === 'dusk' ? 0.17 : 0.14;
   ctx.strokeStyle =
     tod === 'dusk'
       ? `rgba(255, 214, 178, ${causticAlpha})`
       : `rgba(210, 252, 255, ${causticAlpha})`;
   ctx.lineWidth = 1.4;
-  for (let i = 0; i < 9; i++) {
-    const gx = x + 0.5 + ((i * 0.85 + Math.sin(timeSec * 0.8 + i) * 0.18) % (w - 0.6));
-    const gy = y + 0.6 + ((i * 0.92 + Math.cos(timeSec * 0.7 + i * 1.4) * 0.16) % (h - 0.8));
+  for (let i = 0; i < 8; i++) {
+    const gx = x + 0.5 + ((i * 0.8 + Math.sin(timeSec * 0.8 + i) * 0.18) % Math.max(1, w - 0.6));
+    const gy = y + 0.6 + ((i * 0.88 + Math.cos(timeSec * 0.7 + i * 1.4) * 0.16) % Math.max(1, h - 0.8));
     const gp = tileToIso(gx, gy);
-    const rx = 20 + Math.sin(timeSec * 2.1 + i * 1.3) * 6;
+    const rx = 18 + Math.sin(timeSec * 2.1 + i * 1.3) * 5;
     const ry = rx * 0.44;
     ctx.beginPath();
     ctx.ellipse(gp.x, gp.y + 6, rx, ry, 0, 0, Math.PI * 2);
@@ -169,16 +302,16 @@ export function drawPoolDynamic(
     tod === 'dusk'
       ? 'rgba(255, 198, 146, 0.42)'
       : tod === 'night'
-        ? 'rgba(155, 224, 255, 0.3)'
-        : 'rgba(255, 255, 255, 0.48)';
+        ? 'rgba(155, 224, 255, 0.34)'
+        : 'rgba(255, 255, 255, 0.5)';
   ctx.lineWidth = 1.6;
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 6; i++) {
     const phase = (timeSec * 1.15 + i * 1.7) % 5;
-    const rx = 8 + phase * 6;
+    const rx = 8 + phase * 5.5;
     const ry = rx * 0.42;
     const alpha = Math.max(0, 1 - phase / 5) * 0.55;
-    const wx = x + 1.4 + ((i * 1.9) % (w - 2.4));
-    const wy = y + 1.4 + ((i * 2.3) % (h - 2.4));
+    const wx = x + 1.1 + ((i * 1.65) % Math.max(1, w - 2.0));
+    const wy = y + 1.1 + ((i * 2.05) % Math.max(1, h - 2.0));
     const wp = tileToIso(wx, wy);
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -191,8 +324,8 @@ export function drawPoolDynamic(
   // Dusk orange-pink sunset sky reflection ribbons
   if (tod === 'dusk') {
     for (let i = 0; i < 5; i++) {
-      const rp = tileToIso(x + 1.6 + i * 1.15, y + 2.0 + (i % 3) * 1.9);
-      const sw = 28 + Math.sin(timeSec * 1.8 + i) * 10;
+      const rp = tileToIso(x + 1.2 + i * 1.0, y + 1.5 + (i % 3) * 1.8);
+      const sw = 26 + Math.sin(timeSec * 1.8 + i) * 9;
       ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 178, 126, 0.28)' : 'rgba(255, 148, 174, 0.22)';
       ctx.beginPath();
       ctx.ellipse(rp.x, rp.y, sw, 6, -0.35, 0, Math.PI * 2);
@@ -200,29 +333,37 @@ export function drawPoolDynamic(
     }
   }
 
-  // Night underwater warm glowing pool lamps + starry reflections!
+  // Night underwater blue-warm LED strip lighting + starry reflections!
   if (tod === 'night') {
+    // Glowing cyan-blue & warm-gold perimeter LED strip along the recessed underwater wall
+    ctx.strokeStyle = 'rgba(84, 226, 255, 0.72)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(p4.x + 2, p4.y + 12);
+    ctx.lineTo(p1.x, p1.y + 12);
+    ctx.lineTo(p2.x - 2, p2.y + 12);
+    ctx.stroke();
+
     const lampTiles = [
-      { tx: x + 2.0, ty: y + 2.4 },
-      { tx: x + 5.4, ty: y + 6.2 },
+      { tx: x + 1.8, ty: y + 2.2 },
+      { tx: x + 4.6, ty: y + 5.6 },
     ];
     for (const lp of lampTiles) {
       const iso = tileToIso(lp.tx, lp.ty);
       const pulse = 0.88 + 0.12 * Math.sin(timeSec * 2.6 + lp.tx);
-      const grad = ctx.createRadialGradient(iso.x, iso.y, 4, iso.x, iso.y, 82 * pulse);
-      grad.addColorStop(0, 'rgba(255, 232, 168, 0.56)');
-      grad.addColorStop(0.45, 'rgba(98, 224, 214, 0.28)');
-      grad.addColorStop(1, 'rgba(40, 140, 180, 0)');
+      const grad = ctx.createRadialGradient(iso.x, iso.y, 4, iso.x, iso.y, 78 * pulse);
+      grad.addColorStop(0, 'rgba(255, 226, 158, 0.56)');
+      grad.addColorStop(0.45, 'rgba(72, 222, 240, 0.34)');
+      grad.addColorStop(1, 'rgba(32, 130, 180, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(iso.x, iso.y, 82 * pulse, 0, Math.PI * 2);
+      ctx.arc(iso.x, iso.y, 78 * pulse, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Twinkling reflected stars on the dark pool surface
-    for (let i = 0; i < 14; i++) {
-      const stx = x + 0.9 + ((i * 1.73) % (w - 1.6));
-      const sty = y + 0.8 + ((i * 2.11) % (h - 1.6));
+    for (let i = 0; i < 12; i++) {
+      const stx = x + 0.8 + ((i * 1.53) % Math.max(1, w - 1.4));
+      const sty = y + 0.8 + ((i * 1.91) % Math.max(1, h - 1.4));
       const sp = tileToIso(stx, sty);
       const tw = 0.35 + 0.65 * Math.abs(Math.sin(timeSec * 1.9 + i * 1.7));
       ctx.fillStyle = `rgba(255, 248, 214, ${tw * 0.72})`;
@@ -232,9 +373,9 @@ export function drawPoolDynamic(
 
   // Day sun glint sparkles
   if (tod === 'day' && weather === 'clear') {
-    for (let i = 0; i < 10; i++) {
-      const sx = x + 1.1 + ((i * 1.93) % (w - 2.0));
-      const sy = y + 1.0 + ((i * 2.17) % (h - 2.0));
+    for (let i = 0; i < 9; i++) {
+      const sx = x + 0.9 + ((i * 1.73) % Math.max(1, w - 1.8));
+      const sy = y + 0.9 + ((i * 1.97) % Math.max(1, h - 1.8));
       const sp = tileToIso(sx, sy);
       const tw = Math.max(0, Math.sin(timeSec * 2.8 + i * 2.3));
       if (tw > 0.55) {
@@ -250,20 +391,20 @@ export function drawPoolDynamic(
     ctx.lineWidth = 1.2;
     for (let i = 0; i < 8; i++) {
       const t = (timeSec * 2.4 + i * 0.43) % 1;
-      const rx = x + 0.8 + ((i * 1.61 + Math.floor(timeSec + i) * 0.7) % (w - 1.6));
-      const ry = y + 0.8 + ((i * 2.07 + Math.floor(timeSec + i) * 0.9) % (h - 1.6));
+      const rx = x + 0.7 + ((i * 1.51 + Math.floor(timeSec + i) * 0.7) % Math.max(1, w - 1.4));
+      const ry = y + 0.7 + ((i * 1.87 + Math.floor(timeSec + i) * 0.9) % Math.max(1, h - 1.4));
       const rp = tileToIso(rx, ry);
       ctx.save();
       ctx.globalAlpha = 1 - t;
       ctx.beginPath();
-      ctx.ellipse(rp.x, rp.y, 3 + t * 13, (3 + t * 13) * 0.44, 0, 0, Math.PI * 2);
+      ctx.ellipse(rp.x, rp.y, 3 + t * 12, (3 + t * 12) * 0.44, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
   }
 
-  // Cozy floating yellow rubber ducky bobbing gently in the north corner
-  const duckIso = tileToIso(x + 5.6, y + 1.8);
+  // Cozy floating yellow rubber ducky bobbing gently in the north-east corner
+  const duckIso = tileToIso(x + w - 1.4, y + 1.6);
   const duckBob = Math.sin(timeSec * 2.6) * 2;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
   ctx.beginPath();
@@ -282,7 +423,7 @@ export function drawPoolDynamic(
   ctx.fillRect(Math.round(duckIso.x + 5), Math.round(duckIso.y - 7 + duckBob), 2, 2);
 
   // Subtle tile inner border line
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(p1.x, p1.y);
@@ -294,23 +435,99 @@ export function drawPoolDynamic(
 
   ctx.restore();
 
-  // Winter / Snow onsen warm steam mist rising smoothly over the pool!
+  // Winter / Snow onsen warm steam mist rising smoothly over the heated cantilevered pool!
   if (weather === 'snow') {
     ctx.save();
     for (let i = 0; i < 6; i++) {
       const cycle = (timeSec * 0.42 + i * 0.55) % 1;
-      const sx = x + 1.2 + ((i * 1.4) % (w - 2.2));
-      const sy = y + 1.6 + ((i * 1.9) % (h - 2.8));
+      const sx = x + 1.0 + ((i * 1.25) % Math.max(1, w - 2.0));
+      const sy = y + 1.2 + ((i * 1.65) % Math.max(1, h - 2.4));
       const sp = tileToIso(sx, sy);
-      const lift = cycle * 34;
-      const alpha = Math.sin(cycle * Math.PI) * 0.34;
+      const lift = cycle * 36;
+      const alpha = Math.sin(cycle * Math.PI) * 0.36;
       ctx.fillStyle = `rgba(250, 254, 255, ${alpha.toFixed(3)})`;
       ctx.beginPath();
-      ctx.ellipse(sp.x + Math.sin(timeSec * 1.1 + i) * 10, sp.y - lift, 28 + cycle * 16, 13 + cycle * 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(sp.x + Math.sin(timeSec * 1.1 + i) * 10, sp.y - lift, 26 + cycle * 15, 12 + cycle * 7, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
+}
+
+/**
+ * Draw the front-side frameless transparent tempered glass infinity walls (SE & SW)
+ * of the 4F cantilevered pool, Y-sorted in front of swimmers.
+ */
+export function drawCantileverPoolFrontGlass(
+  ctx: CanvasRenderingContext2D,
+  tod: TimeOfDay,
+  timeSec: number
+): void {
+  const { x, y, w, h } = POOL_4F_RECT;
+  const rim = 0.32;
+  const r2 = tileToIso(x + w + rim, y - rim);
+  const r3 = tileToIso(x + w + rim, y + h + rim);
+  const r4 = tileToIso(x - rim, y + h + rim);
+  const glassH = 26;
+
+  ctx.save();
+  const glassTint =
+    tod === 'night'
+      ? 'rgba(135, 224, 255, 0.22)'
+      : tod === 'dusk'
+        ? 'rgba(255, 228, 214, 0.24)'
+        : 'rgba(205, 245, 255, 0.28)';
+
+  const drawGlassEdge = (a: Vec2, b: Vec2) => {
+    ctx.fillStyle = glassTint;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y - glassH);
+    ctx.lineTo(b.x, b.y - glassH);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(a.x, a.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Diagonal specular glass sheen streaks
+    const shimmer = 0.22 + 0.1 * Math.sin(timeSec * 1.8);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${shimmer})`;
+    ctx.lineWidth = 4;
+    for (let s = 1; s <= 3; s++) {
+      const t = s / 4;
+      const sx = a.x + (b.x - a.x) * t;
+      const sy = a.y + (b.y - a.y) * t;
+      ctx.beginPath();
+      ctx.moveTo(sx - 6, sy - glassH + 3);
+      ctx.lineTo(sx + 6, sy - 3);
+      ctx.stroke();
+    }
+
+    // Polished top glass edge highlight
+    ctx.strokeStyle = 'rgba(240, 252, 255, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y - glassH);
+    ctx.lineTo(b.x, b.y - glassH);
+    ctx.stroke();
+
+    // Brushed stainless steel base spigots
+    ctx.fillStyle = '#94a3b8';
+    for (const t of [0.15, 0.5, 0.85]) {
+      const px = a.x + (b.x - a.x) * t;
+      const py = a.y + (b.y - a.y) * t;
+      ctx.fillRect(Math.round(px - 2.5), Math.round(py - 5), 5, 6);
+    }
+  };
+
+  drawGlassEdge(r4, r3);
+  drawGlassEdge(r3, r2);
+
+  // Corner chrome glass clamp brackets
+  ctx.fillStyle = '#cbd5e1';
+  for (const pt of [r2, r3, r4]) {
+    ctx.fillRect(Math.round(pt.x - 2), Math.round(pt.y - glassH), 4, glassH);
+  }
+  ctx.restore();
 }
 
 /**

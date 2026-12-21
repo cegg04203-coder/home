@@ -51,6 +51,7 @@ import {
   drawBathShower,
   drawBathVanity,
   drawBathrobeRack,
+  drawCantileverPoolFrontGlass,
   drawHinokiTub,
   drawHinokiTubFrontRim,
   drawLaundryBasket,
@@ -62,6 +63,20 @@ import {
   drawPoolUmbrella,
   drawSwimRing,
 } from './bathPoolRenderer';
+import {
+  drawCellarWorkbench,
+  drawGymDumbbellRack,
+  drawGymKettlebells,
+  drawGymPullupBar,
+  drawGymScreen,
+  drawGymSideCabinet,
+  drawGymSquatRack,
+  drawGymTreadmill,
+  drawGymYogaMat,
+  drawStudyReadingLamp,
+  drawVintageGreenBookshelf,
+  drawWineBarrel,
+} from './gymRenderer';
 import { getFloorMap, isPointInPool, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { getChristmasFestivalPhase, isChristmasActive, type FestivalPhase } from '../systems/calendar';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
@@ -399,48 +414,22 @@ export class VillaRenderer {
       this.spawnShootingStar();
     }
 
-    // 4F cozy hinoki tub rising white steam + soaking bubbles + pool walk ripples/splashes!
+    // 4F pool walk ripples/splashes + gym workout sweat sparkles!
     if (currentFloor === 4) {
-      if (Math.random() < dt * 2.8) {
-        const tubIso = tileToIso(5.8, 8.2);
-        this.particles.push({
-          x: tubIso.x + (Math.random() - 0.5) * 64,
-          y: tubIso.y - 20 + (Math.random() - 0.5) * 10,
-          vx: (Math.random() - 0.5) * 8,
-          vy: -14 - Math.random() * 10,
-          life: 0,
-          maxLife: 2.2 + Math.random() * 0.8,
-          kind: 'steam',
-          size: 7 + Math.random() * 6,
-        });
-      }
-      if (this.showerOn4F && Math.random() < dt * 1.6) {
-        const shIso = tileToIso(2.0, 6.4);
-        this.particles.push({
-          x: shIso.x + (Math.random() - 0.5) * 26,
-          y: shIso.y - 24,
-          vx: (Math.random() - 0.5) * 6,
-          vy: -12 - Math.random() * 6,
-          life: 0,
-          maxLife: 1.8,
-          kind: 'steam',
-          size: 6 + Math.random() * 5,
-        });
-      }
+      const nowMs = Date.now();
       for (const p of players) {
         if (p.floor !== 4) continue;
-        const inTub = p.inBath || p.seatId === 'f4_tub_left' || p.seatId === 'f4_tub_right';
-        if (inTub && Math.random() < dt * 2.2) {
+        if (p.workoutUntil && nowMs < p.workoutUntil && Math.random() < dt * 4.2) {
           const iso = tileToIso(p.x, p.y);
           this.particles.push({
-            x: iso.x + (Math.random() - 0.5) * 22,
-            y: iso.y - 52 + (Math.random() - 0.5) * 8,
-            vx: (Math.random() - 0.5) * 12,
-            vy: -20 - Math.random() * 12,
+            x: iso.x + (Math.random() - 0.5) * 20,
+            y: iso.y - 54 + (Math.random() - 0.5) * 8,
+            vx: (Math.random() - 0.5) * 26,
+            vy: -18 - Math.random() * 14,
             life: 0,
-            maxLife: 1.4 + Math.random() * 0.5,
+            maxLife: 0.75 + Math.random() * 0.35,
             kind: 'bubble',
-            size: 3.5 + Math.random() * 2.5,
+            size: 2.6 + Math.random() * 1.8,
           });
         }
         const wading = p.inPool || isPointInPool(4, p.x, p.y);
@@ -583,6 +572,12 @@ export class VillaRenderer {
       if (map.isBasement) {
         this.drawBasementWallSconces(ctx, timeSec);
       }
+      if (floor === 2) {
+        this.drawBedroomWallSconces(ctx, world, timeSec);
+      }
+      if (floor === 4) {
+        this.drawGymLinearLights(ctx, world.timeOfDay, timeSec);
+      }
       for (const win of map.windows) {
         this.drawPanoramicWindow(ctx, win.wall, win.start, win.end, world, timeSec);
       }
@@ -719,6 +714,30 @@ export class VillaRenderer {
             box = drawPoolSideTable(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'planter_box') {
             box = drawPlanterBox(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_squat_rack') {
+            box = drawGymSquatRack(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_dumbbell_rack') {
+            box = drawGymDumbbellRack(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_pullup_bar') {
+            box = drawGymPullupBar(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_treadmill') {
+            box = drawGymTreadmill(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_kettlebells') {
+            box = drawGymKettlebells(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_yoga_mat') {
+            box = drawGymYogaMat(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_side_cabinet') {
+            box = drawGymSideCabinet(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'gym_screen') {
+            box = drawGymScreen(ctx, iso);
+          } else if (furn.spriteKey === 'wine_barrel') {
+            box = drawWineBarrel(ctx, iso, Boolean(furn.flipX));
+          } else if (furn.spriteKey === 'cellar_workbench') {
+            box = drawCellarWorkbench(ctx, iso);
+          } else if (furn.spriteKey === 'vintage_green_bookshelf') {
+            box = drawVintageGreenBookshelf(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'study_reading_lamp') {
+            box = drawStudyReadingLamp(ctx, iso, timeSec);
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
             // Subtle festive pine garland on 1F living room fireplace mantel when Christmas is active!
@@ -877,12 +896,22 @@ export class VillaRenderer {
       });
     }
 
-    // Balcony / Stargazing Terrace balustrade railing on 2F, 3F & 4F
+    // Balcony / Stargazing Terrace balustrade railing on 2F, 3F & cantilevered glass walls on 4F
     if (map.hasBalconyRailing) {
-      const railStartY = floor === 4 ? 5.6 : floor === 3 ? 9.0 : 15.2;
+      const railStartY = floor === 3 ? 9.0 : 15.2;
       drawQueue.push({
         footY: tileToIso(23.2, 23.2).y + 20,
         draw: () => this.drawBalconyRailing(ctx, railStartY),
+      });
+    }
+    if (floor === 4) {
+      drawQueue.push({
+        footY: tileToIso(21.4, 15.4).y + 18,
+        draw: () => drawCantileverPoolFrontGlass(ctx, world.timeOfDay, timeSec),
+      });
+      drawQueue.push({
+        footY: tileToIso(19.2, 21.0).y + 20,
+        draw: () => this.drawCantileverDeckGlassRailing(ctx, world.timeOfDay),
       });
     }
 
@@ -915,6 +944,9 @@ export class VillaRenderer {
     }
     if (map.hasStringLights) {
       this.drawTerraceStringLights(ctx, timeSec, world.timeOfDay, xmasOn, floor === 4 ? 5.8 : 9.2);
+      if (floor === 3) {
+        this.drawAtticIndoorStringLights(ctx, timeSec, world.timeOfDay);
+      }
     } else if (floor === 2 && xmasOn) {
       this.drawBalconyHolidayLights(ctx, timeSec, world.timeOfDay);
     }
@@ -1101,18 +1133,73 @@ export class VillaRenderer {
     const left = tileToIso(0, MAP_ROWS);
     const right = tileToIso(MAP_COLS, 0);
 
-    // Rich wall tones per floor (warm moody espresso-terracotta for private B1 cellar, serene hinoki cream for 4F spa!)
-    const plasterL = map.isBasement ? '#715546' : map.floor === 4 ? '#f2eadb' : map.floor === 3 ? '#e8dac2' : '#efe2cc';
-    const plasterR = map.isBasement ? '#7c5f4e' : map.floor === 4 ? '#f6efe2' : map.floor === 3 ? '#efe2cb' : '#f5ebd8';
-    const wainscotL = map.isBasement ? '#4b3324' : map.floor === 4 ? '#c99b68' : map.floor === 3 ? '#a97748' : '#c3905e';
-    const wainscotR = map.isBasement ? '#563b2a' : map.floor === 4 ? '#d4a673' : map.floor === 3 ? '#b78452' : '#ce9b67';
+    // Rich distinct wall palettes per floor:
+    // B1: Retro dark-red brick cellar | 1F: Warm cream & honey oak | 2F: Sage Green & deep walnut | 3F: Boho linen & pale pine | 4F: Cool light-grey micro-cement & charcoal aluminum
+    const plasterL = map.isBasement
+      ? '#6d342d'
+      : map.floor === 4
+        ? '#d5dae2'
+        : map.floor === 3
+          ? '#eee4d3'
+          : map.floor === 2
+            ? '#94a892'
+            : '#f3e9d6';
+    const plasterR = map.isBasement
+      ? '#793b33'
+      : map.floor === 4
+        ? '#dfe4ec'
+        : map.floor === 3
+          ? '#f5ede0'
+          : map.floor === 2
+            ? '#a0b59e'
+            : '#f8f0e2';
+    const wainscotL = map.isBasement
+      ? '#3a241f'
+      : map.floor === 4
+        ? '#313742'
+        : map.floor === 3
+          ? '#c7b296'
+          : map.floor === 2
+            ? '#5b3c27'
+            : '#c69360';
+    const wainscotR = map.isBasement
+      ? '#442b25'
+      : map.floor === 4
+        ? '#3b424f'
+        : map.floor === 3
+          ? '#d3c0a5'
+          : map.floor === 2
+            ? '#68462f'
+            : '#d29f6c';
+    const trimL = map.isBasement
+      ? '#2b1814'
+      : map.floor === 4
+        ? '#222730'
+        : map.floor === 2
+          ? '#462d1c'
+          : '#8e613a';
+    const trimR = map.isBasement
+      ? '#341d18'
+      : map.floor === 4
+        ? '#292f3a'
+        : map.floor === 2
+          ? '#523522'
+          : '#9b6b40';
 
-    this.drawWallPlane(ctx, top, left, plasterL, wainscotL, map.isBasement ? '#3b261a' : '#8e613a', '#352014');
-    this.drawWallPlane(ctx, top, right, plasterR, wainscotR, map.isBasement ? '#442c1e' : '#9b6b40', '#352014');
+    this.drawWallPlane(ctx, top, left, plasterL, wainscotL, trimL, '#281a14', map.isBasement, map.floor === 4);
+    this.drawWallPlane(ctx, top, right, plasterR, wainscotR, trimR, '#281a14', map.isBasement, map.floor === 4);
 
-    // Deep warm timber ceiling crown bevel on top of back walls (tall enough to hide top void!)
+    // Ceiling crown bevel customized per floor style
     const crownH = 34;
-    ctx.fillStyle = map.isBasement ? '#3d271a' : '#5c3c24';
+    ctx.fillStyle = map.isBasement
+      ? '#361f1a'
+      : map.floor === 4
+        ? '#2a303b'
+        : map.floor === 2
+          ? '#473020'
+          : map.floor === 3
+            ? '#7d6246'
+            : '#5c3c24';
     ctx.beginPath();
     ctx.moveTo(top.x, top.y - WALL_HEIGHT - crownH);
     ctx.lineTo(right.x, right.y - WALL_HEIGHT - crownH);
@@ -1121,7 +1208,15 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = map.isBasement ? '#301e14' : '#4a2f1c';
+    ctx.fillStyle = map.isBasement
+      ? '#2a1814'
+      : map.floor === 4
+        ? '#212630'
+        : map.floor === 2
+          ? '#3b2619'
+          : map.floor === 3
+            ? '#6a5239'
+            : '#4a2f1c';
     ctx.beginPath();
     ctx.moveTo(top.x, top.y - WALL_HEIGHT - crownH);
     ctx.lineTo(left.x, left.y - WALL_HEIGHT - crownH);
@@ -1136,6 +1231,12 @@ export class VillaRenderer {
     if (map.floor === 2) {
       this.drawGalleryWallFrames(ctx, world.paintings);
     }
+    if (map.floor === 3) {
+      this.drawAtticRaftersAndTapestry(ctx);
+    }
+    if (map.floor === 4) {
+      this.drawGymMirrorWall(ctx);
+    }
   }
 
   private drawWallPlane(
@@ -1145,9 +1246,11 @@ export class VillaRenderer {
     plasterColor: string,
     wainscotColor: string,
     trimColor: string,
-    outlineColor: string
+    outlineColor: string,
+    isBrick = false,
+    isMicrocement = false
   ): void {
-    const wainscotH = 66;
+    const wainscotH = isMicrocement ? 32 : 66;
     ctx.fillStyle = plasterColor;
     ctx.beginPath();
     ctx.moveTo(pA.x, pA.y - WALL_HEIGHT);
@@ -1157,16 +1260,80 @@ export class VillaRenderer {
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(138, 96, 56, 0.16)';
-    ctx.lineWidth = 2;
-    for (let i = 1; i < 6; i++) {
-      const t = i / 6;
-      const bx = pA.x + (pB.x - pA.x) * t;
-      const by = pA.y + (pB.y - pA.y) * t;
+    if (isBrick) {
+      // Procedural isometric red-brick courses for B1 cellar!
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(bx, by - WALL_HEIGHT);
-      ctx.lineTo(bx, by);
-      ctx.stroke();
+      ctx.moveTo(pA.x, pA.y - WALL_HEIGHT);
+      ctx.lineTo(pB.x, pB.y - WALL_HEIGHT);
+      ctx.lineTo(pB.x, pB.y - wainscotH);
+      ctx.lineTo(pA.x, pA.y - wainscotH);
+      ctx.closePath();
+      ctx.clip();
+
+      const rows = 9;
+      const rowH = (WALL_HEIGHT - wainscotH) / rows;
+      ctx.strokeStyle = 'rgba(42, 20, 16, 0.42)';
+      ctx.lineWidth = 1.2;
+      for (let r = 0; r <= rows; r++) {
+        const yOff = wainscotH + r * rowH;
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y - yOff);
+        ctx.lineTo(pB.x, pB.y - yOff);
+        ctx.stroke();
+
+        // Staggered brick vertical mortar joints + varied brick tint blocks
+        const cols = 18;
+        for (let c = 0; c < cols; c++) {
+          const t = (c + (r % 2 === 0 ? 0 : 0.5)) / cols;
+          if (t <= 0 || t >= 1) continue;
+          const bx = pA.x + (pB.x - pA.x) * t;
+          const by = pA.y + (pB.y - pA.y) * t - yOff;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx, by - rowH);
+          ctx.stroke();
+          if ((c * 7 + r * 3) % 5 === 0) {
+            const t2 = Math.min(1, t + 1 / cols);
+            const bx2 = pA.x + (pB.x - pA.x) * t2;
+            const by2 = pA.y + (pB.y - pA.y) * t2 - yOff;
+            ctx.fillStyle = (c + r) % 2 === 0 ? 'rgba(145, 58, 44, 0.25)' : 'rgba(54, 22, 18, 0.22)';
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx2, by2);
+            ctx.lineTo(bx2, by2 - rowH);
+            ctx.lineTo(bx, by - rowH);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    } else if (isMicrocement) {
+      // Subtle architectural concrete formwork panel seams for 4F modern gym
+      ctx.strokeStyle = 'rgba(90, 102, 120, 0.16)';
+      ctx.lineWidth = 1.5;
+      for (let i = 1; i < 8; i++) {
+        const t = i / 8;
+        const bx = pA.x + (pB.x - pA.x) * t;
+        const by = pA.y + (pB.y - pA.y) * t;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - WALL_HEIGHT);
+        ctx.lineTo(bx, by - wainscotH);
+        ctx.stroke();
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(138, 96, 56, 0.16)';
+      ctx.lineWidth = 2;
+      for (let i = 1; i < 6; i++) {
+        const t = i / 6;
+        const bx = pA.x + (pB.x - pA.x) * t;
+        const by = pA.y + (pB.y - pA.y) * t;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - WALL_HEIGHT);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      }
     }
 
     ctx.fillStyle = wainscotColor;
@@ -1547,16 +1714,242 @@ export class VillaRenderer {
     });
   }
 
+  /** 2F 主卧暖光床头壁灯（与床头灯开关联动） */
+  private drawBedroomWallSconces(ctx: CanvasRenderingContext2D, world: WorldSyncState, timeSec: number): void {
+    const lamps = [
+      { ty: 7.4, on: world.bedsideLamps.left, phase: 0.4 },
+      { ty: 12.2, on: world.bedsideLamps.right, phase: 2.1 },
+    ];
+    for (const lp of lamps) {
+      const p = tileToIso(0, lp.ty);
+      const wx = p.x + 2;
+      const wy = p.y - 98;
+      if (lp.on) {
+        const fl = 0.92 + Math.sin(timeSec * 3.8 + lp.phase) * 0.08;
+        const g = ctx.createRadialGradient(wx, wy, 2, wx, wy, 34 * fl);
+        g.addColorStop(0, 'rgba(255, 230, 158, 0.56)');
+        g.addColorStop(1, 'rgba(255, 198, 108, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 34 * fl, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Brass arm + pleated fabric sconce shade
+      ctx.fillStyle = '#c59846';
+      ctx.fillRect(Math.round(wx - 2), Math.round(wy + 3), 4, 8);
+      ctx.fillStyle = lp.on ? '#fff2c6' : '#d8cdb8';
+      ctx.beginPath();
+      ctx.moveTo(wx - 7, wy + 3);
+      ctx.lineTo(wx - 4, wy - 7);
+      ctx.lineTo(wx + 4, wy - 7);
+      ctx.lineTo(wx + 7, wy + 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  /** 3F 阁楼坡顶木梁、星空暗纹纱帘与波西米亚彩色编织挂毯 */
+  private drawAtticRaftersAndTapestry(ctx: CanvasRenderingContext2D): void {
+    // 1. Sloped attic timber roof rafters along both walls
+    const leftTop = tileToIso(0, 0);
+    const leftEnd = tileToIso(0, MAP_ROWS);
+    const rightEnd = tileToIso(MAP_COLS, 0);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(118, 86, 56, 0.52)';
+    ctx.lineWidth = 5;
+    for (let i = 1; i < 6; i++) {
+      const t = i / 6;
+      const lx = leftTop.x + (leftEnd.x - leftTop.x) * t;
+      const ly = leftTop.y + (leftEnd.y - leftTop.y) * t;
+      ctx.beginPath();
+      ctx.moveTo(lx, ly - WALL_HEIGHT - 12);
+      ctx.lineTo(lx + 24, ly - WALL_HEIGHT + 28);
+      ctx.stroke();
+
+      const rx = leftTop.x + (rightEnd.x - leftTop.x) * t;
+      const ry = leftTop.y + (rightEnd.y - leftTop.y) * t;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - WALL_HEIGHT - 12);
+      ctx.lineTo(rx - 24, ry - WALL_HEIGHT + 28);
+      ctx.stroke();
+    }
+
+    // 2. Colorful Bohemian woven macramé tapestry on left wall (above fireplace / reading nook)
+    const tapBase = tileToIso(0, 14.5);
+    ctx.save();
+    ctx.translate(tapBase.x + 12, tapBase.y - 108);
+    ctx.transform(1, -0.5, 0, 1, 0, 0);
+    // Wooden hanging dowel
+    ctx.fillStyle = '#7c5332';
+    ctx.fillRect(-34, -26, 68, 4);
+    // Cream woven textile base
+    ctx.fillStyle = '#f5ead6';
+    ctx.fillRect(-28, -22, 56, 48);
+    // Terracotta, mustard & indigo geometric boho bands
+    ctx.fillStyle = '#c85a44';
+    ctx.fillRect(-28, -16, 56, 8);
+    ctx.fillStyle = '#384c6e';
+    ctx.fillRect(-28, -4, 56, 10);
+    ctx.fillStyle = '#e0a943';
+    for (let d = -20; d <= 20; d += 10) {
+      ctx.beginPath();
+      ctx.moveTo(d, -3);
+      ctx.lineTo(d + 4, 1);
+      ctx.lineTo(d, 5);
+      ctx.lineTo(d - 4, 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#5f8772';
+    ctx.fillRect(-28, 10, 56, 7);
+    // Bottom macramé tassels
+    ctx.strokeStyle = '#d49a6a';
+    ctx.lineWidth = 2;
+    for (let x = -24; x <= 24; x += 6) {
+      ctx.beginPath();
+      ctx.moveTo(x, 26);
+      ctx.lineTo(x, 34);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. Starry sheer curtain swag near 3F right sky window
+    const c1 = tileToIso(13.6, 0);
+    const c2 = tileToIso(22.6, 0);
+    ctx.strokeStyle = 'rgba(62, 76, 128, 0.45)';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(c1.x, c1.y - WALL_HEIGHT + 12);
+    ctx.quadraticCurveTo((c1.x + c2.x) * 0.5, (c1.y + c2.y) * 0.5 - WALL_HEIGHT + 34, c2.x, c2.y - WALL_HEIGHT + 12);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** 4F 现代健身房全景落地镜墙（左侧墙整面玻璃镜） */
+  private drawGymMirrorWall(ctx: CanvasRenderingContext2D): void {
+    const p1 = tileToIso(0, 3.0);
+    const p2 = tileToIso(0, 20.6);
+    const bottomOff = 14;
+    const topOff = WALL_HEIGHT - 16;
+
+    ctx.save();
+    // Sleek matte-black outer aluminum frame
+    ctx.fillStyle = '#1f242c';
+    ctx.beginPath();
+    ctx.moveTo(p1.x - 2, p1.y - topOff - 3);
+    ctx.lineTo(p2.x + 2, p2.y - topOff - 3);
+    ctx.lineTo(p2.x + 2, p2.y - bottomOff + 3);
+    ctx.lineTo(p1.x - 2, p1.y - bottomOff + 3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Clip to mirror glass pane
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y - topOff);
+    ctx.lineTo(p2.x, p2.y - topOff);
+    ctx.lineTo(p2.x, p2.y - bottomOff);
+    ctx.lineTo(p1.x, p1.y - bottomOff);
+    ctx.closePath();
+    ctx.clip();
+
+    // Cool crisp silvery-blue mirror gradient
+    const minY = Math.min(p1.y, p2.y) - topOff;
+    const maxY = Math.max(p1.y, p2.y) - bottomOff;
+    const grad = ctx.createLinearGradient(p1.x, minY, p2.x, maxY);
+    grad.addColorStop(0, '#c8dce8');
+    grad.addColorStop(0.35, '#e6f2f8');
+    grad.addColorStop(0.68, '#bfd5e3');
+    grad.addColorStop(1, '#dcebf3');
+    ctx.fillStyle = grad;
+    ctx.fillRect(Math.min(p1.x, p2.x) - 10, minY - 10, Math.abs(p2.x - p1.x) + 20, maxY - minY + 30);
+
+    // Subtle reflected gym floor charcoal band along lower mirror edge
+    ctx.fillStyle = 'rgba(42, 50, 62, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y - bottomOff - 36);
+    ctx.lineTo(p2.x, p2.y - bottomOff - 36);
+    ctx.lineTo(p2.x, p2.y - bottomOff);
+    ctx.lineTo(p1.x, p1.y - bottomOff);
+    ctx.closePath();
+    ctx.fill();
+
+    // Diagonal bright white glass reflection streaks
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 10;
+    for (let i = 0; i < 6; i++) {
+      const t = (i + 0.4) / 6;
+      const gx = p1.x + (p2.x - p1.x) * t;
+      const gy = p1.y + (p2.y - p1.y) * t;
+      ctx.beginPath();
+      ctx.moveTo(gx - 28, gy - topOff);
+      ctx.lineTo(gx + 18, gy - bottomOff);
+      ctx.stroke();
+    }
+
+    // Vertical mirror panel seam dividers (5 panoramic mirror panels)
+    ctx.strokeStyle = 'rgba(30, 38, 48, 0.42)';
+    ctx.lineWidth = 2;
+    for (let i = 1; i < 5; i++) {
+      const t = i / 5;
+      const sx = p1.x + (p2.x - p1.x) * t;
+      const sy = p1.y + (p2.y - p1.y) * t;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - topOff);
+      ctx.lineTo(sx, sy - bottomOff);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** 4F 健身房冷白线性顶灯（墙顶 LED 灯带） */
+  private drawGymLinearLights(ctx: CanvasRenderingContext2D, tod: TimeOfDay, timeSec: number): void {
+    const p1 = tileToIso(0, 2.5);
+    const p2 = tileToIso(0, 21.0);
+    const p3 = tileToIso(2.0, 0);
+    const p4 = tileToIso(9.5, 0);
+    const intensity = tod === 'night' ? 0.96 : tod === 'dusk' ? 0.85 : 0.7;
+    const pulse = 0.96 + Math.sin(timeSec * 2.2) * 0.04;
+
+    const drawStrip = (a: Vec2, b: Vec2) => {
+      // Soft cool-white LED glow halo
+      ctx.strokeStyle = `rgba(210, 242, 255, ${(0.34 * intensity * pulse).toFixed(3)})`;
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - WALL_HEIGHT + 6);
+      ctx.lineTo(b.x, b.y - WALL_HEIGHT + 6);
+      ctx.stroke();
+
+      // Crisp LED tube core
+      ctx.strokeStyle = `rgba(244, 252, 255, ${(0.95 * intensity).toFixed(3)})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - WALL_HEIGHT + 6);
+      ctx.lineTo(b.x, b.y - WALL_HEIGHT + 6);
+      ctx.stroke();
+    };
+
+    ctx.save();
+    drawStrip(p1, p2);
+    drawStrip(p3, p4);
+    ctx.restore();
+  }
+
   private drawInteriorFloors(
     ctx: CanvasRenderingContext2D,
     map: FloorMapConfig,
     world: WorldSyncState,
     timeSec: number
   ): void {
-    const { wood, agedWood, kitchen, balcony } = this.assets.tiles;
+    const { wood, agedWood, slateStone, walnutWood, paleDriftwood, gymRubber, kitchen, balcony } = this.assets.tiles;
 
     for (let tx = 0; tx < MAP_COLS; tx++) {
       for (let ty = 0; ty < MAP_ROWS; ty++) {
+        // On 4F, leave the cantilevered sky abyss open so sky/clouds/treetops show beneath the pool!
+        if (map.floor === 4 && tx >= 14.5 && ty >= 5.2) {
+          const inSunDeck = tx <= 19.2 && ty >= 15.6 && ty <= 21.0;
+          if (!inSunDeck) continue;
+        }
+
         const iso = tileToIso(tx, ty);
         const dx = Math.round(iso.x - TILE_W * 0.5);
         const dy = Math.round(iso.y);
@@ -1566,6 +1959,14 @@ export class VillaRenderer {
           if (tx >= z.x && tx < z.x + z.w && ty >= z.y && ty < z.y + z.h) {
             if (z.kind === 'aged_wood') {
               tileCanvas = agedWood[(tx * 5 + ty * 3) % agedWood.length];
+            } else if (z.kind === 'slate_stone') {
+              tileCanvas = slateStone[(tx * 3 + ty * 5) % slateStone.length];
+            } else if (z.kind === 'walnut_wood') {
+              tileCanvas = walnutWood[(tx * 3 + ty * 7) % walnutWood.length];
+            } else if (z.kind === 'pale_driftwood') {
+              tileCanvas = paleDriftwood[(tx * 5 + ty * 3) % paleDriftwood.length];
+            } else if (z.kind === 'gym_rubber') {
+              tileCanvas = gymRubber[(tx * 3 + ty * 5) % gymRubber.length];
             } else if (z.kind === 'kitchen_tile' || z.kind === 'bath_tile') {
               tileCanvas = kitchen[(tx + ty) & 1];
             } else if (z.kind === 'balcony_deck') {
@@ -1575,7 +1976,7 @@ export class VillaRenderer {
         }
         ctx.drawImage(tileCanvas, dx, dy);
 
-        const balconyStartY = map.floor === 4 ? 5.6 : map.floor === 3 ? 9 : 15;
+        const balconyStartY = map.floor === 4 ? 5.2 : map.floor === 3 ? 9 : 15;
         if ((map.floor === 2 || map.floor === 3 || map.floor === 4) && tx >= 12.5 && ty >= balconyStartY) {
           if (world.weather === 'snow') {
             ctx.fillStyle = 'rgba(244, 250, 255, 0.25)';
@@ -1597,6 +1998,11 @@ export class VillaRenderer {
       }
     }
 
+    // 4F modern gym athletic floor zone markings & glass sliding door threshold!
+    if (map.floor === 4) {
+      this.drawGymFloorMarkings(ctx);
+    }
+
     for (const z of map.zones) {
       if (z.kind.startsWith('rug_') || z.kind === 'gallery_runner') {
         this.drawCozyRug(ctx, z);
@@ -1604,7 +2010,81 @@ export class VillaRenderer {
     }
   }
 
+  /** 4F 健身房地面分区线（力量区 / 伸展区）与阳台落地玻璃推拉门轨道 */
+  private drawGymFloorMarkings(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    // Subtle cyan/white functional zone boundary lines on charcoal rubber mat
+    ctx.strokeStyle = 'rgba(120, 215, 240, 0.28)';
+    ctx.lineWidth = 2;
+    const drawLine = (x1: number, y1: number, x2: number, y2: number) => {
+      const a = tileToIso(x1, y1);
+      const b = tileToIso(x2, y2);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    };
+    // Strength lifting zone box around squat rack & dumbbell area
+    drawLine(1.2, 5.0, 10.8, 5.0);
+    drawLine(10.8, 5.0, 10.8, 12.8);
+    drawLine(1.2, 12.8, 10.8, 12.8);
+    // Cardio / Yoga lane divider
+    ctx.strokeStyle = 'rgba(226, 236, 246, 0.22)';
+    ctx.setLineDash([6, 6]);
+    drawLine(4.6, 13.4, 4.6, 21.4);
+    ctx.setLineDash([]);
+
+    // Sleek black aluminum sliding glass door threshold track along x = 12.4
+    const t1 = tileToIso(12.4, 5.2);
+    const t2 = tileToIso(12.4, 21.2);
+    ctx.strokeStyle = '#1e242d';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(t1.x, t1.y);
+    ctx.lineTo(t2.x, t2.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(t1.x + 1, t1.y);
+    ctx.lineTo(t2.x + 1, t2.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawCozyRug(ctx: CanvasRenderingContext2D, zone: FloorZoneRect): void {
+    if (zone.kind === 'rug_round_bedroom') {
+      // 2F Forest-Walnut Bedroom: true isometric circular woven rug!
+      const center = tileToIso(zone.x + zone.w * 0.5, zone.y + zone.h * 0.5);
+      const rx = 148;
+      const ry = 74;
+      ctx.save();
+      ctx.fillStyle = 'rgba(35, 22, 12, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y + 4, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7e9479';
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f2e9d8';
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, rx * 0.88, ry * 0.88, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#b99664';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(126, 148, 121, 0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, rx * 0.48, ry * 0.48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     const p1 = tileToIso(zone.x, zone.y);
     const p2 = tileToIso(zone.x + zone.w, zone.y);
     const p3 = tileToIso(zone.x + zone.w, zone.y + zone.h);
@@ -2835,9 +3315,27 @@ export class VillaRenderer {
           targetCtx.drawImage(posesSheet, col * cw, 0, cw, ch, dx, dy, cw, ch);
         }
       } else {
+        const isWorkingOut = Boolean(player.workoutUntil && Date.now() < player.workoutUntil);
         const row = DIR_ROW_INDEX[player.dir] ?? 7;
-        const col = player.pose === 'walk' ? Math.floor(player.walkPhase) % 4 : 0;
-        const bob = player.pose === 'idle' ? Math.sin(timeSec * 3.1) * 0.7 : 0;
+        const col =
+          player.pose === 'walk'
+            ? Math.floor(player.walkPhase) % 4
+            : isWorkingOut && player.workoutKind === 'treadmill'
+              ? Math.floor(timeSec * 12) % 4
+              : 0;
+        let workoutBob = 0;
+        if (isWorkingOut) {
+          if (player.workoutKind === 'pullup') {
+            workoutBob = -8 - Math.abs(Math.sin(timeSec * 5.2)) * 10;
+          } else if (player.workoutKind === 'treadmill') {
+            workoutBob = -Math.abs(Math.sin(timeSec * 12)) * 3.5;
+          } else if (player.workoutKind === 'yoga') {
+            workoutBob = Math.sin(timeSec * 2.2) * 2.2;
+          } else {
+            workoutBob = -Math.abs(Math.sin(timeSec * 6.8)) * 5.5;
+          }
+        }
+        const bob = isWorkingOut ? workoutBob : player.pose === 'idle' ? Math.sin(timeSec * 3.1) * 0.7 : 0;
         const cw = manifest.cellW;
         const ch = manifest.cellH;
         const dx = Math.round(iso.x - cw * 0.5 + offX);
@@ -2855,6 +3353,17 @@ export class VillaRenderer {
           drawSwimRing(targetCtx, iso, timeSec);
         } else {
           targetCtx.drawImage(walkSheet, col * cw, row * ch, cw, ch, dx, dy, cw, ch);
+          if (isWorkingOut) {
+            // Animated flying sweat droplets & energetic strength sparks!
+            const dropPhase = (timeSec * 3.5) % 1;
+            const sx1 = Math.round(iso.x - 14 - dropPhase * 8);
+            const sy1 = Math.round(iso.y - 62 + bob - Math.sin(dropPhase * Math.PI) * 10);
+            const sx2 = Math.round(iso.x + 14 + dropPhase * 8);
+            const sy2 = Math.round(iso.y - 60 + bob - Math.sin(dropPhase * Math.PI) * 8);
+            targetCtx.fillStyle = `rgba(116, 224, 255, ${(1 - dropPhase).toFixed(2)})`;
+            targetCtx.fillRect(sx1, sy1, 3, 4);
+            targetCtx.fillRect(sx2, sy2, 3, 4);
+          }
         }
       }
 
@@ -3181,6 +3690,67 @@ export class VillaRenderer {
 
     drawRailSegment(tileToIso(13.0, 23.8), tileToIso(23.8, 23.8));
     drawRailSegment(tileToIso(23.8, startY), tileToIso(23.8, 23.8));
+  }
+
+  /** 4F 悬挑阳台露台边缘的无框钢化玻璃护栏 */
+  private drawCantileverDeckGlassRailing(ctx: CanvasRenderingContext2D, tod: TimeOfDay): void {
+    const h = 28;
+    const tint = tod === 'night' ? 'rgba(135, 224, 255, 0.2)' : 'rgba(215, 245, 255, 0.26)';
+    const drawGlass = (a: Vec2, b: Vec2) => {
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - h);
+      ctx.lineTo(b.x, b.y - h);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(a.x, a.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(235, 250, 255, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - h);
+      ctx.lineTo(b.x, b.y - h);
+      ctx.stroke();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - 2);
+      ctx.lineTo(b.x, b.y - 2);
+      ctx.stroke();
+    };
+    drawGlass(tileToIso(12.4, 21.0), tileToIso(19.2, 21.0));
+    drawGlass(tileToIso(19.2, 15.6), tileToIso(19.2, 21.0));
+  }
+
+  /** 3F 波西米亚阁楼室内串灯天幕 */
+  private drawAtticIndoorStringLights(ctx: CanvasRenderingContext2D, timeSec: number, tod: TimeOfDay): void {
+    const glowBoost = tod === 'night' ? 1.0 : tod === 'dusk' ? 0.8 : 0.45;
+    const strands: Array<[Vec2, Vec2, number]> = [
+      [tileToIso(1.2, 6.2), tileToIso(11.6, 9.8), 7],
+      [tileToIso(1.4, 13.8), tileToIso(11.4, 17.4), 7],
+    ];
+    for (const [p1, p2, bulbs] of strands) {
+      const h = 88;
+      ctx.strokeStyle = 'rgba(72, 48, 30, 0.5)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y - h);
+      ctx.quadraticCurveTo((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 - h + 18, p2.x, p2.y - h);
+      ctx.stroke();
+      for (let i = 1; i < bulbs; i++) {
+        const t = i / bulbs;
+        const bx = p1.x + (p2.x - p1.x) * t;
+        const sag = 4 * t * (1 - t) * 9;
+        const by = p1.y + (p2.y - p1.y) * t - h + sag;
+        const tw = 0.72 + 0.28 * Math.sin(timeSec * 3.4 + i * 1.6);
+        ctx.fillStyle = `rgba(255, 224, 136, ${0.34 * glowBoost * tw})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = i % 3 === 0 ? '#ffd08a' : '#fff5c8';
+        ctx.fillRect(Math.round(bx - 1.5), Math.round(by - 1.5), 3, 3);
+      }
+    }
   }
 
   private drawTerraceStringLights(

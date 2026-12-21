@@ -26,15 +26,15 @@ export function detectPolaroidSceneName(
   }
   switch (floor) {
     case 0:
-      return isId ? 'B1 Ruang Rahasia' : 'B1 · 暖木地下室';
+      return isId ? 'B1 Gudang Anggur & Bengkel' : 'B1 · 复古红砖酒窖';
     case 1:
       return isId ? '1F Ruang Tamu' : '1F · 暖木客厅';
     case 2:
-      return isId ? '2F Kamar & Galeri' : '2F · 主卧画廊';
+      return isId ? '2F Kamar & Ruang Baca' : '2F · 森系主卧书房';
     case 3:
-      return isId ? '3F Loteng Bintang' : '3F · 星空阁楼';
+      return isId ? '3F Loteng Seni Bintang' : '3F · 星空艺术阁楼';
     case 4:
-      return isId ? '4F Kolam & Kamar Mandi' : '4F · 浴室与泳池露台';
+      return isId ? '4F Gym & Kolam Balkon' : '4F · 健身房与阳台泳池';
     case 'yard':
       return isId ? 'Halaman Villa' : '户外庭院';
     case 'lake':

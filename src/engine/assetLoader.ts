@@ -31,6 +31,10 @@ export interface LoadedAssets {
   tiles: {
     wood: HTMLCanvasElement[];
     agedWood: HTMLCanvasElement[];
+    slateStone: HTMLCanvasElement[];
+    walnutWood: HTMLCanvasElement[];
+    paleDriftwood: HTMLCanvasElement[];
+    gymRubber: HTMLCanvasElement[];
     kitchen: HTMLCanvasElement[];
     balcony: HTMLCanvasElement;
     grass: HTMLCanvasElement;
@@ -228,7 +232,155 @@ function buildProceduralTiles(): LoadedAssets['tiles'] {
     })
   );
 
-  return { wood, agedWood, kitchen, balcony, grass };
+  // 3 dark-grey slate flagstone variations for B1 retro brick cellar & workshop
+  const slatePalettes = [
+    ['#3d4149', '#373b42', '#444952', '#31353c'],
+    ['#3a3e46', '#33373e', '#41464f', '#2e3239'],
+    ['#41454d', '#3a3e46', '#484d56', '#343840'],
+  ];
+  const slateStone = slatePalettes.map((pal, v) =>
+    createIsoDiamondCanvas((ctx) => {
+      ctx.fillStyle = pal[0];
+      ctx.fillRect(0, 0, 64, 32);
+      ctx.fillStyle = pal[1];
+      ctx.fillRect(0, 0, 32, 16);
+      ctx.fillStyle = pal[2];
+      ctx.fillRect(32, 16, 32, 16);
+      ctx.strokeStyle = 'rgba(20, 22, 26, 0.58)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(16, 8);
+      ctx.lineTo(48, 24);
+      ctx.moveTo(48, 8);
+      ctx.lineTo(16, 24);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(200, 210, 220, 0.1)';
+      ctx.fillRect((14 + v * 9) % 52, (9 + v * 5) % 22, 3, 1);
+      ctx.fillRect((38 + v * 7) % 54, (17 + v * 4) % 24, 2, 1);
+      ctx.strokeStyle = 'rgba(18, 20, 24, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(32, 0.5);
+      ctx.lineTo(63.5, 16);
+      ctx.lineTo(32, 31.5);
+      ctx.lineTo(0.5, 16);
+      ctx.closePath();
+      ctx.stroke();
+    })
+  );
+
+  // 3 deep rich walnut plank variations for 2F forest-sage bedroom & study
+  const walnutPalettes = [
+    ['#65442d', '#5c3c26', '#6f4c34', '#523420'],
+    ['#5f3f29', '#563722', '#694730', '#4d301d'],
+    ['#6a4831', '#604029', '#735038', '#563823'],
+  ];
+  const walnutWood = walnutPalettes.map((pal, v) =>
+    createIsoDiamondCanvas((ctx) => {
+      ctx.fillStyle = pal[0];
+      ctx.fillRect(0, 0, 64, 32);
+      for (let i = -2; i < 6; i++) {
+        const offset = i * 16;
+        ctx.fillStyle = pal[(i + v + 8) % pal.length];
+        ctx.beginPath();
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset + 16, 0);
+        ctx.lineTo(offset + 48, 32);
+        ctx.lineTo(offset + 32, 32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(34, 19, 10, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset + 32, 32);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(220, 180, 138, 0.1)';
+        ctx.fillRect((offset + 20 + v * 5) % 58, (i * 7 + 15) % 26, 4, 1);
+      }
+      ctx.strokeStyle = 'rgba(32, 18, 9, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(32, 0.5);
+      ctx.lineTo(63.5, 16);
+      ctx.lineTo(32, 31.5);
+      ctx.lineTo(0.5, 16);
+      ctx.closePath();
+      ctx.stroke();
+    })
+  );
+
+  // 3 distressed pale bleached driftwood plank variations for 3F bohemian art attic
+  const palePalettes = [
+    ['#e2d5be', '#d9cab1', '#eae0cc', '#cfc0a6'],
+    ['#ddd0b8', '#d4c4ab', '#e5dac6', '#cabaa0'],
+    ['#e6dac4', '#dcd0b8', '#efe5d3', '#d2c3aa'],
+  ];
+  const paleDriftwood = palePalettes.map((pal, v) =>
+    createIsoDiamondCanvas((ctx) => {
+      ctx.fillStyle = pal[0];
+      ctx.fillRect(0, 0, 64, 32);
+      for (let i = -2; i < 6; i++) {
+        const offset = i * 16;
+        ctx.fillStyle = pal[(i + v + 8) % pal.length];
+        ctx.beginPath();
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset + 16, 0);
+        ctx.lineTo(offset + 48, 32);
+        ctx.lineTo(offset + 32, 32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(130, 108, 82, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(offset, 0);
+        ctx.lineTo(offset + 32, 32);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 250, 240, 0.28)';
+        ctx.fillRect((offset + 16 + v * 6) % 56, (i * 8 + 11) % 24, 5, 1);
+      }
+      ctx.strokeStyle = 'rgba(120, 98, 74, 0.16)';
+      ctx.beginPath();
+      ctx.moveTo(32, 0.5);
+      ctx.lineTo(63.5, 16);
+      ctx.lineTo(32, 31.5);
+      ctx.lineTo(0.5, 16);
+      ctx.closePath();
+      ctx.stroke();
+    })
+  );
+
+  // 3 dark charcoal speckled rubber gym mat tiles for 4F modern fitness studio
+  const gymRubberPalettes = ['#2c313a', '#282d35', '#303640'];
+  const gymRubber = gymRubberPalettes.map((base, v) =>
+    createIsoDiamondCanvas((ctx) => {
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, 64, 32);
+      const flecks = [
+        [18, 12, 'rgba(200,215,230,0.22)'],
+        [34, 9, 'rgba(130,210,235,0.2)'],
+        [44, 17, 'rgba(200,215,230,0.18)'],
+        [26, 22, 'rgba(180,195,210,0.2)'],
+        [38, 20, 'rgba(255,255,255,0.14)'],
+        [22, 16, 'rgba(110,190,220,0.18)'],
+      ] as const;
+      for (let i = 0; i < flecks.length; i++) {
+        const [fx, fy, col] = flecks[i];
+        ctx.fillStyle = col;
+        ctx.fillRect((fx + v * 5) % 52 + 6, (fy + v * 3) % 20 + 6, 1.5, 1.5);
+      }
+      ctx.strokeStyle = 'rgba(12, 16, 22, 0.42)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(32, 0.5);
+      ctx.lineTo(63.5, 16);
+      ctx.lineTo(32, 31.5);
+      ctx.lineTo(0.5, 16);
+      ctx.closePath();
+      ctx.stroke();
+    })
+  );
+
+  return { wood, agedWood, slateStone, walnutWood, paleDriftwood, gymRubber, kitchen, balcony, grass };
 }
 
 export async function loadAllAssets(): Promise<LoadedAssets> {
