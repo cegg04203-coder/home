@@ -129,4 +129,134 @@ export const HUD_TEXT = {
   gymEquipCabinet: () => tx('运动水壶与毛巾边柜', 'Meja Botol & Handuk Gym'),
   gymMemoryBtn: () => tx('健身记忆卡片', 'Kartu Memori Gym'),
   gymThemeLabel: () => tx('💪 健身房', '💪 Gym'),
+  hideSeekBtn: () => tx('捉迷藏', 'Petak Umpet'),
+};
+
+export const HS_TEXT = {
+  // General & Modes
+  title: () => tx('🙈 别墅捉迷藏', '🙈 Petak Umpet Vila'),
+  modeClassic: () => tx('🙈 经典藏身', '🙈 Mode Klasik'),
+  modePropHunt: () => tx('🪑 家具伪装（Prop Hunt）', '🪑 Samaran Perabot (Prop Hunt)'),
+  badgeClassic: () => tx('🙈 捉迷藏', '🙈 Petak Umpet'),
+  badgePropHunt: () => tx('🪑 家具伪装', '🪑 Prop Hunt'),
+  phaseHidingProp: () => tx('伪装准备', 'Siap Menyamar'),
+  phaseHidingClassic: () => tx('闭眼躲藏', 'Tutup Mata'),
+  phaseSeeking: () => tx('搜寻中', 'Mencari'),
+  roleHider: () => tx('🤫 躲藏方', '🤫 Sembunyi'),
+  roleSeeker: () => tx('🔍 寻找方', '🔍 Pencari'),
+  blackoutTag: () => tx('🕯️ 停电', '🕯️ Gelap'),
+
+  // Prop Sizes & Courage Bonus
+  sizeSmall: () => tx('小件', 'Kecil'),
+  sizeLarge: () => tx('大件·2×分', 'Besar·2×'),
+  courageBadge: () => tx('🦁 胆量徽章 · 双倍积分 (2×)', '🦁 Lencana Berani · Skor 2×'),
+  pickerTitle: () => tx('🪑 选择伪装家具', '🪑 Pilih Perabot Samaran'),
+  pickerSub: () => tx('选大件获胜享双倍积分 & 胆量徽章', 'Menang dengan perabot besar = Skor 2× & Lencana'),
+
+  // Hider Buttons
+  btnPickProp: () => tx('🪑 变身家具', '🪑 Jadi Perabot'),
+  btnChangeProp: () => tx('🪑 换家具', '🪑 Ganti'),
+  btnFlipProp: () => tx('🔄 翻转朝向', '🔄 Balik Arah'),
+  btnLockProp: () => tx('🔒 锁定伪装', '🔒 Kunci'),
+  btnUnlockProp: () => tx('🔓 解锁', '🔓 Buka'),
+  btnStartSeek: () => tx('✅ 开始搜寻', '✅ Mulai'),
+  btnReadyHide: () => tx('✅ 藏好了', '✅ Siap'),
+  btnUnhide: () => tx('↩️ 换地方', '↩️ Pindah'),
+  btnSpectate: () => tx('👁️ 自由观战', '👁️ Pantau'),
+  btnExitSpectate: () => tx('↩ 退出观战', '↩ Tutup Pantau'),
+  btnReturnPos: () => tx('↩ 回到位置', '↩ Kembali'),
+  btnTauntFull: () => tx('🎵 发出小动静', '🎵 Buat Suara'),
+  btnTauntCompact: () => tx('🎵 吹口哨', '🎵 Siul'),
+  btnTauntCd: (sec: number) => tx(`🎵 冷却 ${sec}s`, `🎵 ${sec}d`),
+  btnReDisguise: (used: boolean) =>
+    used ? tx('🎭 换皮（已用）', '🎭 Ganti (Habis)') : tx('🎭 跨房换皮（1 次）', '🎭 Ganti Wujud (1×)'),
+  btnNoise: (left: number) =>
+    left > 0 ? tx(`🔔 诱饵（剩 ${left}）`, `🔔 Umpan (${left})`) : tx('🔔 诱饵（已用）', '🔔 Umpan (0)'),
+  btnRelocate: (used: boolean) =>
+    used ? tx('🏃 转移（已用）', '🏃 Pindah (Habis)') : tx('🏃 悄然转移（1 次）', '🏃 Pindah (1×)'),
+
+  // Seeker Buttons & Tools
+  btnRadar: (used: boolean) =>
+    used ? tx('🔍 探测（已用）', '🔍 Sensor (Habis)') : tx('🔍 区域探测（1 次）', '🔍 Sensor Lantai (1×)'),
+  radarDetectedTitle: () => tx('📡 感应器提示', '📡 Sensor Lantai'),
+  radarDetectedBody: () => tx('当前楼层有伪装反应！', 'Ada sinyal penyamaran di lantai ini!'),
+  radarQuietBody: () => tx('当前楼层很安静', 'Lantai ini terasa tenang'),
+  alreadyVerified: () => tx('✅ 该家具已验真，无需重复敲击！', '✅ Perabot ini sudah dicek asli!'),
+
+  // Fever Time
+  feverHiderBadge: () => tx('🔥 终局 20s', '🔥 20d Akhir'),
+  feverSeekerBadge: () => tx('🔥 加速 +15%', '🔥 +15% Cepat'),
+  feverHiderToast: () =>
+    tx(
+      '🔥 最后 20 秒 Fever Time！寻找方移速 +15%，稳住别露馅！',
+      '🔥 20 detik terakhir! Pencari +15% lebih cepat, tetap tenang!'
+    ),
+  feverSeekerToast: (blackout: boolean) =>
+    blackout
+      ? tx(
+          '🔥 最后 20 秒 Fever Time！移速 +15% · 手电筒扩大，压哨抓人！',
+          '🔥 20 detik terakhir! Kecepatan +15% & senter melebar!'
+        )
+      : tx(
+          '🔥 最后 20 秒 Fever Time！移速 +15%，全力冲刺抓人！',
+          '🔥 20 detik terakhir! Kecepatan +15%, kejar sekarang!'
+        ),
+
+  // Prop Hunt Toasts
+  snappedLockToast: () =>
+    tx(
+      '🔒 已轻吸附地砖中心并锁定伪装！可点「👁️ 自由观战」偷看动向',
+      '🔒 Terkunci rapi di tengah ubin! Klik "Pantau" untuk mengintip'
+    ),
+  flippedToast: (flip: boolean) =>
+    flip
+      ? tx('🔄 已翻转伪装朝向（镜像）', '🔄 Arah perabot dibalik (cermin)')
+      : tx('🔄 已翻转伪装朝向（正向）', '🔄 Arah perabot kembali normal'),
+  reDisguiseStartToast: () =>
+    tx(
+      '🎭 跨房二次换皮已启动！15 秒内可移动换房并重选家具，完成后点「🔒 锁定伪装」',
+      '🎭 Ganti wujud aktif! 15 detik untuk pindah ruangan, pilih perabot baru & kunci'
+    ),
+  reDisguiseAutoLockToast: () =>
+    tx('⏰ 换皮时间到，已自动吸附地砖中心并重新锁定！', '⏰ Waktu ganti wujud habis, terkunci otomatis di ubin!'),
+  tauntCdToast: (sec: number) => tx(`⏳ 小动静冷却中，还需 ${sec}s`, `⏳ Tunggu ${sec}d lagi untuk bersuara`),
+  tauntLocal: (sound: 'oink' | 'sneeze' | 'dumbbell' | 'whistle' | 'knock') => {
+    if (sound === 'oink') return tx('🐷 你轻轻哼了一声小猪叫！（12s 冷却）', '🐷 Kamu mengeluarkan suara babi kecil! (12d)');
+    if (sound === 'sneeze') return tx('🤧 你忍不住打了个小喷嚏「阿嚏！」（12s 冷却）', '🤧 Kamu bersin pelan "Hatsyi!" (12d)');
+    if (sound === 'dumbbell') return tx('🏋️ 你轻碰了一下哑铃发出清脆声响！（12s 冷却）', '🏋️ Dentingan dumbbell terdengar pelan! (12d)');
+    if (sound === 'whistle') return tx('🎵 你吹了一声轻快的小口哨！（12s 冷却）', '🎵 Kamu bersiul pelan menggoda pencari! (12d)');
+    return tx('🪵 你轻轻敲了两下木头！（12s 冷却）', '🪵 Kamu mengetuk kayu pelan! (12d)');
+  },
+  tauntSeekerTitle: (sound: 'oink' | 'sneeze' | 'dumbbell' | 'whistle' | 'knock') => {
+    if (sound === 'oink') return tx('🐷 哼哼～', '🐷 Oink~');
+    if (sound === 'sneeze') return tx('🤧 阿嚏！', '🤧 Hatsyi!');
+    if (sound === 'dumbbell') return tx('🏋️ 叮当…', '🏋️ Kling…');
+    if (sound === 'whistle') return tx('🎵 嘘——咻！', '🎵 Fiuu~!');
+    return tx('🪵 笃笃…', '🪵 Tok tok…');
+  },
+  tauntSeekerDesc: (sound: 'oink' | 'sneeze' | 'dumbbell' | 'whistle' | 'knock', sameFloor: boolean) => {
+    if (sound === 'oink') {
+      return sameFloor
+        ? tx('附近传来轻巧的小猪哼哼，好像就在这一层！', 'Terdengar suara oink di lantai ini!')
+        : tx('隐约传来一声小猪哼哼，听起来隔着楼层…', 'Terdengar suara oink samar dari lantai lain…');
+    }
+    if (sound === 'sneeze') {
+      return sameFloor
+        ? tx('谁忍不住打了个小喷嚏！就在这层附近！', 'Seseorang bersin pelan di lantai ini!')
+        : tx('远处飘来一声小小的喷嚏，不在同一层…', 'Terdengar bersin kecil dari kejauhan…');
+    }
+    if (sound === 'dumbbell') {
+      return sameFloor
+        ? tx('附近传来一声清脆的哑铃轻碰，好像就在本层！', 'Terdengar denting dumbbell di lantai ini!')
+        : tx('远处隐约传来金属轻碰声，似乎在别的楼层…', 'Terdengar denting logam dari lantai lain…');
+    }
+    if (sound === 'whistle') {
+      return sameFloor
+        ? tx('附近有人吹了声挑衅口哨，快看看哪件家具闪了一下！', 'Ada siulan di lantai ini! Perhatikan kilauan perabot!')
+        : tx('远处飘来一声轻快的口哨声，飘忽不定…', 'Terdengar siulan ringan dari lantai lain…');
+    }
+    return sameFloor
+      ? tx('附近传来两声轻微敲击，好像就在这层！', 'Terdengar ketukan pelan di lantai ini!')
+      : tx('远处传来两声轻轻的敲击声…', 'Terdengar ketukan pelan dari kejauhan…');
+  },
 };

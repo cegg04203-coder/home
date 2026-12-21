@@ -657,6 +657,10 @@ export class VillaHud {
     if (wsBtn) {
       wsBtn.textContent = `🧠 ${tx('同频', 'Sinkron')}`;
     }
+    const hsBtn = this.root.querySelector<HTMLButtonElement>('#hud-hideseek-btn');
+    if (hsBtn) {
+      hsBtn.textContent = `🙈 ${HUD_TEXT.hideSeekBtn()}`;
+    }
   }
 
   public openRoomModal(): void {

@@ -429,6 +429,99 @@ export class CozyAudioEngine {
     });
   }
 
+  /** 捉迷藏「小动静」：清脆哑铃金属轻碰声 */
+  public playDumbbellClink(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    [0, 0.13].forEach((offset, idx) => {
+      const t0 = now + offset;
+      const base = idx === 0 ? 1420 : 1680;
+      [1, 1.62].forEach((ratio, pIdx) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base * ratio, t0);
+        osc.frequency.exponentialRampToValueAtTime(base * ratio * 0.96, t0 + 0.14);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0008, t0);
+        g.gain.linearRampToValueAtTime(pIdx === 0 ? 0.11 : 0.055, t0 + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.15);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t0);
+        osc.stop(t0 + 0.16);
+      });
+    });
+  }
+
+  /** 捉迷藏「小动静」：轻快两音口哨声 */
+  public playWhistle(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1520, now);
+    osc.frequency.exponentialRampToValueAtTime(2180, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(1780, now + 0.28);
+    osc.frequency.exponentialRampToValueAtTime(2260, now + 0.4);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.04);
+    g.gain.setValueAtTime(0.08, now + 0.32);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.44);
+    osc.connect(g);
+    g.connect(this.masterGain!);
+    osc.start(now);
+    osc.stop(now + 0.46);
+  }
+
+  /** 终局最后 20s Fever Time：轻快紧凑滴答提醒音 */
+  public playFeverTick(urgent = false): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const beats = urgent ? [0, 0.14] : [0];
+    beats.forEach((offset, idx) => {
+      const t0 = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const freq = urgent ? (idx === 0 ? 1120 : 1380) : 880;
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.65, t0 + 0.045);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(urgent ? 0.095 : 0.065, t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.05);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.055);
+    });
+  }
+
+  /** 寻找方本地「区域探测」声呐提示音 */
+  public playRadarPing(detected: boolean): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    const notes = detected ? [740, 1110] : [520, 440];
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.13;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.24);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.26);
+    });
+  }
+
   public playElevatorDing(arrived = true): void {
     const ctx = this.ensureContext();
     if (this.state.masterMute) return;

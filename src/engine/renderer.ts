@@ -531,9 +531,13 @@ export class VillaRenderer {
       localPropType?: string | null;
       localPropFlip?: boolean;
       localHideLabel?: boolean;
+      localPropGlint?: boolean;
       remotePropType?: string | null;
       remotePropFlip?: boolean;
       remoteHideLabel?: boolean;
+      remotePropGlint?: boolean;
+      decoys?: Array<{ id: string; propType: string; floor: FloorId; x: number; y: number; flipX: boolean }>;
+      verifiedFurnitureIds?: ReadonlySet<string>;
     }
   ): void {
     const map = getFloorMap(floor);
@@ -750,6 +754,9 @@ export class VillaRenderer {
           if (box && furn.occluder) {
             occluderBoxes.push({ ...box, footY: baseFootY });
           }
+          if (hsOverlay?.verifiedFurnitureIds?.has(furn.id)) {
+            this.drawVerifiedCheckBadge(ctx, iso.x, iso.y - 34);
+          }
         },
       });
 
@@ -871,6 +878,24 @@ export class VillaRenderer {
       }
     }
 
+    // Prop Hunt per-round random static Decoy props (rendered identically to disguised props!)
+    if (hsOverlay?.decoys?.length) {
+      for (const decoy of hsOverlay.decoys) {
+        if (decoy.floor !== floor) continue;
+        const decoyIso = tileToIso(decoy.x, decoy.y);
+        const isVerified = Boolean(hsOverlay.verifiedFurnitureIds?.has(decoy.id));
+        drawQueue.push({
+          footY: decoyIso.y,
+          draw: () => {
+            this.drawPropDisguise(ctx, decoy.propType, decoyIso, timeSec, undefined, decoy.flipX, false);
+            if (isVerified) {
+              this.drawVerifiedCheckBadge(ctx, decoyIso.x, decoyIso.y - 32);
+            }
+          },
+        });
+      }
+    }
+
     // Players on current floor (respects spectator cross-floor preview: only draw localPlayer on their real floor!)
     const visiblePlayers: PlayerState[] = [];
     if (localPlayer.floor === floor) {
@@ -885,12 +910,13 @@ export class VillaRenderer {
       const isLocal = p.id === localPlayer.id;
       const propType = isLocal ? hsOverlay?.localPropType : hsOverlay?.remotePropType;
       const propFlip = isLocal ? Boolean(hsOverlay?.localPropFlip) : Boolean(hsOverlay?.remotePropFlip);
+      const propGlint = isLocal ? Boolean(hsOverlay?.localPropGlint) : Boolean(hsOverlay?.remotePropGlint);
       const footY = propType ? iso.y : p.pose === 'sit' ? iso.y + 8 : iso.y;
       drawQueue.push({
         footY,
         draw: () => {
           if (propType) {
-            this.drawPropDisguise(ctx, propType, iso, timeSec, undefined, propFlip);
+            this.drawPropDisguise(ctx, propType, iso, timeSec, undefined, propFlip, propGlint);
             return;
           }
           const charMeta = this.drawCharacter(ctx, p, iso, map, timeSec);
@@ -4170,13 +4196,60 @@ export class VillaRenderer {
     return c.toDataURL();
   }
 
+  private drawVerifiedCheckBadge(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = 'rgba(46, 114, 72, 0.88)';
+    ctx.beginPath();
+    ctx.arc(Math.round(x), Math.round(y), 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 250, 236, 0.9)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff9ec';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - 3.5, y + 0.2);
+    ctx.lineTo(x - 0.8, y + 3.0);
+    ctx.lineTo(x + 3.8, y - 2.6);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawPropGlintOverlay(ctx: CanvasRenderingContext2D, iso: Vec2, timeSec: number): void {
+    const pulse = 0.55 + 0.45 * Math.sin(timeSec * 24);
+    ctx.save();
+    ctx.translate(Math.round(iso.x), Math.round(iso.y - 16));
+    const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+    grad.addColorStop(0, `rgba(255, 246, 198, ${(0.72 * pulse).toFixed(2)})`);
+    grad.addColorStop(0.55, `rgba(255, 214, 120, ${(0.34 * pulse).toFixed(2)})`);
+    grad.addColorStop(1, 'rgba(255, 214, 120, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+    // Crisp 4-point star glint
+    ctx.strokeStyle = `rgba(255, 252, 230, ${(0.88 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-7, 0);
+    ctx.lineTo(7, 0);
+    ctx.moveTo(0, -7);
+    ctx.lineTo(0, 7);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawPropDisguise(
     ctx: CanvasRenderingContext2D,
     propType: string,
     iso: Vec2,
     timeSec: number,
     scaleOverride?: number,
-    flipX = false
+    flipX = false,
+    glint = false
   ): void {
     const img = this.assets.furniture[propType];
     const meta = this.assets.manifest.furniture[propType];
@@ -4200,6 +4273,7 @@ export class VillaRenderer {
         ctx.drawImage(img, Math.round(iso.x - ax), Math.round(iso.y - ay), w, h);
       }
       ctx.restore();
+      if (glint) this.drawPropGlintOverlay(ctx, iso, timeSec);
       return;
     }
 
@@ -4482,12 +4556,67 @@ export class VillaRenderer {
         ctx.stroke();
         break;
       }
+      case 'prop_shaker': {
+        // 4F gym protein shaker bottle with flip-top lid & measurement ticks
+        ctx.fillStyle = '#dce8f2';
+        ctx.beginPath();
+        ctx.moveTo(-6, -24);
+        ctx.lineTo(6, -24);
+        ctx.lineTo(5, -2);
+        ctx.lineTo(-5, -2);
+        ctx.closePath();
+        ctx.fill();
+        // Protein shake liquid level
+        ctx.fillStyle = '#8ec5d6';
+        ctx.fillRect(-4.6, -15, 9.2, 12);
+        // Lid & flip spout
+        ctx.fillStyle = '#2b3645';
+        ctx.fillRect(-7, -28, 14, 5);
+        ctx.fillStyle = '#e8774d';
+        ctx.fillRect(-3, -31, 6, 3.5);
+        // Measurement lines
+        ctx.fillStyle = '#53677d';
+        ctx.fillRect(1.5, -20, 3, 1);
+        ctx.fillRect(1.5, -16, 3, 1);
+        ctx.fillRect(1.5, -12, 3, 1);
+        ctx.strokeStyle = '#1f2833';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-6, -24, 12, 22);
+        break;
+      }
+      case 'prop_squat_stand': {
+        // 4F gym large prop: compact squat stand / barbell weight plate rack
+        ctx.fillStyle = '#2b323d';
+        // Base feet
+        ctx.fillRect(-16, -4, 32, 4);
+        // Twin uprights
+        ctx.fillRect(-13, -38, 4, 35);
+        ctx.fillRect(9, -38, 4, 35);
+        // Crossbar
+        ctx.fillRect(-11, -18, 22, 3);
+        // Barbell resting on J-cups
+        ctx.fillStyle = '#adb8c7';
+        ctx.fillRect(-20, -32, 40, 3);
+        // Weight plates on ends
+        ctx.fillStyle = '#3d4859';
+        ctx.fillRect(-19, -39, 5, 17);
+        ctx.fillRect(14, -39, 5, 17);
+        ctx.fillStyle = '#d95d48';
+        ctx.fillRect(-18, -37, 2, 13);
+        ctx.fillRect(16, -37, 2, 13);
+        ctx.strokeStyle = '#171c24';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-13, -38, 4, 35);
+        ctx.strokeRect(9, -38, 4, 35);
+        break;
+      }
       default: {
         ctx.fillStyle = '#b9824f';
         ctx.fillRect(-10, -20, 20, 18);
       }
     }
     ctx.restore();
+    if (glint) this.drawPropGlintOverlay(ctx, iso, timeSec);
   }
 
   private drawViewportVignette(ctx: CanvasRenderingContext2D, w: number, h: number, tod: TimeOfDay): void {

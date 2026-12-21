@@ -42,7 +42,7 @@ import { VillaFeedbackBox, buildGitHubIssueUrl } from './systems/feedback';
 import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './systems/calendar';
 import { CozyAudioEngine } from './systems/audio';
-import { HideSeekController } from './systems/hideSeek';
+import { HideSeekController, HS_PROPS, getHsPropLabel, type HsDecoyProp, type HsZoneId } from './systems/hideSeek';
 import { WordGameManager } from './systems/wordGame';
 import { WordSyncManager } from './systems/wordSync';
 import { VillaNetwork, type NetPacket } from './systems/network';
@@ -2032,6 +2032,10 @@ class VillaApp {
       playPigOink: () => this.audio.playPigOink(true),
       playSneeze: () => this.audio.playSneeze(),
       playWoodKnock: () => this.audio.playWoodKnock(),
+      playDumbbellClink: () => this.audio.playDumbbellClink(),
+      playWhistle: () => this.audio.playWhistle(),
+      playFeverTick: (urgent) => this.audio.playFeverTick(urgent),
+      playRadarPing: (detected) => this.audio.playRadarPing(detected),
       playCelebration: () => this.audio.playCelebration(),
       playPop: (pitch) => this.audio.playPop(pitch),
       playLowThud: () => this.audio.playLowThud(),
@@ -2053,6 +2057,8 @@ class VillaApp {
         }
         return best;
       },
+      snapLocalToWalkableTileCenter: () => this.snapLocalToWalkableTileCenter(),
+      generatePropDecoys: (zones) => this.generatePropDecoys(zones),
       snapCameraToPlayer: () => this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight),
       onSpectatorFloorChange: (floor) => this.renderer.updateLighting(0.016, floor, this.world.timeOfDay),
       setLocalBubble: (text, ms) => {
@@ -3540,6 +3546,123 @@ class VillaApp {
     this.network.send({ type: 'PLAYER_STATE', player: this.localPlayer }, { reliable });
   }
 
+  private snapLocalToWalkableTileCenter(): { floor: FloorId; x: number; y: number } {
+    const floor = this.localPlayer.floor;
+    const map = getFloorMap(floor);
+    const colliders = getFloorColliders(floor, isChristmasActive(this.world.christmasMode));
+    const cx = Math.floor(this.localPlayer.x) + 0.5;
+    const cy = Math.floor(this.localPlayer.y) + 0.5;
+    const candidates: [number, number][] = [
+      [cx, cy],
+      [cx + 1, cy],
+      [cx - 1, cy],
+      [cx, cy + 1],
+      [cx, cy - 1],
+      [cx + 1, cy + 1],
+      [cx - 1, cy + 1],
+      [cx + 1, cy - 1],
+      [cx - 1, cy - 1],
+    ];
+    let bestX = this.localPlayer.x;
+    let bestY = this.localPlayer.y;
+    let bestDist = Infinity;
+    for (const [tx, ty] of candidates) {
+      if (pointInColliders(tx, ty, PLAYER_RADIUS, colliders, map.bounds)) continue;
+      if (isPointInPool(floor, tx, ty)) continue;
+      const d = Math.hypot(tx - this.localPlayer.x, ty - this.localPlayer.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestX = tx;
+        bestY = ty;
+      }
+    }
+    this.localPlayer.x = bestX;
+    this.localPlayer.y = bestY;
+    this.clickTarget = null;
+    return { floor, x: bestX, y: bestY };
+  }
+
+  private generatePropDecoys(zones: HsZoneId[]): HsDecoyProp[] {
+    const zoneToFloor: Record<HsZoneId, FloorId> = {
+      b1: 0,
+      f1: 1,
+      f2: 2,
+      f3: 3,
+      f4: 4,
+      yard: 'yard',
+      lake: 'lake',
+    };
+    const floorPools: Record<string, string[]> = {
+      '0': ['prop_barrel', 'prop_boxes', 'prop_crate', 'prop_books', 'prop_stool', 'floor_lamp'],
+      '1': ['floor_lamp', 'plant_monstera', 'prop_pillow', 'prop_bowl', 'prop_books', 'prop_gift', 'prop_stool'],
+      '2': ['nightstand_lamp', 'plant_monstera', 'prop_pillow', 'prop_books', 'prop_flowerpot', 'easel', 'rattan_chair'],
+      '3': ['floor_lamp', 'radio', 'prop_books', 'prop_stool', 'prop_flowerpot', 'rattan_chair'],
+      '4': ['prop_dumbbell', 'prop_kettlebell', 'prop_yoga_mat', 'prop_swim_ring', 'prop_shaker', 'prop_squat_stand', 'plant_monstera'],
+      yard: ['prop_flowerpot', 'prop_crate', 'prop_barrel', 'rattan_chair', 'prop_stool'],
+      lake: ['prop_barrel', 'prop_crate', 'prop_stool', 'prop_swim_ring', 'prop_flowerpot'],
+    };
+    const activeFloors = zones.map((z) => zoneToFloor[z]);
+    if (!activeFloors.length) return [];
+    const targetCount = 6 + Math.floor(Math.random() * 3); // 6~8 decoys per Prop Hunt round
+    const xmasOn = isChristmasActive(this.world.christmasMode);
+    const result: HsDecoyProp[] = [];
+    // Prioritize indoor floors B1~4F first so every main floor gets 1-2 decoys
+    const shuffledFloors = [...activeFloors].sort(() => Math.random() - 0.5);
+
+    for (let idx = 0; idx < targetCount; idx++) {
+      const floor = shuffledFloors[idx % shuffledFloors.length];
+      const map = getFloorMap(floor);
+      const colliders = getFloorColliders(floor, xmasOn);
+      const minX = Math.ceil(map.bounds.minX + 1.2);
+      const maxX = Math.floor(map.bounds.maxX - 1.2);
+      const minY = Math.ceil(map.bounds.minY + 1.5);
+      const maxY = Math.floor(map.bounds.maxY - 1.2);
+
+      let picked: { x: number; y: number } | null = null;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const tx = minX + Math.floor(Math.random() * Math.max(1, maxX - minX + 1)) + 0.5;
+        const ty = minY + Math.floor(Math.random() * Math.max(1, maxY - minY + 1)) + 0.5;
+        // Generous 0.72 radius ensures decoy sits on an open safe tile without blocking narrow passages
+        if (pointInColliders(tx, ty, 0.72, colliders, map.bounds)) continue;
+        if (isPointInPool(floor, tx, ty)) continue;
+        // Stay clear of spawn/elevator/portals
+        if (Math.hypot(tx - map.spawnPos.x, ty - map.spawnPos.y) < 2.2) continue;
+        let nearSpecial = false;
+        for (const f of map.furniture) {
+          if (
+            (f.spriteKey === 'elevator' ||
+              f.spriteKey === 'portal_mat_out' ||
+              f.spriteKey === 'yard_gate' ||
+              f.spriteKey === 'yard_east_gate' ||
+              f.spriteKey === 'lake_west_gate') &&
+            Math.hypot(tx - f.x, ty - f.y) < 2.5
+          ) {
+            nearSpecial = true;
+            break;
+          }
+        }
+        if (nearSpecial) continue;
+        if (result.some((d) => d.floor === floor && Math.hypot(tx - d.x, ty - d.y) < 2.3)) continue;
+        picked = { x: tx, y: ty };
+        break;
+      }
+      if (!picked) continue;
+      const pool = floorPools[String(floor)] ?? floorPools['1'];
+      const propId = pool[Math.floor(Math.random() * pool.length)];
+      const def = HS_PROPS.find((p) => p.id === propId) ?? HS_PROPS[0];
+      result.push({
+        id: `hs_decoy_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        propType: def.id,
+        floor,
+        x: picked.x,
+        y: picked.y,
+        flipX: Math.random() < 0.5,
+        label: getHsPropLabel(def),
+      });
+    }
+    return result;
+  }
+
   private teleportLocalNearSpot(floor: FloorId, x: number, y: number): void {
     const map = getFloorMap(floor);
     const colliders = getFloorColliders(floor, isChristmasActive(this.world.christmasMode));
@@ -3868,9 +3991,13 @@ class VillaApp {
         localPropType: this.hideSeek?.getLocalPropType() ?? null,
         localPropFlip: this.hideSeek?.getLocalPropFlip() ?? false,
         localHideLabel: this.hideSeek?.shouldHideLocalLabel() ?? false,
+        localPropGlint: Boolean(this.hideSeek?.isLocalHider() && this.hideSeek?.isPropGlinting()),
         remotePropType: remoteProp?.propType ?? null,
         remotePropFlip: Boolean(remoteProp?.propFlip),
         remoteHideLabel: Boolean(remoteProp?.propType),
+        remotePropGlint: Boolean(!this.hideSeek?.isLocalHider() && this.hideSeek?.isPropGlinting()),
+        decoys: this.hideSeek?.getDecoys() ?? [],
+        verifiedFurnitureIds: this.hideSeek?.getVerifiedFurnitureIds(),
       }
     );
 
