@@ -957,6 +957,7 @@ class VillaApp {
       },
       onOpenXmasTreeModal: () => this.featureModals.openChristmasTree(),
       onOpenTreeDesigner: () => this.featureModals.openTreeDesigner(),
+      onOpenGymMemory: () => this.miniGames.openMemoryWithTheme('gym'),
       onOpenWardrobe: () => this.featureModals.openWardrobe(),
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
@@ -973,6 +974,7 @@ class VillaApp {
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
         this.featureModals.refreshIfOpen();
+        this.miniGames.refresh();
         this.wordGame?.refreshLanguage();
         this.wordSync?.refreshLanguage();
         this.windowView?.syncEnv();
@@ -2027,6 +2029,9 @@ class VillaApp {
       spawnBurst: (x, y, kind, n) => this.renderer.spawnBurst(x, y, kind, n),
       playMeow: () => this.audio.playMeow(),
       playMusicBox: () => this.audio.playMusicBoxTinkle(),
+      playPigOink: () => this.audio.playPigOink(true),
+      playSneeze: () => this.audio.playSneeze(),
+      playWoodKnock: () => this.audio.playWoodKnock(),
       playCelebration: () => this.audio.playCelebration(),
       playPop: (pitch) => this.audio.playPop(pitch),
       playLowThud: () => this.audio.playLowThud(),
@@ -3602,6 +3607,7 @@ class VillaApp {
     }
 
     const hasManualInput = Math.hypot(sx, sy) > 0.12;
+    const moveSpeed = PLAYER_SPEED * (this.hideSeek?.getSpeedMultiplier() ?? 1);
     const map = getFloorMap(this.localPlayer.floor);
     const xmasActive = isChristmasActive(this.world.christmasMode);
     const colliders = getFloorColliders(this.localPlayer.floor, xmasActive);
@@ -3615,8 +3621,8 @@ class VillaApp {
         return;
       }
       const delta = screenDirToTileDelta(sx, sy);
-      const nextX = this.localPlayer.x + delta.x * PLAYER_SPEED * dt;
-      const nextY = this.localPlayer.y + delta.y * PLAYER_SPEED * dt;
+      const nextX = this.localPlayer.x + delta.x * moveSpeed * dt;
+      const nextY = this.localPlayer.y + delta.y * moveSpeed * dt;
       const resolved = resolveSlideMovement(
         this.localPlayer.x,
         this.localPlayer.y,
@@ -3685,7 +3691,7 @@ class VillaApp {
           if (furn) this.interactWith(furn);
         }
       } else {
-        const step = Math.min(dist, PLAYER_SPEED * dt);
+        const step = Math.min(dist, moveSpeed * dt);
         const nextX = this.localPlayer.x + (dx / dist) * step;
         const nextY = this.localPlayer.y + (dy / dist) * step;
         const resolved = resolveSlideMovement(
@@ -3772,6 +3778,10 @@ class VillaApp {
       sleepingInBed: this.localPlayer.pose === 'sleep',
       blanketCovered: this.localPlayer.blanketCovered !== false,
       nearXmasTree: nearest?.interaction === 'xmas_tree',
+      nearGymMemory:
+        !this.hideSeek?.isActive() &&
+        this.localPlayer.floor === 4 &&
+        (nearest?.interaction === 'gym_hydrate' || nearest?.interaction === 'gym_yoga'),
     };
 
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;
@@ -3856,8 +3866,10 @@ class VillaApp {
       this.localPlayer.seatId || this.hideSeek?.isSpectating() ? null : this.nearestFurniture,
       {
         localPropType: this.hideSeek?.getLocalPropType() ?? null,
+        localPropFlip: this.hideSeek?.getLocalPropFlip() ?? false,
         localHideLabel: this.hideSeek?.shouldHideLocalLabel() ?? false,
         remotePropType: remoteProp?.propType ?? null,
+        remotePropFlip: Boolean(remoteProp?.propFlip),
         remoteHideLabel: Boolean(remoteProp?.propType),
       }
     );

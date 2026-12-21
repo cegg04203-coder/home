@@ -529,8 +529,10 @@ export class VillaRenderer {
     highlightedFurniture: FurnitureInstance | null,
     hsOverlay?: {
       localPropType?: string | null;
+      localPropFlip?: boolean;
       localHideLabel?: boolean;
       remotePropType?: string | null;
+      remotePropFlip?: boolean;
       remoteHideLabel?: boolean;
     }
   ): void {
@@ -882,12 +884,13 @@ export class VillaRenderer {
       const iso = tileToIso(p.x, p.y);
       const isLocal = p.id === localPlayer.id;
       const propType = isLocal ? hsOverlay?.localPropType : hsOverlay?.remotePropType;
+      const propFlip = isLocal ? Boolean(hsOverlay?.localPropFlip) : Boolean(hsOverlay?.remotePropFlip);
       const footY = propType ? iso.y : p.pose === 'sit' ? iso.y + 8 : iso.y;
       drawQueue.push({
         footY,
         draw: () => {
           if (propType) {
-            this.drawPropDisguise(ctx, propType, iso, timeSec);
+            this.drawPropDisguise(ctx, propType, iso, timeSec, undefined, propFlip);
             return;
           }
           const charMeta = this.drawCharacter(ctx, p, iso, map, timeSec);
@@ -4172,7 +4175,8 @@ export class VillaRenderer {
     propType: string,
     iso: Vec2,
     timeSec: number,
-    scaleOverride?: number
+    scaleOverride?: number,
+    flipX = false
   ): void {
     const img = this.assets.furniture[propType];
     const meta = this.assets.manifest.furniture[propType];
@@ -4188,7 +4192,13 @@ export class VillaRenderer {
       ctx.beginPath();
       ctx.ellipse(iso.x, iso.y - 2, Math.max(12, w * 0.4), Math.max(6, w * 0.14), 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.drawImage(img, Math.round(iso.x - ax), Math.round(iso.y - ay), w, h);
+      if (flipX) {
+        ctx.translate(Math.round(iso.x), Math.round(iso.y));
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, -ax, -ay, w, h);
+      } else {
+        ctx.drawImage(img, Math.round(iso.x - ax), Math.round(iso.y - ay), w, h);
+      }
       ctx.restore();
       return;
     }
@@ -4197,7 +4207,7 @@ export class VillaRenderer {
     const s = scaleOverride ? scaleOverride * 1.4 : 1;
     ctx.save();
     ctx.translate(Math.round(iso.x), Math.round(iso.y));
-    ctx.scale(s, s);
+    ctx.scale(flipX ? -s : s, s);
     // Soft contact shadow
     ctx.fillStyle = 'rgba(42, 24, 12, 0.26)';
     ctx.beginPath();
@@ -4381,6 +4391,95 @@ export class VillaRenderer {
         ctx.fillStyle = '#e8c499';
         ctx.fillRect(-4, -10, 2, 2);
         ctx.fillRect(2, -9, 2, 2);
+        break;
+      }
+      case 'prop_dumbbell': {
+        // Pair of 4F gym dumbbells resting angled on the floor
+        ctx.fillStyle = '#9aa8b8';
+        ctx.fillRect(-9, -11, 18, 4);
+        ctx.fillStyle = '#2d3744';
+        ctx.fillRect(-15, -16, 7, 14);
+        ctx.fillRect(8, -16, 7, 14);
+        ctx.fillStyle = '#4a586b';
+        ctx.fillRect(-14, -15, 2, 12);
+        ctx.fillRect(9, -15, 2, 12);
+        ctx.fillStyle = '#e06d44';
+        ctx.fillRect(-9, -14, 2, 10);
+        ctx.fillRect(7, -14, 2, 10);
+        ctx.strokeStyle = '#18202b';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-15, -16, 7, 14);
+        ctx.strokeRect(8, -16, 7, 14);
+        break;
+      }
+      case 'prop_kettlebell': {
+        // Cast-iron 4F kettlebell with curved handle
+        ctx.strokeStyle = '#2a3340';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, -21, 6.5, Math.PI, 0, false);
+        ctx.stroke();
+        ctx.fillStyle = '#333e4d';
+        ctx.beginPath();
+        ctx.arc(0, -11, 10.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#232b36';
+        ctx.fillRect(-7, -3, 14, 3);
+        ctx.fillStyle = '#d95d48';
+        ctx.fillRect(-8, -14, 16, 3);
+        ctx.fillStyle = '#62738a';
+        ctx.beginPath();
+        ctx.ellipse(-3.5, -15.5, 2.6, 1.5, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'prop_yoga_mat': {
+        // Rolled sage-green yoga mat with carry strap
+        ctx.save();
+        ctx.rotate(-0.24);
+        ctx.fillStyle = '#4e9980';
+        ctx.fillRect(-15, -14, 30, 11);
+        ctx.fillStyle = '#73bfa5';
+        ctx.fillRect(-15, -14, 30, 4);
+        ctx.fillStyle = '#29333f';
+        ctx.fillRect(-6, -14.5, 3, 12);
+        ctx.fillRect(5, -14.5, 3, 12);
+        ctx.fillStyle = '#9be0c8';
+        ctx.beginPath();
+        ctx.ellipse(-15, -8.5, 3.6, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#265445';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(-15, -8.5, 1.5, 2.4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
+      case 'prop_swim_ring': {
+        // 4F balcony pool inflatable coral & cream swim ring
+        ctx.fillStyle = '#f26f63';
+        ctx.beginPath();
+        ctx.ellipse(0, -10, 16, 9.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Cream stripes
+        ctx.fillStyle = '#fff5e4';
+        ctx.beginPath();
+        ctx.ellipse(-9, -11, 4.5, 3.5, -0.5, 0, Math.PI * 2);
+        ctx.ellipse(9, -11, 4.5, 3.5, 0.5, 0, Math.PI * 2);
+        ctx.ellipse(0, -4, 4.8, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Center hole
+        ctx.fillStyle = 'rgba(42, 24, 12, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0, -10, 6.8, 3.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#9e3830';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -10, 16, 9.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
         break;
       }
       default: {

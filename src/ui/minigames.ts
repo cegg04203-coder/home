@@ -7,7 +7,8 @@ import type {
   PictionaryState,
 } from '../types';
 import { CHRISTMAS_PICTIONARY_WORDS, PICTIONARY_WORDS } from '../data/pictionaryWords';
-import { MEMORY_DECKS, renderMemoryCardIconHtml } from '../data/memoryDecks';
+import { MEMORY_DECKS, getMemoryCardNameId, renderMemoryCardIconHtml } from '../data/memoryDecks';
+import { getAppLang } from '../i18n';
 import type { MemoryThemeId } from '../types';
 import {
   generateAiHint,
@@ -92,6 +93,7 @@ export function createMemoryGame(
         pairKey: c.key,
         icon: c.icon,
         name: c.name,
+        nameId: c.nameId,
         accent: c.accent,
         flipped: false,
         matched: false,
@@ -391,6 +393,7 @@ export class MiniGamesModal {
                 <option value="botanical">🌿 玻璃花房与森系植物</option>
                 <option value="villa">🛋️ 暖木别墅日常好物</option>
                 <option value="camping">🌌 星空露营与森林探险</option>
+                <option value="gym">💪 健身房（Gym Theme）</option>
               </select>
               <select id="mem-grid-select" class="cal-select" title="棋盘规格">
                 <option value="4x6">4×6（24张 · 12对）</option>
@@ -851,6 +854,27 @@ export class MiniGamesModal {
     this.switchTab(this.activeTab);
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.timerInterval = window.setInterval(() => this.tickTimer(), 300);
+  }
+
+  /** Directly launch Memory Cards with a specific theme (e.g., 4F Gym Theme shortcut) */
+  public openMemoryWithTheme(theme: MemoryThemeId): void {
+    const cur = this.hooks.getMemory();
+    const role = this.hooks.getRole();
+    if (cur.theme !== theme || cur.phase === 'finished') {
+      if (role !== 'guest') {
+        if (this.memMismatchTimer !== null) {
+          clearTimeout(this.memMismatchTimer);
+          this.memMismatchTimer = null;
+        }
+        this.clearMemoryReviewState();
+        const next = createMemoryGame(theme, cur.gridSize, cur.turnMode, cur.round + 1);
+        this.hooks.onPlayPop(680);
+        this.hooks.onMemoryChange(next);
+      } else {
+        this.hooks.onToast('💪 已打开翻牌记忆游戏，联机时由房主切换「健身房主题」牌组～');
+      }
+    }
+    this.open('memory');
   }
 
   public close(): void {
@@ -1412,6 +1436,7 @@ export class MiniGamesModal {
         this.hooks.onPlayCelebration();
       }
 
+      const matchedLabel = cardA.nameId ? `${cardA.name} / ${cardA.nameId}` : cardA.name;
       this.hooks.onMemoryChange({
         ...m,
         cards: matchedCards,
@@ -1421,7 +1446,7 @@ export class MiniGamesModal {
         combo: nextCombo,
         maxCombo: nextMaxCombo,
         moves: nextMoves,
-        lastMatchedName: cardA.name,
+        lastMatchedName: matchedLabel,
         lastMatchedIcon: cardA.icon,
         lastMatchedAt: nowMatched,
         phase: allMatched ? 'finished' : 'playing',
@@ -1465,14 +1490,15 @@ export class MiniGamesModal {
     }
   }
 
-  private spawnGoldDust(cardIcon: string, combo: number): void {
-    // Icon-only floating toast + combo banner (clean, zero clutter)
+  private spawnGoldDust(cardIcon: string, combo: number, matchedLabel?: string): void {
+    // Floating toast + combo banner
     const toast = document.createElement('div');
     toast.className = 'mem-gold-toast';
+    const tag = matchedLabel ? `${cardIcon} ${matchedLabel}` : cardIcon;
     toast.textContent =
       combo >= 2
-        ? `✨ ${cardIcon} 配对消除 · 🔥 ${combo} 连击！`
-        : `✨ ${cardIcon} 配对消除！`;
+        ? `✨ ${tag} 配对消除 · 🔥 ${combo} 连击！`
+        : `✨ ${tag} 配对消除！`;
     this.memTableWrap.appendChild(toast);
     window.setTimeout(() => toast.remove(), 1100);
 
@@ -1504,13 +1530,15 @@ export class MiniGamesModal {
     if (this.memGridSelect.value !== m.gridSize) this.memGridSelect.value = m.gridSize;
     if (this.memModeSelect.value !== m.turnMode) this.memModeSelect.value = m.turnMode;
 
-    // Only rebuild card DOM when a fresh deck / layout / round starts -> preserves smooth 3D rotateY & vanish transitions!
-    const sig = `${m.round}:${m.theme}:${m.gridSize}:${m.cards.map((c) => c.uid).join(',')}`;
+    // Only rebuild card DOM when a fresh deck / layout / round / lang starts -> preserves smooth 3D rotateY & vanish transitions!
+    const lang = getAppLang();
+    const sig = `${m.round}:${m.theme}:${m.gridSize}:${lang}:${m.cards.map((c) => c.uid).join(',')}`;
     if (sig !== this.memBoardSignature) {
       this.memBoardSignature = sig;
       this.vanishedUids.clear();
       this.vanishingUids.clear();
-      this.memBoardEl.className = `memory-board-grid grid-${m.gridSize}`;
+      const gridCls = m.cards.length === 20 ? 'grid-4x5' : `grid-${m.gridSize}`;
+      this.memBoardEl.className = `memory-board-grid ${gridCls}`;
       this.memBoardEl.innerHTML = '';
 
       m.cards.forEach((card, idx) => {
@@ -1518,15 +1546,22 @@ export class MiniGamesModal {
         slot.type = 'button';
         slot.className = 'mem-card-slot';
         slot.dataset.idx = String(idx);
-        // Pure-image front face (NO text label, ~72% card area!)
         const visualHtml = renderMemoryCardIconHtml(card.pairKey, card.icon);
+        const nameId = card.nameId ?? getMemoryCardNameId(card.pairKey) ?? '';
+        const showBilingual = Boolean(deck.showBilingualLabel && nameId);
+        const primaryText = lang === 'id' ? nameId : card.name;
+        const secondaryText = lang === 'id' ? card.name : nameId;
+        const labelHtml = showBilingual
+          ? `<span class="mem-card-bilingual"><span class="mem-card-zh">${this.escapeHtml(primaryText)}</span><span class="mem-card-id">${this.escapeHtml(secondaryText)}</span></span>`
+          : '';
         slot.innerHTML = `
           <div class="mem-card-inner">
             <div class="mem-card-face mem-card-back" style="background:${deck.backBg};">
-              <span class="mem-back-emblem">✦</span>
+              <span class="mem-back-emblem">${deck.id === 'gym' ? '💪' : '✦'}</span>
             </div>
-            <div class="mem-card-face mem-card-front" style="border-color:${card.accent};">
+            <div class="mem-card-face mem-card-front${showBilingual ? ' has-bilingual' : ''}" style="border-color:${card.accent};">
               <span class="mem-card-icon">${visualHtml}</span>
+              ${labelHtml}
             </div>
           </div>
         `;
@@ -1581,7 +1616,11 @@ export class MiniGamesModal {
     // Trigger gold-dust celebration once per new matched pair
     if (m.lastMatchedAt > this.seenMatchAt && (m.lastMatchedIcon || m.lastMatchedName)) {
       this.seenMatchAt = m.lastMatchedAt;
-      this.spawnGoldDust(m.lastMatchedIcon || '✨', m.combo);
+      this.spawnGoldDust(
+        m.lastMatchedIcon || '✨',
+        m.combo,
+        deck.showBilingualLabel ? m.lastMatchedName : undefined
+      );
     }
 
     // HUD strip

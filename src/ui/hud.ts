@@ -31,6 +31,7 @@ export interface DiningHudContext {
   sleepingInBed?: boolean;
   blanketCovered?: boolean;
   nearXmasTree?: boolean;
+  nearGymMemory?: boolean;
 }
 
 export interface HudCallbacks {
@@ -48,6 +49,7 @@ export interface HudCallbacks {
   onUnlockXmasMusic: () => void;
   onOpenXmasTreeModal: () => void;
   onOpenTreeDesigner: () => void;
+  onOpenGymMemory?: () => void;
   onOpenWardrobe: () => void;
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
@@ -101,6 +103,7 @@ export class VillaHud {
   private fpDiningBtnEl!: HTMLButtonElement;
   private blanketToggleBtnEl!: HTMLButtonElement;
   private treeDesignDockBtnEl!: HTMLButtonElement;
+  private gymMemoryDockBtnEl!: HTMLButtonElement;
   private heldBadgeEl!: HTMLDivElement;
   private eatHeldBtnEl!: HTMLButtonElement;
   private restoreHudBtn!: HTMLButtonElement;
@@ -219,6 +222,7 @@ export class VillaHud {
         </div>
         <button type="button" class="dining-action-btn blanket hidden" id="bed-blanket-btn">🛌 掀开被子</button>
         <button type="button" class="dining-action-btn tree-design hidden" id="tree-design-dock-btn">🎨 装扮圣诞树</button>
+        <button type="button" class="dining-action-btn gym-memory hidden" id="gym-memory-dock-btn">🃏 ${HUD_TEXT.gymMemoryBtn()}</button>
         <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
         <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
       </div>
@@ -241,6 +245,7 @@ export class VillaHud {
     this.fpDiningBtnEl = this.root.querySelector('#dining-fp-btn')!;
     this.blanketToggleBtnEl = this.root.querySelector('#bed-blanket-btn')!;
     this.treeDesignDockBtnEl = this.root.querySelector('#tree-design-dock-btn')!;
+    this.gymMemoryDockBtnEl = this.root.querySelector('#gym-memory-dock-btn')!;
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
     this.eatHeldBtnEl = this.root.querySelector('#eat-held-btn')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
@@ -275,6 +280,7 @@ export class VillaHud {
     this.fpDiningBtnEl.addEventListener('click', () => this.cb.onOpenDiningView());
     this.blanketToggleBtnEl.addEventListener('click', () => this.cb.onToggleBlanket());
     this.treeDesignDockBtnEl.addEventListener('click', () => this.cb.onOpenTreeDesigner());
+    this.gymMemoryDockBtnEl.addEventListener('click', () => this.cb.onOpenGymMemory?.());
     this.root.querySelector('#xmb-stop-btn')!.addEventListener('click', () => this.cb.onStopXmasMusic());
     this.root.querySelector('#xmb-design-btn')!.addEventListener('click', () => this.cb.onOpenTreeDesigner());
     this.root.querySelector('#xmb-wish-btn')!.addEventListener('click', () => this.cb.onOpenXmasTreeModal());
@@ -596,6 +602,7 @@ export class VillaHud {
     }
 
     this.treeDesignDockBtnEl.classList.toggle('hidden', !dining?.nearXmasTree);
+    this.gymMemoryDockBtnEl.classList.toggle('hidden', !dining?.nearGymMemory);
   }
 
   public appendChatMessage(msg: ChatMessage): void {
@@ -638,6 +645,9 @@ export class VillaHud {
     if (followBtn) {
       const active = followBtn.classList.contains('active');
       followBtn.textContent = active ? `🚶 ${HUD_TEXT.following()}` : `🚶 ${HUD_TEXT.follow()}`;
+    }
+    if (this.gymMemoryDockBtnEl) {
+      this.gymMemoryDockBtnEl.textContent = `🃏 ${HUD_TEXT.gymMemoryBtn()}`;
     }
     const wgBtn = this.root.querySelector<HTMLButtonElement>('#hud-wordgame-btn');
     if (wgBtn) {

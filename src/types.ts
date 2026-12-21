@@ -201,6 +201,7 @@ export interface MemoryCardItem {
   pairKey: string;
   icon: string;
   name: string;
+  nameId?: string;
   accent: string;
   flipped: boolean;
   matched: boolean;
@@ -216,6 +217,7 @@ export type MemoryThemeId =
   | 'botanical'
   | 'villa'
   | 'camping'
+  | 'gym'
   | 'desserts'
   | 'nature';
 

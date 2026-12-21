@@ -4,6 +4,8 @@ export interface MemoryCardDesign {
   key: string;
   icon: string;
   name: string;
+  /** Optional Bahasa Indonesia label for bilingual decks (e.g., Gym Theme) */
+  nameId?: string;
   accent: string;
   /** Optional crisp 32x32 SVG illustration for unmistakable high-contrast silhouettes */
   svg?: string;
@@ -14,6 +16,8 @@ export interface MemoryDeckTheme {
   label: string;
   badge: string;
   backBg: string;
+  /** When true, card faces render bilingual labels beneath the icon */
+  showBilingualLabel?: boolean;
   cards: MemoryCardDesign[];
 }
 
@@ -646,6 +650,156 @@ export const MEMORY_DECKS: Record<string, MemoryDeckTheme> = {
       },
     ],
   },
+
+  gym: {
+    id: 'gym',
+    label: '💪 健身房（Gym Theme）',
+    badge: '4F 运动双语',
+    backBg: 'linear-gradient(135deg, #2d3b4e, #1a2433)',
+    showBilingualLabel: true,
+    cards: [
+      {
+        key: 'gym_barbell',
+        icon: '🏋️',
+        name: '杠铃',
+        nameId: 'Barbel',
+        accent: '#4a6b8a',
+        svg: s(
+          `<rect x="3" y="14.5" width="26" height="3" rx="1.2" fill="#9fb0c2" stroke="#222c38" stroke-width="1.3"/>
+           <rect x="4" y="9" width="4" height="14" rx="1.4" fill="#3b495c" stroke="#1b222c" stroke-width="1.4"/>
+           <rect x="8.5" y="11" width="3" height="10" rx="1" fill="#e06d44" stroke="#1b222c" stroke-width="1.2"/>
+           <rect x="24" y="9" width="4" height="14" rx="1.4" fill="#3b495c" stroke="#1b222c" stroke-width="1.4"/>
+           <rect x="20.5" y="11" width="3" height="10" rx="1" fill="#e06d44" stroke="#1b222c" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'gym_dumbbell',
+        icon: '💪',
+        name: '哑铃',
+        nameId: 'Dumbbell',
+        accent: '#54687d',
+        svg: s(
+          `<rect x="10" y="14" width="12" height="4" rx="1.5" fill="#b7c4d1" stroke="#222c38" stroke-width="1.3"/>
+           <rect x="5" y="9.5" width="5.5" height="13" rx="2" fill="#394657" stroke="#1b222c" stroke-width="1.5"/>
+           <rect x="21.5" y="9.5" width="5.5" height="13" rx="2" fill="#394657" stroke="#1b222c" stroke-width="1.5"/>
+           <line x1="7.5" y1="12" x2="7.5" y2="20" stroke="#70859c" stroke-width="1.4" stroke-linecap="round"/>
+           <line x1="24.5" y1="12" x2="24.5" y2="20" stroke="#70859c" stroke-width="1.4" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'gym_yoga_mat',
+        icon: '🧘',
+        name: '瑜伽垫',
+        nameId: 'Matras Yoga',
+        accent: '#5a9b82',
+        svg: s(
+          `<path d="M7 22l12-12a3.5 3.5 0 0 1 5 5L12 27a3.5 3.5 0 0 1-5-5z" fill="#63b597" stroke="#24473b" stroke-width="1.6"/>
+           <ellipse cx="9.8" cy="24.2" rx="3.2" ry="3.2" fill="#9de0c7" stroke="#24473b" stroke-width="1.5"/>
+           <circle cx="9.8" cy="24.2" r="1.2" fill="#3d7a64"/>
+           <line x1="14" y1="15" x2="19" y2="20" stroke="#2d5949" stroke-width="1.5" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'gym_shaker',
+        icon: '🥤',
+        name: '摇摇杯',
+        nameId: 'Shaker Protein',
+        accent: '#e07a52',
+        svg: s(
+          `<polygon points="10,11 22,11 20.5,27 11.5,27" fill="#eef6fc" stroke="#2c3a4a" stroke-width="1.6" stroke-linejoin="round"/>
+           <polygon points="11,17 21,17 20,26 12,26" fill="#f5a16c"/>
+           <rect x="9" y="8" width="14" height="3.5" rx="1.5" fill="#e06642" stroke="#2c3a4a" stroke-width="1.5"/>
+           <rect x="13" y="5" width="6" height="3" rx="1" fill="#394657" stroke="#1e2733" stroke-width="1.3"/>
+           <line x1="13" y1="14" x2="16" y2="14" stroke="#6c8096" stroke-width="1.2"/>
+           <line x1="13" y1="20" x2="16" y2="20" stroke="#6c8096" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'gym_treadmill',
+        icon: '🏃',
+        name: '跑步机',
+        nameId: 'Treadmill',
+        accent: '#3e84a8',
+        svg: s(
+          `<polygon points="5,23 26,20 27,24 5,26.5" fill="#3a4759" stroke="#1a222d" stroke-width="1.5" stroke-linejoin="round"/>
+           <line x1="22" y1="20.5" x2="25" y2="9" stroke="#53657d" stroke-width="2.4" stroke-linecap="round"/>
+           <rect x="19" y="6.5" width="8.5" height="4.5" rx="1.4" transform="rotate(-12 23 9)" fill="#4cb5d6" stroke="#1a222d" stroke-width="1.4"/>
+           <circle cx="8" cy="25.5" r="1.8" fill="#9fb0c2" stroke="#1a222d" stroke-width="1"/>
+           <circle cx="24" cy="23.5" r="1.8" fill="#9fb0c2" stroke="#1a222d" stroke-width="1"/>`
+        ),
+      },
+      {
+        key: 'gym_kettlebell',
+        icon: '🔔',
+        name: '壶铃',
+        nameId: 'Kettlebell',
+        accent: '#c95c48',
+        svg: s(
+          `<path d="M11 13V10a5 5 0 0 1 10 0v3" fill="none" stroke="#2f3947" stroke-width="2.8" stroke-linecap="round"/>
+           <circle cx="16" cy="20" r="8.2" fill="#d95d48" stroke="#2b1e1b" stroke-width="1.7"/>
+           <ellipse cx="13.5" cy="17.5" rx="2.2" ry="1.4" transform="rotate(-25 13.5 17.5)" fill="#f59a87"/>
+           <rect x="12" y="25.5" width="8" height="2.4" rx="1" fill="#8f3628"/>`
+        ),
+      },
+      {
+        key: 'gym_jump_rope',
+        icon: '🪢',
+        name: '跳绳',
+        nameId: 'Tali Skipping',
+        accent: '#d99838',
+        svg: s(
+          `<path d="M9 12c0 12 14 12 14 0" fill="none" stroke="#f0a83c" stroke-width="2.2" stroke-linecap="round"/>
+           <path d="M9 21c0-6 14-6 14 0" fill="none" stroke="#f0a83c" stroke-width="1.8" stroke-dasharray="2.5 2" stroke-linecap="round"/>
+           <rect x="7" y="6" width="4" height="8" rx="1.6" fill="#4f7ea8" stroke="#1f3142" stroke-width="1.4"/>
+           <rect x="21" y="6" width="4" height="8" rx="1.6" fill="#4f7ea8" stroke="#1f3142" stroke-width="1.4"/>`
+        ),
+      },
+      {
+        key: 'gym_stopwatch',
+        icon: '⏱️',
+        name: '计时器',
+        nameId: 'Stopwatch',
+        accent: '#5678b5',
+        svg: s(
+          `<rect x="13.5" y="4.5" width="5" height="2.8" rx="1" fill="#d96b43" stroke="#222c38" stroke-width="1.3"/>
+           <line x1="22.5" y1="8.5" x2="25" y2="6" stroke="#222c38" stroke-width="2" stroke-linecap="round"/>
+           <circle cx="16" cy="18" r="9.5" fill="#f7fbff" stroke="#314663" stroke-width="2"/>
+           <line x1="16" y1="18" x2="16" y2="12" stroke="#d9534f" stroke-width="2" stroke-linecap="round"/>
+           <line x1="16" y1="18" x2="20.5" y2="19.5" stroke="#314663" stroke-width="1.8" stroke-linecap="round"/>
+           <circle cx="16" cy="18" r="1.5" fill="#314663"/>`
+        ),
+      },
+      {
+        key: 'gym_water_bottle',
+        icon: '💧',
+        name: '水壶',
+        nameId: 'Botol Minum',
+        accent: '#4da3c4',
+        svg: s(
+          `<rect x="10.5" y="10" width="11" height="17" rx="3.2" fill="#7ecce8" stroke="#234859" stroke-width="1.7"/>
+           <rect x="12" y="15.5" width="8" height="9.5" rx="1.6" fill="#46a6cc"/>
+           <rect x="12.5" y="6.5" width="7" height="3.5" rx="1.2" fill="#2d5f78" stroke="#1c3b4a" stroke-width="1.4"/>
+           <rect x="14.5" y="4" width="3" height="2.6" rx="0.8" fill="#f0b64d"/>
+           <line x1="13" y1="13" x2="13" y2="23" stroke="#d9f4ff" stroke-width="1.4" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'gym_swim_goggles',
+        icon: '🥽',
+        name: '泳镜',
+        nameId: 'Kacamata Renang',
+        accent: '#3b9eb5',
+        svg: s(
+          `<path d="M4 16h3M25 16h3" stroke="#274759" stroke-width="2.4" stroke-linecap="round"/>
+           <rect x="6.5" y="11.5" width="8.5" height="9" rx="4" fill="#5fd0e8" stroke="#223b4a" stroke-width="1.8"/>
+           <rect x="17" y="11.5" width="8.5" height="9" rx="4" fill="#5fd0e8" stroke="#223b4a" stroke-width="1.8"/>
+           <path d="M15 15.5h2" stroke="#223b4a" stroke-width="2.2"/>
+           <line x1="8.8" y1="14.2" x2="11.8" y2="14.2" stroke="#e3fbff" stroke-width="1.5" stroke-linecap="round"/>
+           <line x1="19.3" y1="14.2" x2="22.3" y2="14.2" stroke="#e3fbff" stroke-width="1.5" stroke-linecap="round"/>`
+        ),
+      },
+    ],
+  },
 };
 
 // Backward-compatible aliases for any legacy snapshots
@@ -653,10 +807,16 @@ MEMORY_DECKS.desserts = MEMORY_DECKS.bakery;
 MEMORY_DECKS.nature = MEMORY_DECKS.camping;
 
 const SVG_BY_PAIR_KEY = new Map<string, string>();
+const NAME_ID_BY_PAIR_KEY = new Map<string, string>();
 for (const deck of Object.values(MEMORY_DECKS)) {
   for (const card of deck.cards) {
     if (card.svg) SVG_BY_PAIR_KEY.set(card.key, card.svg);
+    if (card.nameId) NAME_ID_BY_PAIR_KEY.set(card.key, card.nameId);
   }
+}
+
+export function getMemoryCardNameId(pairKey: string): string | undefined {
+  return NAME_ID_BY_PAIR_KEY.get(pairKey);
 }
 
 export function renderMemoryCardIconHtml(pairKey: string, fallbackIcon: string): string {

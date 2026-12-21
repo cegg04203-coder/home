@@ -127,4 +127,6 @@ export const HUD_TEXT = {
   gymEquipKettlebell: () => tx('铸铁壶铃区', 'Area Kettlebell'),
   gymEquipYoga: () => tx('瑜伽垫', 'Matras Yoga'),
   gymEquipCabinet: () => tx('运动水壶与毛巾边柜', 'Meja Botol & Handuk Gym'),
+  gymMemoryBtn: () => tx('健身记忆卡片', 'Kartu Memori Gym'),
+  gymThemeLabel: () => tx('💪 健身房', '💪 Gym'),
 };
