@@ -526,21 +526,29 @@ export class VillaHud {
         : status.phase;
     this.connDotEl.className = `conn-dot ${dotState}`;
 
-    const channelLabel = status.brokerLabel || 'MQTT 实时';
+    const isP2P = status.channelType === 'p2p';
+    const channelTag = isP2P ? 'P2P' : 'MQTT';
+    const channelLabel = isP2P
+      ? 'P2P 直连'
+      : status.brokerLabel
+        ? `MQTT · ${status.brokerLabel}`
+        : 'MQTT 备用';
+    const pingText = status.pingMs !== null ? `${status.pingMs}ms` : '--ms';
 
     if (isReconnecting) {
-      this.connTextEl.textContent = '🟠 重连中…';
+      this.connTextEl.textContent = `🟠 ${channelTag} 重连中…`;
     } else if (status.phase === 'solo') {
       this.connTextEl.textContent = window.innerWidth < 768 ? '单人·点此联机' : '单人漫游 · 点击开启双人联机';
     } else if (status.phase === 'creating') {
-      this.connTextEl.textContent = window.innerWidth < 768 ? `建房 ${status.roomCode}` : status.stageText || `正在创建房间 ${status.roomCode}...`;
+      this.connTextEl.textContent = window.innerWidth < 768 ? `${channelTag} 建房 ${status.roomCode}` : status.stageText || `正在创建房间 ${status.roomCode}...`;
     } else if (status.phase === 'waiting') {
-      this.connTextEl.textContent = window.innerWidth < 768 ? `房间 ${status.roomCode}` : `等待伙伴 · 房间码 ${status.roomCode}`;
+      this.connTextEl.textContent = window.innerWidth < 768 ? `${channelTag} 等待 ${status.roomCode}` : `${channelTag} 等待伙伴 · 房间码 ${status.roomCode}`;
     } else if (status.phase === 'connecting') {
-      this.connTextEl.textContent = window.innerWidth < 768 ? `连房 ${status.roomCode}` : status.stageText || `正在连接房间 ${status.roomCode}...`;
+      this.connTextEl.textContent = window.innerWidth < 768 ? `${channelTag} 连房 ${status.roomCode}` : status.stageText || `正在连接房间 ${status.roomCode}...`;
     } else if (status.phase === 'connected') {
-      const ping = status.pingMs ? ` ${status.pingMs}ms` : '';
-      this.connTextEl.textContent = window.innerWidth < 768 ? `${status.remoteName || '伙伴'}${ping}` : `${channelLabel} · ${status.remoteName || '伙伴'}${ping}`;
+      this.connTextEl.textContent = window.innerWidth < 768
+        ? `${channelTag} · ${status.remoteName || '伙伴'} ${pingText}`
+        : `${channelTag} · ${status.remoteName || '伙伴'} · ${pingText}`;
     } else {
       this.connTextEl.textContent = window.innerWidth < 768 ? '联机异常' : `连接异常：${status.errorMessage}`;
     }
@@ -563,7 +571,7 @@ export class VillaHud {
         const liveEl = this.roomModalCard.querySelector('#rm-stage-live');
         if (liveEl) {
           liveEl.textContent = status.reconnecting
-            ? '🟠 网络重连中…（保留联机态，恢复后自动同步小游戏）'
+            ? `🟠 ${channelTag} 网络重连中…（保留联机态，恢复后自动同步小游戏）`
             : status.phase === 'connected'
               ? `🟢 ${channelLabel} · ${status.remoteName || '伙伴'} (${status.pingMs ?? '--'}ms)`
               : status.stageText || status.errorMessage || '';
@@ -756,8 +764,8 @@ export class VillaHud {
             </div>
           </div>
           <div class="net-telemetry-row">
-            <span class="net-chip p2p">
-              ⚡ ${this.escape(status.brokerLabel || 'EMQX WSS')}
+            <span class="net-chip ${status.channelType === 'p2p' ? 'p2p' : 'relay'}">
+              ${status.channelType === 'p2p' ? '⚡ P2P 直连' : `🛰️ MQTT · ${this.escape(status.brokerLabel || 'EMQX WSS')}`}
             </span>
             <span class="net-chip">⏱ RTT: ${status.pingMs !== null ? `${status.pingMs} ms` : '--'}</span>
             <span class="net-chip">🛡️ msgId 去重 · ACK 重发</span>

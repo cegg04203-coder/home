@@ -430,7 +430,7 @@ export interface PersistedSave {
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 
-export type ChannelType = 'unknown' | 'emqx' | 'hivemq' | 'mosquitto';
+export type ChannelType = 'unknown' | 'p2p' | 'emqx' | 'hivemq' | 'mosquitto';
 
 export interface ConnectionStatus {
   phase: ConnectionPhase;

@@ -1,3 +1,4 @@
+import Peer, { type DataConnection } from 'peerjs';
 import type {
   BottleLetter,
   CalendarEvent,
@@ -97,12 +98,58 @@ const AUTO_PAIR_PROBE_MS = 900;
 const LITE_SNAPSHOT_MIN_INTERVAL_MS = 600;
 const LITE_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 const BROKER_STORAGE_KEY = 'villa150_mqtt_broker_idx';
+/** WebRTC P2P 信令与 DataChannel 握手超时：超过 6s 未连通则自动无缝回退到 MQTT */
+const P2P_SIGNAL_TIMEOUT_MS = 6000;
+const P2P_CONNECT_TIMEOUT_MS = 6000;
+const P2P_RECONNECT_DELAY_MS = 1200;
 
-export const MQTT_BROKERS: Array<{ id: Exclude<ChannelType, 'unknown'>; label: string; url: string }> = [
-  { id: 'emqx', label: 'EMQX 节点 (推荐)', url: 'wss://broker.emqx.io:8084/mqtt' },
-  { id: 'hivemq', label: 'HiveMQ 备用节点', url: 'wss://broker.hivemq.com:8884/mqtt' },
-  { id: 'mosquitto', label: 'Mosquitto 备用节点', url: 'wss://test.mosquitto.org:8081/mqtt' },
+/** 优先使用中国大陆可稳定访问的公共 STUN 服务器，降低 P2P 握手超时率 */
+export const PEER_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.qq.com:3478' },
+  { urls: 'stun:stun.miwifi.com:3478' },
+  { urls: 'stun:stun.hitv.com:3478' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
 ];
+
+export const MQTT_BROKERS: Array<{
+  id: Exclude<ChannelType, 'unknown' | 'p2p'>;
+  label: string;
+  url: string;
+  autoFailover?: boolean;
+}> = [
+  { id: 'emqx', label: 'EMQX 节点 (推荐)', url: 'wss://broker.emqx.io:8084/mqtt', autoFailover: true },
+  { id: 'hivemq', label: 'HiveMQ 备用节点', url: 'wss://broker.hivemq.com:8884/mqtt', autoFailover: true },
+  { id: 'mosquitto', label: 'Mosquitto 海外节点(手动)', url: 'wss://test.mosquitto.org:8081/mqtt', autoFailover: false },
+];
+
+function getAutoFailoverBrokerIndices(): number[] {
+  const list: number[] = [];
+  MQTT_BROKERS.forEach((b, idx) => {
+    if (b.autoFailover !== false) list.push(idx);
+  });
+  return list.length > 0 ? list : [0];
+}
+
+function getNextAutoBrokerIndex(currentIdx: number): number {
+  const allowed = getAutoFailoverBrokerIndices();
+  const pos = allowed.indexOf(currentIdx);
+  if (pos === -1) return allowed[0];
+  return allowed[(pos + 1) % allowed.length];
+}
+
+export function buildPeerIds(rawCode: string): { hostId: string; guestId: string } {
+  const safe = normalizeRoomCode(rawCode) || DEFAULT_ROOM_CODE;
+  const trimmed = safe.slice(0, 40);
+  return {
+    hostId: `villa150_${trimmed}_host`,
+    guestId: `villa150_${trimmed}_guest`,
+  };
+}
+
+function isWebRTCSupported(): boolean {
+  return typeof window !== 'undefined' && typeof RTCPeerConnection !== 'undefined' && typeof Peer === 'function';
+}
 
 /** High-frequency real-time packets: always QoS 0 (no retransmission / no queue blocking) */
 const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
@@ -354,6 +401,11 @@ export function buildRoomTopicPrefix(rawCode: string): string {
 
 export class VillaNetwork {
   private client: MqttClientLike | null = null;
+  private peer: Peer | null = null;
+  private dataConn: DataConnection | null = null;
+  private transportMode: 'none' | 'p2p' | 'mqtt' = 'none';
+  private p2pHandshakeTimer: number | null = null;
+  private p2pReconnectTimer: number | null = null;
   private clientId = '';
   private remoteClientId = '';
   private brokerIndex = 0;
@@ -431,8 +483,8 @@ export class VillaNetwork {
       // ignore storage errors
     }
     if (this.activeSession) {
-      const { role, roomCode } = this.activeSession;
-      this.connectMqttRoom(role, roomCode, safeIdx);
+      const { role, roomCode, autoPair } = this.activeSession;
+      this.connectMqttRoom(role, roomCode, safeIdx, Boolean(autoPair));
     } else {
       const broker = MQTT_BROKERS[safeIdx];
       this.emitStatus({
@@ -464,18 +516,26 @@ export class VillaNetwork {
   }
 
   /**
-   * 发布 1v1 专属低频状态快照（retained topic + 实时包），用于切后台/重连后快速恢复。
+   * 发布 1v1 专属低频状态快照（P2P 直连包 / MQTT retained topic + 实时包），用于切后台/重连后快速恢复。
    */
   public publishLiteSnapshot(force = false): void {
-    if (!this.activeSession || !this.client?.connected) return;
+    if (!this.activeSession || !this.isTransportConnected()) return;
     const now = Date.now();
     if (!force && now - this.lastLiteSnapshotAt < LITE_SNAPSHOT_MIN_INTERVAL_MS) return;
     const snap = this.buildLiteSnapshot();
     if (!snap) return;
     this.lastLiteSnapshotAt = now;
+
+    if (this.transportMode === 'p2p') {
+      if (this.peerOnline) {
+        this.publishWire({ s: this.clientId, p: { type: 'LITE_SNAPSHOT', snapshot: snap } }, 1);
+      }
+      return;
+    }
+
     const prefix = buildRoomTopicPrefix(this.activeSession.roomCode);
     try {
-      this.client.publish(`${prefix}/snapshot/${this.activeSession.role}`, JSON.stringify(snap), {
+      this.client?.publish(`${prefix}/snapshot/${this.activeSession.role}`, JSON.stringify(snap), {
         qos: 1,
         retain: true,
       });
@@ -499,8 +559,9 @@ export class VillaNetwork {
   }
 
   /**
-   * 前台 / 网络恢复：立即静默重连并向对端拉取当前小游戏状态。
-   * @param forceReconnect 网络恢复（online）时强制重建底层 socket，避免僵尸连接
+   * 前台 / 网络恢复：检测 P2P DataChannel 或 MQTT 存活状态；
+   * 若已断开则自动静默重连，并重新交换一次轻量全量状态快照，确保小游戏不卡死。
+   * @param forceReconnect 网络恢复（online）时强制重建底层连接，避免僵尸连接
    */
   private attemptForegroundRecovery(silent = true, forceReconnect = false): void {
     if (!this.activeSession) return;
@@ -511,6 +572,36 @@ export class VillaNetwork {
     if (this.status.reconnecting) {
       this.clearGrace();
       this.beginGrace(this.status.stageText);
+    }
+
+    if (this.transportMode === 'p2p') {
+      if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+        try {
+          this.peer.reconnect();
+        } catch {
+          // fall through to full P2P rebuild below
+        }
+      }
+      const p2pAlive = Boolean(this.dataConn?.open);
+      const zombieP2P = this.peerOnline && (forceReconnect || silentMs > FOREGROUND_FORCE_RECONNECT_MS);
+      if (p2pAlive && !zombieP2P) {
+        this.publishLiteSnapshot(true);
+        if (this.peerOnline) {
+          this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
+          this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+          this.callbacks.onResyncNeeded?.();
+        }
+        return;
+      }
+      // P2P 通道已断开或网络切换（如 5G/WiFi）疑似僵尸连接 -> 静默重连并自动交换轻量快照
+      if (this.peerOnline || this.activeSession.hasEverConnected) {
+        this.beginGrace('🟠 重连中… 正在静默恢复 P2P 直连');
+      }
+      if (!silent) {
+        this.callbacks.onAutoReconnectToast?.(`🔄 正在自动恢复 P2P 连接 (${roomCode})...`);
+      }
+      this.connectP2PRoom(role, roomCode, Boolean(this.activeSession.autoPair));
+      return;
     }
 
     if (this.client && this.client.connected) {
@@ -563,12 +654,22 @@ export class VillaNetwork {
     this.callbacks.onStatusChange(this.status);
   }
 
+  private isTransportConnected(): boolean {
+    if (this.transportMode === 'p2p') {
+      return Boolean(this.dataConn?.open);
+    }
+    if (this.transportMode === 'mqtt') {
+      return Boolean(this.client?.connected);
+    }
+    return false;
+  }
+
   public isConnected(): boolean {
-    return this.status.phase === 'connected' && Boolean(this.client?.connected) && this.peerOnline;
+    return this.status.phase === 'connected' && this.isTransportConnected() && this.peerOnline;
   }
 
   /**
-   * 「逻辑联机」：伙伴仍处于会话内（含网络抖动宽限期），即使 MQTT 短暂重连也为 true。
+   * 「逻辑联机」：伙伴仍处于会话内（含网络抖动宽限期），即使底层短暂重连也为 true。
    * 小游戏中途不应因 isConnected() 短暂为 false 而切换单人 / AI 模式。
    */
   public isSessionLive(): boolean {
@@ -577,7 +678,10 @@ export class VillaNetwork {
 
   /** 是否处于「网络重连中」宽限期（保留联机态，等待恢复） */
   public isReconnecting(): boolean {
-    return Boolean(this.activeSession) && (Boolean(this.status.reconnecting) || (this.peerOnline && !this.client?.connected));
+    return (
+      Boolean(this.activeSession) &&
+      (Boolean(this.status.reconnecting) || (this.peerOnline && !this.isTransportConnected()))
+    );
   }
 
   /** 进入重连宽限期：保持联机态，仅 UI 显示「网络重连中」；宽限期到期仍未恢复才真正判定伙伴离线 */
@@ -610,13 +714,26 @@ export class VillaNetwork {
     this.clearGrace();
     this.lastActivityAt = Date.now();
     if (!this.peerOnline) return;
-    const broker = MQTT_BROKERS[this.brokerIndex];
-    this.emitStatus({
-      phase: 'connected',
-      reconnecting: false,
-      errorMessage: '',
-      stageText: `${broker.label} 实时通道已恢复`,
-    });
+    if (this.transportMode === 'p2p') {
+      this.emitStatus({
+        phase: 'connected',
+        reconnecting: false,
+        channelType: 'p2p',
+        brokerLabel: 'P2P 直连',
+        errorMessage: '',
+        stageText: 'P2P 直连通道已恢复',
+      });
+    } else {
+      const broker = MQTT_BROKERS[this.brokerIndex];
+      this.emitStatus({
+        phase: 'connected',
+        reconnecting: false,
+        channelType: broker.id,
+        brokerLabel: broker.label,
+        errorMessage: '',
+        stageText: `${broker.label} 实时通道已恢复`,
+      });
+    }
     this.startHeartbeat();
     this.flushUnackedEntries();
     this.callbacks.onPeerConnected(this.activeSession.role, true, true);
@@ -631,7 +748,16 @@ export class VillaNetwork {
       pingMs: null,
       stageText: nextStage,
     });
-    // 若长时间无响应且冷却时间已过，自动尝试切换到备用 WSS 节点
+    if (this.transportMode === 'p2p') {
+      if (!this.dataConn?.open) {
+        this.fallbackToMqtt('P2P 直连超时', '🛰️ P2P 通道长时间未恢复，自动无缝切换 EMQX MQTT 备用通道...');
+      } else {
+        this.publishLiteSnapshot(true);
+        this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+      }
+      return;
+    }
+    // 若长时间无响应且冷却时间已过，自动尝试切换到备用 WSS 节点（仅在国内稳定节点间切换）
     const now = Date.now();
     if (now - this.lastBrokerSwitchAt > BROKER_SWITCH_COOLDOWN_MS && this.client && !this.client.connected) {
       this.tryFailoverBroker('节点连接持续不稳定');
@@ -644,12 +770,13 @@ export class VillaNetwork {
   }
 
   private tryFailoverBroker(reason: string): boolean {
-    if (!this.activeSession) return false;
+    if (!this.activeSession || this.transportMode !== 'mqtt') return false;
     const now = Date.now();
     if (now - this.lastBrokerSwitchAt < BROKER_SWITCH_COOLDOWN_MS) return false;
+    const nextIdx = getNextAutoBrokerIndex(this.brokerIndex);
+    if (nextIdx === this.brokerIndex) return false;
     this.lastBrokerSwitchAt = now;
     const prevBroker = MQTT_BROKERS[this.brokerIndex];
-    const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
     const nextBroker = MQTT_BROKERS[nextIdx];
     this.consecutiveReconnectFailures = 0;
     this.highLatencyStreak = 0;
@@ -684,38 +811,61 @@ export class VillaNetwork {
       clearTimeout(this.autoPairTimer);
       this.autoPairTimer = null;
     }
+    if (this.p2pHandshakeTimer !== null) {
+      clearTimeout(this.p2pHandshakeTimer);
+      this.p2pHandshakeTimer = null;
+    }
+    if (this.p2pReconnectTimer !== null) {
+      clearTimeout(this.p2pReconnectTimer);
+      this.p2pReconnectTimer = null;
+    }
   }
 
   public retryLastSession(): void {
     if (!this.activeSession) return;
     this.lastBrokerSwitchAt = Date.now();
-    const nextBroker = (this.brokerIndex + 1) % MQTT_BROKERS.length;
+    if (this.transportMode === 'p2p') {
+      this.fallbackToMqtt('手动切换 MQTT', '🛰️ 已切换至 EMQX MQTT 备用节点...');
+      return;
+    }
+    const nextBroker = getNextAutoBrokerIndex(this.brokerIndex);
     this.switchBroker(nextBroker);
   }
 
   /**
-   * 固定 1v1 专属房间一键自动配对（无需手动输入房间号或选择房主/访客）
+   * 固定 1v1 专属房间一键自动配对（优先 WebRTC P2P 直连，超时 6s 自动无缝回退 EMQX MQTT）
    * 优先使用 URL ?room= 参数，否则回退 DEFAULT_ROOM_CODE
    */
-  public autoPairRoom(customCode?: string, brokerIdx = this.brokerIndex): string {
+  public autoPairRoom(customCode?: string, brokerIdx = 0): string {
     const code = normalizeRoomCode(customCode || '') || getEffectiveRoomCode();
     this.brokerFailoverCount = 0;
     this.consecutiveReconnectFailures = 0;
     this.highLatencyStreak = 0;
-    this.connectMqttRoom('host', code, brokerIdx, true);
+    this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
+    if (isWebRTCSupported()) {
+      this.connectP2PRoom('host', code, true);
+    } else {
+      this.callbacks.onAutoReconnectToast?.('🛰️ 当前环境不支持 WebRTC P2P，自动使用 EMQX MQTT 通道...');
+      this.connectMqttRoom('host', code, this.brokerIndex, true);
+    }
     return code;
   }
 
-  public createRoom(customCode?: string, brokerIdx = this.brokerIndex): string {
+  public createRoom(customCode?: string, brokerIdx = 0): string {
     const code = normalizeRoomCode(customCode || '') || getEffectiveRoomCode() || generateRoomCode();
     this.brokerFailoverCount = 0;
     this.consecutiveReconnectFailures = 0;
     this.highLatencyStreak = 0;
-    this.connectMqttRoom('host', code, brokerIdx, false);
+    this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
+    if (isWebRTCSupported()) {
+      this.connectP2PRoom('host', code, false);
+    } else {
+      this.connectMqttRoom('host', code, this.brokerIndex, false);
+    }
     return code;
   }
 
-  public joinRoom(rawCode: string, brokerIdx = this.brokerIndex): void {
+  public joinRoom(rawCode: string, brokerIdx = 0): void {
     const code = normalizeRoomCode(rawCode);
     if (!code) {
       this.emitStatus({
@@ -728,7 +878,331 @@ export class VillaNetwork {
     this.brokerFailoverCount = 0;
     this.consecutiveReconnectFailures = 0;
     this.highLatencyStreak = 0;
-    this.connectMqttRoom('guest', code, brokerIdx, false);
+    this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
+    if (isWebRTCSupported()) {
+      this.connectP2PRoom('guest', code, false);
+    } else {
+      this.connectMqttRoom('guest', code, this.brokerIndex, false);
+    }
+  }
+
+  private fallbackToMqtt(reason: string, toastMsg?: string): void {
+    if (!this.activeSession) return;
+    if (this.transportMode === 'mqtt') return;
+    const { role, roomCode, autoPair } = this.activeSession;
+    this.teardownPeerOnly();
+    // 优先使用国内连通性最好的 EMQX 节点 (index 0)
+    const preferredIdx = 0;
+    this.brokerIndex = preferredIdx;
+    this.brokerFailoverCount = 0;
+    if (toastMsg) {
+      this.callbacks.onAutoReconnectToast?.(toastMsg);
+    } else {
+      this.callbacks.onAutoReconnectToast?.(`🛰️ ${reason}，已自动回退到 EMQX MQTT 备用通道`);
+    }
+    this.connectMqttRoom(role, roomCode, preferredIdx, Boolean(autoPair));
+  }
+
+  private connectP2PRoom(desiredRole: 'host' | 'guest', code: string, autoPair: boolean): void {
+    this.teardownClientOnly(false);
+    this.teardownPeerOnly();
+
+    this.transportMode = 'p2p';
+    this.rttSamples = [];
+    const { hostId, guestId } = buildPeerIds(code);
+    this.clientId = desiredRole === 'host' ? hostId : guestId;
+    this.remoteClientId = '';
+    this.peerOnline = false;
+    this.autoPairDecided = !autoPair;
+    this.snapshotReceivedForConn = false;
+    this.receivedSeqs = [];
+    this.receivedSeqSet.clear();
+    this.receivedMsgIds = [];
+    this.receivedMsgIdSet.clear();
+
+    const prevEver = this.activeSession?.roomCode === code ? this.activeSession.hasEverConnected : false;
+    this.activeSession = { role: desiredRole, roomCode: code, hasEverConnected: prevEver, autoPair };
+
+    this.emitStatus({
+      phase: autoPair ? 'connecting' : desiredRole === 'host' ? 'creating' : 'connecting',
+      reconnecting: prevEver,
+      role: desiredRole,
+      roomCode: code,
+      retryCount: 0,
+      channelType: 'p2p',
+      brokerLabel: 'P2P 直连',
+      stageText: autoPair
+        ? `正在尝试 WebRTC P2P 直连自动配对（${code}）...`
+        : `正在建立 WebRTC P2P ${desiredRole === 'host' ? '房主' : '访客'} 通道（${code}）...`,
+      errorMessage: '',
+      remoteName: prevEver ? this.status.remoteName : '',
+      pingMs: null,
+    });
+
+    this.tryClaimPeerId(desiredRole, code, autoPair);
+  }
+
+  private tryClaimPeerId(role: 'host' | 'guest', code: string, autoPair: boolean): void {
+    if (!this.activeSession || this.activeSession.roomCode !== code || this.transportMode !== 'p2p') return;
+    this.teardownPeerOnly();
+
+    const { hostId, guestId } = buildPeerIds(code);
+    const myPeerId = role === 'host' ? hostId : guestId;
+    const targetPeerId = role === 'host' ? guestId : hostId;
+    this.clientId = myPeerId;
+    this.activeSession.role = role;
+
+    let peer: Peer;
+    try {
+      peer = new Peer(myPeerId, {
+        debug: 0,
+        config: {
+          iceServers: PEER_ICE_SERVERS,
+        },
+      });
+    } catch {
+      this.fallbackToMqtt('WebRTC 初始化失败');
+      return;
+    }
+    this.peer = peer;
+
+    // 6s 信令连接超时 -> 无缝回退 EMQX MQTT
+    this.p2pHandshakeTimer = window.setTimeout(() => {
+      if (this.peer !== peer || !this.activeSession || this.transportMode !== 'p2p') return;
+      if (!peer.open && !this.dataConn?.open) {
+        this.fallbackToMqtt('P2P 信令握手超时 (6s)');
+      }
+    }, P2P_SIGNAL_TIMEOUT_MS);
+
+    peer.on('open', () => {
+      if (this.peer !== peer || !this.activeSession || this.transportMode !== 'p2p') return;
+      if (this.p2pHandshakeTimer !== null) {
+        clearTimeout(this.p2pHandshakeTimer);
+        this.p2pHandshakeTimer = null;
+      }
+
+      if (role === 'host') {
+        this.autoPairDecided = true;
+        if (!this.peerOnline) {
+          this.emitStatus({
+            phase: 'waiting',
+            role: 'host',
+            channelType: 'p2p',
+            brokerLabel: 'P2P 直连',
+            stageText: `🏠 已占领 P2P 房主端（${code}），等待伙伴自动直连...`,
+            errorMessage: '',
+          });
+        }
+      } else {
+        this.autoPairDecided = true;
+        this.emitStatus({
+          phase: 'connecting',
+          role: 'guest',
+          channelType: 'p2p',
+          brokerLabel: 'P2P 直连',
+          stageText: `发现伙伴在线，正在建立 P2P DataChannel 直连...`,
+          errorMessage: '',
+        });
+        try {
+          const conn = peer.connect(targetPeerId, {
+            reliable: true,
+            serialization: 'json',
+          });
+          this.bindDataConnection(conn, 'guest', code);
+        } catch {
+          this.fallbackToMqtt('P2P 发起连接失败');
+        }
+      }
+    });
+
+    peer.on('connection', (conn) => {
+      if (this.peer !== peer || !this.activeSession || this.transportMode !== 'p2p') {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      // 允许重连的新 DataConnection 替换旧的失效连接
+      if (this.dataConn && this.dataConn !== conn) {
+        try {
+          this.dataConn.close();
+        } catch {
+          // ignore
+        }
+      }
+      this.bindDataConnection(conn, 'host', code);
+    });
+
+    peer.on('disconnected', () => {
+      if (this.peer !== peer || !this.activeSession || this.transportMode !== 'p2p') return;
+      if (this.dataConn?.open) {
+        // DataChannel 已建立时信令短暂断开不影响 P2P 收发，后台静默重连信令即可
+        try {
+          peer.reconnect();
+        } catch {
+          // ignore
+        }
+      } else if (this.peerOnline) {
+        this.beginGrace('🟠 重连中… P2P 信令断开，正在自动恢复');
+      }
+    });
+
+    peer.on('error', (err) => {
+      if (this.peer !== peer || !this.activeSession || this.transportMode !== 'p2p') return;
+      const errType = (err as { type?: string } | null)?.type ?? '';
+      if (errType === 'unavailable-id') {
+        if (autoPair && role === 'host') {
+          // 房主端已被伙伴占领 -> 自动切换为访客端并向房主发起 P2P 直连
+          this.emitStatus({
+            role: 'guest',
+            phase: 'connecting',
+            channelType: 'p2p',
+            brokerLabel: 'P2P 直连',
+            stageText: '检测到伙伴已在小屋中，正在自动发起 P2P 握手...',
+          });
+          this.tryClaimPeerId('guest', code, true);
+          return;
+        }
+        // 双端 ID 均被占用（常见于移动端刷新残留会话）-> 无缝降级到 MQTT
+        this.fallbackToMqtt('P2P 端口正忙');
+        return;
+      }
+
+      if (!this.dataConn?.open) {
+        if (
+          errType === 'peer-unavailable' &&
+          this.activeSession.hasEverConnected &&
+          this.p2pReconnectTimer === null
+        ) {
+          this.beginGrace('🟠 重连中… 等待伙伴 P2P 通道恢复');
+          this.scheduleP2PReconnect();
+          return;
+        }
+        this.fallbackToMqtt(`P2P 连接受阻 (${errType || 'network'})`);
+      }
+    });
+  }
+
+  private bindDataConnection(conn: DataConnection, role: 'host' | 'guest', code: string): void {
+    this.dataConn = conn;
+    if (this.p2pHandshakeTimer !== null) {
+      clearTimeout(this.p2pHandshakeTimer);
+      this.p2pHandshakeTimer = null;
+    }
+
+    // 6s DataChannel 握手超时（严格 NAT / 蜂窝网络）-> 自动无缝回退 MQTT
+    this.p2pHandshakeTimer = window.setTimeout(() => {
+      if (this.dataConn !== conn || !this.activeSession || this.transportMode !== 'p2p') return;
+      if (!conn.open) {
+        this.fallbackToMqtt('WebRTC 握手超时 (6s)');
+      }
+    }, P2P_CONNECT_TIMEOUT_MS);
+
+    conn.on('open', () => {
+      if (this.dataConn !== conn || !this.activeSession || this.transportMode !== 'p2p') return;
+      if (this.p2pHandshakeTimer !== null) {
+        clearTimeout(this.p2pHandshakeTimer);
+        this.p2pHandshakeTimer = null;
+      }
+      if (this.p2pReconnectTimer !== null) {
+        clearTimeout(this.p2pReconnectTimer);
+        this.p2pReconnectTimer = null;
+      }
+      const { hostId, guestId } = buildPeerIds(code);
+      this.remoteClientId = role === 'host' ? guestId : hostId;
+      this.lastActivityAt = Date.now();
+      const wasOnline = this.peerOnline;
+      if (wasOnline && this.status.reconnecting) {
+        this.recoverFromGrace();
+      } else {
+        this.markPeerConnected(role);
+      }
+      // 握手成功或重连后立即发送 PING 测 RTT 并交换轻量状态快照
+      this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
+      this.publishLiteSnapshot(true);
+      this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+      if (role === 'guest' && !this.snapshotReceivedForConn) {
+        this.send({ type: 'REQUEST_SNAPSHOT' }, { reliable: true, qos: 1 });
+      }
+    });
+
+    conn.on('data', (raw) => {
+      if (this.dataConn !== conn || !this.activeSession || this.transportMode !== 'p2p') return;
+      let text = '';
+      if (typeof raw === 'string') {
+        text = raw;
+      } else {
+        try {
+          text = JSON.stringify(raw);
+        } catch {
+          return;
+        }
+      }
+      this.handlePacketMessage(text, this.activeSession.role);
+    });
+
+    conn.on('close', () => {
+      if (this.dataConn !== conn || !this.activeSession || this.transportMode !== 'p2p') return;
+      this.dataConn = null;
+      if (this.peerOnline || this.activeSession.hasEverConnected) {
+        this.beginGrace('🟠 重连中… P2P 直连断开，正在自动恢复');
+        this.scheduleP2PReconnect();
+      }
+    });
+
+    conn.on('error', () => {
+      if (this.dataConn !== conn || !this.activeSession || this.transportMode !== 'p2p') return;
+      if (!conn.open && !this.peerOnline) {
+        this.fallbackToMqtt('P2P DataChannel 握手失败');
+      } else {
+        this.beginGrace('🟠 重连中… P2P 通道异常，正在自动恢复');
+        this.scheduleP2PReconnect();
+      }
+    });
+  }
+
+  private scheduleP2PReconnect(): void {
+    if (!this.activeSession || this.transportMode !== 'p2p') return;
+    if (this.p2pReconnectTimer !== null) return;
+    this.p2pReconnectTimer = window.setTimeout(() => {
+      this.p2pReconnectTimer = null;
+      if (!this.activeSession || this.transportMode !== 'p2p') return;
+      if (this.dataConn?.open) return;
+      const { role, roomCode, autoPair } = this.activeSession;
+      if (document.visibilityState === 'hidden') return;
+      this.tryClaimPeerId(role, roomCode, Boolean(autoPair));
+    }, P2P_RECONNECT_DELAY_MS);
+  }
+
+  private teardownPeerOnly(): void {
+    if (this.p2pHandshakeTimer !== null) {
+      clearTimeout(this.p2pHandshakeTimer);
+      this.p2pHandshakeTimer = null;
+    }
+    if (this.p2pReconnectTimer !== null) {
+      clearTimeout(this.p2pReconnectTimer);
+      this.p2pReconnectTimer = null;
+    }
+    if (this.dataConn) {
+      const oldConn = this.dataConn;
+      this.dataConn = null;
+      try {
+        oldConn.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (this.peer) {
+      const oldPeer = this.peer;
+      this.peer = null;
+      try {
+        oldPeer.destroy();
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private connectMqttRoom(role: 'host' | 'guest', code: string, brokerIdx: number, autoPair = false): void {
@@ -745,6 +1219,8 @@ export class VillaNetwork {
     }
 
     this.teardownClientOnly(false);
+    this.teardownPeerOnly();
+    this.transportMode = 'mqtt';
     this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
     this.rttSamples = [];
     const broker = MQTT_BROKERS[this.brokerIndex];
@@ -781,26 +1257,29 @@ export class VillaNetwork {
       pingMs: null,
     });
 
-    // If current broker fails to connect within 6.5s, seamlessly fail over to next backup broker!
+    // If current broker fails to connect within 6.5s, seamlessly fail over to next allowed backup broker (skip manual-only overseas nodes)!
     this.brokerSwitchTimer = window.setTimeout(() => {
-      if (!this.activeSession || this.activeSession.roomCode !== code) return;
+      if (!this.activeSession || this.activeSession.roomCode !== code || this.transportMode !== 'mqtt') return;
       if (this.client?.connected) return;
-      if (this.brokerFailoverCount < MQTT_BROKERS.length - 1) {
-        this.brokerFailoverCount += 1;
-        this.lastBrokerSwitchAt = Date.now();
-        const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
-        this.callbacks.onAutoReconnectToast?.(
-          `🛰️ ${broker.label} 响应较慢，自动切换备用节点 ${MQTT_BROKERS[nextIdx].label}...`
-        );
-        this.connectMqttRoom(role, code, nextIdx, autoPair);
-      } else {
-        this.emitStatus({
-          phase: prevEver ? 'connected' : 'error',
-          reconnecting: prevEver,
-          stageText: prevEver ? `🟠 重连中… 公共节点暂不可达` : 'MQTT 节点连接超时',
-          errorMessage: '无法连接公共 MQTT WebSocket 节点，请在弹窗内切换线路节点或检查网络后重试。',
-        });
+      const autoCount = getAutoFailoverBrokerIndices().length;
+      if (this.brokerFailoverCount < autoCount - 1) {
+        const nextIdx = getNextAutoBrokerIndex(this.brokerIndex);
+        if (nextIdx !== this.brokerIndex) {
+          this.brokerFailoverCount += 1;
+          this.lastBrokerSwitchAt = Date.now();
+          this.callbacks.onAutoReconnectToast?.(
+            `🛰️ ${broker.label} 响应较慢，自动切换备用节点 ${MQTT_BROKERS[nextIdx].label}...`
+          );
+          this.connectMqttRoom(role, code, nextIdx, autoPair);
+          return;
+        }
       }
+      this.emitStatus({
+        phase: prevEver ? 'connected' : 'error',
+        reconnecting: prevEver,
+        stageText: prevEver ? `🟠 重连中… 公共节点暂不可达` : 'MQTT 节点连接超时',
+        errorMessage: '无法连接公共 MQTT WebSocket 节点，请在弹窗内切换线路节点或检查网络后重试。',
+      });
     }, BROKER_CONNECT_TIMEOUT_MS);
 
     const client = mqttLib.connect(broker.url, {
@@ -923,16 +1402,19 @@ export class VillaNetwork {
     });
 
     client.on('error', () => {
-      if (this.client !== client || !this.activeSession) return;
-      if (!client.connected && this.brokerFailoverCount < MQTT_BROKERS.length - 1) {
-        this.clearTimers();
-        this.brokerFailoverCount += 1;
-        this.lastBrokerSwitchAt = Date.now();
-        const nextIdx = (this.brokerIndex + 1) % MQTT_BROKERS.length;
-        this.callbacks.onAutoReconnectToast?.(
-          `🛰️ ${broker.label} 连接受阻，自动切换 ${MQTT_BROKERS[nextIdx].label}...`
-        );
-        this.connectMqttRoom(role, code, nextIdx, autoPair);
+      if (this.client !== client || !this.activeSession || this.transportMode !== 'mqtt') return;
+      const autoCount = getAutoFailoverBrokerIndices().length;
+      if (!client.connected && this.brokerFailoverCount < autoCount - 1) {
+        const nextIdx = getNextAutoBrokerIndex(this.brokerIndex);
+        if (nextIdx !== this.brokerIndex) {
+          this.clearTimers();
+          this.brokerFailoverCount += 1;
+          this.lastBrokerSwitchAt = Date.now();
+          this.callbacks.onAutoReconnectToast?.(
+            `🛰️ ${broker.label} 连接受阻，自动切换 ${MQTT_BROKERS[nextIdx].label}...`
+          );
+          this.connectMqttRoom(role, code, nextIdx, autoPair);
+        }
       }
     });
 
@@ -1112,17 +1594,30 @@ export class VillaNetwork {
       this.activeSession.hasEverConnected = true;
     }
 
-    const broker = MQTT_BROKERS[this.brokerIndex];
-    this.emitStatus({
-      phase: 'connected',
-      reconnecting: false,
-      role,
-      retryCount: 0,
-      channelType: broker.id,
-      brokerLabel: broker.label,
-      stageText: `${broker.label} 实时通道已连通（15s 心跳保活中）`,
-      errorMessage: '',
-    });
+    if (this.transportMode === 'p2p') {
+      this.emitStatus({
+        phase: 'connected',
+        reconnecting: false,
+        role,
+        retryCount: 0,
+        channelType: 'p2p',
+        brokerLabel: 'P2P 直连',
+        stageText: `WebRTC P2P 直连已连通（低延迟模式）`,
+        errorMessage: '',
+      });
+    } else {
+      const broker = MQTT_BROKERS[this.brokerIndex];
+      this.emitStatus({
+        phase: 'connected',
+        reconnecting: false,
+        role,
+        retryCount: 0,
+        channelType: broker.id,
+        brokerLabel: broker.label,
+        stageText: `${broker.label} 实时通道已连通（15s 心跳保活中）`,
+        errorMessage: '',
+      });
+    }
 
     this.startHeartbeat();
     this.flushUnackedEntries();
@@ -1217,13 +1712,15 @@ export class VillaNetwork {
           Math.round(this.rttSamples.reduce((sum, v) => sum + v, 0) / this.rttSamples.length)
         );
         this.emitStatus({ pingMs: avgRtt });
-        if (rawRtt > HIGH_LATENCY_FAILOVER_MS) {
-          this.highLatencyStreak += 1;
-          if (this.highLatencyStreak >= HIGH_LATENCY_STREAK_LIMIT) {
-            this.tryFailoverBroker(`延迟持续高于 1500ms (${avgRtt}ms)`);
+        if (this.transportMode === 'mqtt') {
+          if (rawRtt > HIGH_LATENCY_FAILOVER_MS) {
+            this.highLatencyStreak += 1;
+            if (this.highLatencyStreak >= HIGH_LATENCY_STREAK_LIMIT) {
+              this.tryFailoverBroker(`延迟持续高于 1500ms (${avgRtt}ms)`);
+            }
+          } else {
+            this.highLatencyStreak = 0;
           }
-        } else {
-          this.highLatencyStreak = 0;
         }
       }
       return;
@@ -1255,13 +1752,15 @@ export class VillaNetwork {
       if (silentMs > SILENCE_SUSPECT_MS) {
         // 对端长时间无任何包：进入 12s 宽限期（UI 仅显示「网络重连中」），期间主动探测
         const started = this.beginGrace('🟠 网络重连中… 正在等待伙伴响应');
-        if (started && this.client?.connected && this.activeSession) {
+        if (started && this.transportMode === 'mqtt' && this.client?.connected && this.activeSession) {
           if (this.activeSession.role === 'host') this.publishHostPresence(this.activeSession.roomCode);
           else this.publishGuestJoin(this.activeSession.roomCode);
+        } else if (started && this.transportMode === 'p2p' && !this.dataConn?.open) {
+          this.scheduleP2PReconnect();
         }
       }
-      if (!this.client?.connected) return;
-      this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } });
+      if (!this.isTransportConnected()) return;
+      this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
     }, HEARTBEAT_INTERVAL_MS);
   }
 
@@ -1275,7 +1774,7 @@ export class VillaNetwork {
   private startAckRetransmitLoop(): void {
     if (this.ackTimer !== null) clearInterval(this.ackTimer);
     this.ackTimer = window.setInterval(() => {
-      if (!this.client?.connected || !this.peerOnline || this.unackedMap.size === 0) return;
+      if (!this.isTransportConnected() || !this.peerOnline || this.unackedMap.size === 0) return;
       const now = Date.now();
       for (const [seq, entry] of this.unackedMap.entries()) {
         if (now - entry.sentAt < ACK_RETRY_INTERVAL_MS) continue;
@@ -1299,7 +1798,7 @@ export class VillaNetwork {
   }
 
   private flushUnackedEntries(): void {
-    if (!this.client?.connected || this.unackedMap.size === 0) return;
+    if (!this.isTransportConnected() || this.unackedMap.size === 0) return;
     const sorted = [...this.unackedMap.values()].sort((a, b) => a.seq - b.seq);
     const now = Date.now();
     for (const entry of sorted) {
@@ -1317,7 +1816,17 @@ export class VillaNetwork {
   }
 
   private publishWire(env: WireEnvelope, qosOverride?: 0 | 1): boolean {
-    if (!this.client?.connected || !this.activeSession) return false;
+    if (!this.activeSession) return false;
+    if (this.transportMode === 'p2p') {
+      if (!this.dataConn?.open) return false;
+      try {
+        this.dataConn.send(JSON.stringify(env));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (!this.client?.connected) return false;
     const prefix = buildRoomTopicPrefix(this.activeSession.roomCode);
     const qos = qosOverride ?? getPacketQos(env.p);
     try {
@@ -1363,7 +1872,7 @@ export class VillaNetwork {
       if (oldestKey !== undefined) this.unackedMap.delete(oldestKey);
     }
 
-    if (this.client?.connected) {
+    if (this.isTransportConnected()) {
       this.publishWire(
         {
           s: this.clientId,
@@ -1406,7 +1915,9 @@ export class VillaNetwork {
 
   public disconnect(silent = false): void {
     this.teardownClientOnly(true);
+    this.teardownPeerOnly();
     this.clearGrace();
+    this.transportMode = 'none';
     this.activeSession = null;
     this.peerOnline = false;
     this.remoteClientId = '';

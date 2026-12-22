@@ -9,7 +9,9 @@
     "preview": "vite preview --port 4173",
     "process-assets": "node scripts/process-assets.mjs"
   },
-  "dependencies": {},
+  "dependencies": {
+    "peerjs": "^1.5.5"
+  },
   "devDependencies": {
     "jpeg-js": "^0.4.4",
     "pngjs": "^7.0.0",
