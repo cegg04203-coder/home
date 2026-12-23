@@ -7,6 +7,7 @@ import {
   type EmoteId,
   type FloorId,
   type HeldItem,
+  type NetworkDiagnostics,
   type TimeOfDay,
 } from '../types';
 import { DEFAULT_ROOM_CODE, getEffectiveRoomCode, MQTT_BROKERS, ROOM_PREFIX } from '../systems/network';
@@ -80,6 +81,7 @@ export interface HudCallbacks {
   onToast: (msg: string) => void;
   getPlayerProfile: () => { name: string; outfit: CharacterId; costume: CostumeId };
   getConnectionStatus: () => ConnectionStatus;
+  getNetworkDiagnostics?: () => NetworkDiagnostics;
 }
 
 export class VillaHud {
@@ -111,6 +113,11 @@ export class VillaHud {
   private xmasUnlockBubbleEl!: HTMLButtonElement;
   private roomModalOverlay!: HTMLDivElement;
   private roomModalCard!: HTMLDivElement;
+  private netDiagEl!: HTMLDivElement;
+  private netDiagToggleBtn!: HTMLButtonElement;
+  private netDiagPanelEl!: HTMLDivElement;
+  private netDiagExpanded = false;
+  private netDiagTimer: number | null = null;
 
   private joyZone!: HTMLDivElement;
   private joyKnob!: HTMLDivElement;
@@ -171,6 +178,13 @@ export class VillaHud {
       </div>
 
       <button type="button" class="hud-restore-btn hidden" id="hud-restore-btn">✨ 恢复 HUD</button>
+      <div class="net-diag-widget" id="net-diag-widget">
+        <button type="button" class="net-diag-pill" id="net-diag-toggle" title="点击展开/收起 1v1 网络诊断">
+          <span class="net-diag-dot off" id="net-diag-dot"></span>
+          <span id="net-diag-pill-text">断开 · -- ms</span>
+        </button>
+        <div class="net-diag-panel hidden" id="net-diag-panel"></div>
+      </div>
       <button type="button" class="partner-edge-indicator hidden" id="partner-edge-indicator" title="点击一键跟随伙伴"></button>
       <div class="xmas-music-banner hidden" id="xmas-music-banner">
         <button type="button" class="xmb-stop-btn" id="xmb-stop-btn">🎄 正在播放：We Wish You a Merry Christmas · 点击停止</button>
@@ -251,6 +265,9 @@ export class VillaHud {
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
     this.xmasMusicBannerEl = this.root.querySelector('#xmas-music-banner')!;
     this.xmasUnlockBubbleEl = this.root.querySelector('#xmas-unlock-bubble')!;
+    this.netDiagEl = this.root.querySelector('#net-diag-widget')!;
+    this.netDiagToggleBtn = this.root.querySelector('#net-diag-toggle')!;
+    this.netDiagPanelEl = this.root.querySelector('#net-diag-panel')!;
     this.joyZone = this.root.querySelector('#joystick-zone')!;
     this.joyKnob = this.root.querySelector('#joystick-knob')!;
 
@@ -285,6 +302,24 @@ export class VillaHud {
     this.root.querySelector('#xmb-design-btn')!.addEventListener('click', () => this.cb.onOpenTreeDesigner());
     this.root.querySelector('#xmb-wish-btn')!.addEventListener('click', () => this.cb.onOpenXmasTreeModal());
     this.xmasUnlockBubbleEl.addEventListener('click', () => this.cb.onUnlockXmasMusic());
+    this.netDiagToggleBtn.addEventListener('click', () => {
+      this.netDiagExpanded = !this.netDiagExpanded;
+      this.netDiagEl.classList.toggle('expanded', this.netDiagExpanded);
+      this.netDiagPanelEl.classList.toggle('hidden', !this.netDiagExpanded);
+      if (this.netDiagExpanded) {
+        this.renderNetDiagnostics();
+        if (this.netDiagTimer === null) {
+          this.netDiagTimer = window.setInterval(() => {
+            if (!this.netDiagExpanded) return;
+            this.renderNetDiagnostics();
+          }, 1000);
+        }
+      } else if (this.netDiagTimer !== null) {
+        clearInterval(this.netDiagTimer);
+        this.netDiagTimer = null;
+      }
+    });
+    this.renderNetDiagnostics();
 
     // Chat collapse toggle
     this.root.querySelector('#chat-toggle')!.addEventListener('click', () => {
@@ -554,6 +589,7 @@ export class VillaHud {
     }
 
     this.updateFloor(currentFloor, status);
+    this.renderNetDiagnostics();
     if (status.phase !== 'connected') {
       this.setFollowState(false, false);
       this.updatePartnerEdgeIndicator({ visible: false });
@@ -999,6 +1035,93 @@ export class VillaHud {
     this.roomModalCard.querySelector('#rm-open-feedback')!.addEventListener('click', () => {
       this.closeRoomModal();
       this.cb.onOpenFeedback();
+    });
+  }
+
+  private formatDiagTime(ts: number | null): string {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  private renderNetDiagnostics(): void {
+    if (!this.netDiagToggleBtn || !this.netDiagPanelEl) return;
+    const status = this.cb.getConnectionStatus();
+    const diag: NetworkDiagnostics = this.cb.getNetworkDiagnostics?.() ?? {
+      channel: status.channelType === 'p2p' ? 'P2P' : status.phase === 'connected' ? 'MQTT' : '断开',
+      mqttState: status.phase === 'error' ? 'error' : status.phase === 'connected' ? 'connected' : status.phase === 'connecting' || status.phase === 'creating' ? 'connecting' : 'idle',
+      mqttBrokerUrl: '',
+      mqttBrokerLabel: status.brokerLabel || '',
+      iceConnectionState: 'none',
+      dataChannelState: 'none',
+      pingMs: status.pingMs,
+      lastPeerMessageAt: null,
+      lastEvent: status.errorMessage || status.stageText || '',
+      lastEventAt: null,
+      lastForegroundReconnectAt: null,
+      reconnecting: Boolean(status.reconnecting),
+    };
+
+    const dotEl = this.root.querySelector<HTMLSpanElement>('#net-diag-dot');
+    const pillTextEl = this.root.querySelector<HTMLSpanElement>('#net-diag-pill-text');
+    const rttText = diag.pingMs !== null ? `${diag.pingMs} ms` : '-- ms';
+    if (pillTextEl) {
+      pillTextEl.textContent = `${diag.channel} · ${rttText}`;
+    }
+    if (dotEl) {
+      dotEl.className = `net-diag-dot ${
+        diag.reconnecting
+          ? 'warn'
+          : diag.channel === 'P2P'
+            ? 'p2p'
+            : diag.channel === 'MQTT'
+              ? 'mqtt'
+              : diag.mqttState === 'error'
+                ? 'err'
+                : 'off'
+      }`;
+    }
+
+    if (!this.netDiagExpanded) return;
+
+    const lastMsgAgo = diag.lastPeerMessageAt
+      ? `${Math.max(0, Math.round((Date.now() - diag.lastPeerMessageAt) / 1000))}s 前`
+      : '暂无';
+    const eventText = diag.lastEvent
+      ? `${diag.lastEvent}${diag.lastEventAt ? ` (${this.formatDiagTime(diag.lastEventAt)})` : ''}`
+      : '无错误 / 回退记录';
+    const fgLine = diag.lastForegroundReconnectAt
+      ? `<div class="nd-row"><span class="nd-k">前台重连</span><span class="nd-v">${this.formatDiagTime(diag.lastForegroundReconnectAt)}</span></div>`
+      : '';
+
+    this.netDiagPanelEl.innerHTML = `
+      <div class="nd-title">
+        <span>📡 1v1 网络诊断</span>
+        <span class="nd-close">收起 ✕</span>
+      </div>
+      <div class="nd-row">
+        <span class="nd-k">当前通道</span>
+        <span class="nd-v ${diag.channel === 'P2P' ? 'ok' : diag.channel === 'MQTT' ? 'mqtt' : 'err'}">${diag.channel}${diag.reconnecting ? ' (重连中)' : ''}</span>
+      </div>
+      <div class="nd-row">
+        <span class="nd-k">信令 MQTT</span>
+        <span class="nd-v"><code>${this.escape(diag.mqttState)}</code></span>
+      </div>
+      <div class="nd-sub" title="${this.escape(diag.mqttBrokerUrl)}">${this.escape(diag.mqttBrokerUrl || '未配置 Broker')}</div>
+      <div class="nd-row">
+        <span class="nd-k">WebRTC</span>
+        <span class="nd-v">ICE: <code>${this.escape(diag.iceConnectionState)}</code> · DC: <code>${this.escape(diag.dataChannelState)}</code></span>
+      </div>
+      <div class="nd-row">
+        <span class="nd-k">RTT / 消息</span>
+        <span class="nd-v">${rttText} · ${lastMsgAgo}</span>
+      </div>
+      ${fgLine}
+      <div class="nd-log">${this.escape(eventText)}</div>
+    `;
+    this.netDiagPanelEl.querySelector('.nd-title')?.addEventListener('click', () => {
+      this.netDiagToggleBtn.click();
     });
   }
 

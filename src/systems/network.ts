@@ -13,6 +13,8 @@ import type {
   GomokuState,
   MastermindState,
   MemoryGameState,
+  MqttSignalState,
+  NetworkDiagnostics,
   PictionaryState,
   PigletState,
   PlayerState,
@@ -435,6 +437,11 @@ export class VillaNetwork {
   private graceTimer: number | null = null;
   private lastActivityAt = 0;
   private lastLiteSnapshotAt = 0;
+  private mqttState: MqttSignalState = 'idle';
+  private lastPeerMessageAt: number | null = null;
+  private lastDiagEvent = '';
+  private lastDiagEventAt: number | null = null;
+  private lastForegroundReconnectAt: number | null = null;
   private callbacks: NetworkCallbacks;
 
   // Cached host state for retained presence so guests get instant state on subscribe!
@@ -484,6 +491,36 @@ export class VillaNetwork {
 
   public getBrokerIndex(): number {
     return this.brokerIndex;
+  }
+
+  private recordDiagEvent(message: string): void {
+    this.lastDiagEvent = message;
+    this.lastDiagEventAt = Date.now();
+  }
+
+  public getDiagnostics(): NetworkDiagnostics {
+    const broker = MQTT_BROKERS[this.brokerIndex] ?? MQTT_BROKERS[0];
+    const p2pOpen = this.transportMode === 'p2p' && this.dataChannel?.readyState === 'open';
+    const mqttConnected = Boolean(this.client?.connected);
+    const channel: NetworkDiagnostics['channel'] = p2pOpen
+      ? 'P2P'
+      : this.activeSession && mqttConnected
+        ? 'MQTT'
+        : '断开';
+    return {
+      channel,
+      mqttState: this.mqttState,
+      mqttBrokerUrl: broker.url,
+      mqttBrokerLabel: broker.label,
+      iceConnectionState: this.peerConn?.iceConnectionState ?? 'none',
+      dataChannelState: this.dataChannel?.readyState ?? 'none',
+      pingMs: this.status.pingMs,
+      lastPeerMessageAt: this.lastPeerMessageAt,
+      lastEvent: this.lastDiagEvent,
+      lastEventAt: this.lastDiagEventAt,
+      lastForegroundReconnectAt: this.lastForegroundReconnectAt,
+      reconnecting: Boolean(this.status.reconnecting),
+    };
   }
 
   public switchBroker(index: number): void {
@@ -601,6 +638,8 @@ export class VillaNetwork {
       }
       // P2P DataChannel 已断开或网络切换（如 5G/WiFi）疑似僵尸连接：
       // 严禁静默切回 AI/单人模式！立即通过 MQTT 信令重新发起一次 P2P 握手，并保持会话存活
+      this.lastForegroundReconnectAt = Date.now();
+      this.recordDiagEvent('切回前台检测到 P2P 断连，立即触发重连');
       if (this.peerOnline || this.activeSession.hasEverConnected) {
         this.beginGrace('🟠 重连中… 正在恢复 P2P 直连');
       }
@@ -619,11 +658,14 @@ export class VillaNetwork {
           this.callbacks.onResyncNeeded?.();
         }
         this.announceWebRtcReady(true);
+        this.emitStatus({});
         return;
       }
       if (this.client) {
         try {
+          this.mqttState = 'connecting';
           this.client.reconnect();
+          this.emitStatus({});
           return;
         } catch {
           // Fall through to full MQTT reconnect
@@ -636,9 +678,13 @@ export class VillaNetwork {
     if (this.client && this.client.connected) {
       const zombie = this.peerOnline && (forceReconnect || silentMs > FOREGROUND_FORCE_RECONNECT_MS);
       if (zombie) {
+        this.lastForegroundReconnectAt = Date.now();
+        this.recordDiagEvent('切回前台检测到通道静默超时，立即重连 MQTT');
         this.beginGrace('🟠 重连中… 正在静默恢复实时通道');
         try {
+          this.mqttState = 'connecting';
           this.client.reconnect();
+          this.emitStatus({});
           return;
         } catch {
           // fall through to lightweight probing
@@ -663,6 +709,8 @@ export class VillaNetwork {
       return;
     }
 
+    this.lastForegroundReconnectAt = Date.now();
+    this.recordDiagEvent('切回前台检测到 MQTT 断连，立即触发重连');
     if (this.peerOnline || this.activeSession.hasEverConnected) {
       this.beginGrace('🟠 重连中… 正在恢复连接');
     }
@@ -671,7 +719,9 @@ export class VillaNetwork {
     }
     if (this.client) {
       try {
+        this.mqttState = 'connecting';
         this.client.reconnect();
+        this.emitStatus({});
         return;
       } catch {
         // Fallback to full reconnect below
@@ -814,6 +864,7 @@ export class VillaNetwork {
     this.consecutiveReconnectFailures = 0;
     this.highLatencyStreak = 0;
     this.brokerFailoverCount += 1;
+    this.recordDiagEvent(`Broker 切换: ${prevBroker.label} -> ${nextBroker.label} (${reason})`);
     this.callbacks.onAutoReconnectToast?.(
       `🛰️ ${prevBroker.label} ${reason}，自动切换备用节点 ${nextBroker.label}...`
     );
@@ -914,14 +965,20 @@ export class VillaNetwork {
   private fallbackToMqtt(reason: string, toastMsg?: string, lockFallback = true): void {
     if (!this.activeSession) return;
     if (lockFallback) this.p2pFallbackLocked = true;
+    this.recordDiagEvent(reason);
     this.teardownPeerOnly();
     const wasP2P = this.transportMode === 'p2p';
     this.transportMode = 'mqtt';
     const broker = MQTT_BROKERS[this.brokerIndex];
     if (this.client?.connected) {
       this.rttSamples = [];
+      const fallbackPhase = this.peerOnline
+        ? 'connected'
+        : this.activeSession.role === 'host' && this.autoPairDecided
+          ? 'waiting'
+          : this.status.phase;
       this.emitStatus({
-        phase: this.peerOnline ? 'connected' : this.status.phase,
+        phase: fallbackPhase,
         reconnecting: false,
         channelType: broker.id,
         brokerLabel: broker.label,
@@ -1029,7 +1086,9 @@ export class VillaNetwork {
     pc.oniceconnectionstatechange = () => {
       if (this.peerConn !== pc || !this.activeSession) return;
       if (pc.iceConnectionState === 'failed' && this.dataChannel?.readyState !== 'open') {
-        this.fallbackToMqtt('ICE 协商失败', undefined, true);
+        this.fallbackToMqtt('ICE failed (需要 TURN 中继)', undefined, true);
+      } else {
+        this.emitStatus({});
       }
     };
 
@@ -1119,6 +1178,7 @@ export class VillaNetwork {
     if (msg.to && msg.to !== this.clientId) return;
 
     this.lastActivityAt = Date.now();
+    this.lastPeerMessageAt = Date.now();
     this.remoteClientId = msg.from;
 
     if (msg.type === 'webrtc_hello') {
@@ -1298,6 +1358,7 @@ export class VillaNetwork {
 
   private handleDataChannelDrop(reason: string): void {
     if (!this.activeSession) return;
+    this.recordDiagEvent(reason);
     // 若 MQTT 仍在线，先无缝回退由 MQTT 兜底继续游玩，不弹窗不切回单人模式，并安排一次 P2P 重握手
     if (this.client?.connected) {
       this.transportMode = 'mqtt';
@@ -1375,6 +1436,8 @@ export class VillaNetwork {
   private connectMqttRoom(role: 'host' | 'guest', code: string, brokerIdx: number, autoPair = false): void {
     const mqttLib = window.mqtt;
     if (!mqttLib || typeof mqttLib.connect !== 'function') {
+      this.mqttState = 'error';
+      this.recordDiagEvent('MQTT 脚本加载失败');
       this.emitStatus({
         phase: 'error',
         role,
@@ -1388,6 +1451,7 @@ export class VillaNetwork {
     this.teardownClientOnly(false);
     this.teardownPeerOnly();
     this.transportMode = 'mqtt';
+    this.mqttState = 'connecting';
     this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
     this.rttSamples = [];
     const broker = MQTT_BROKERS[this.brokerIndex];
@@ -1469,6 +1533,7 @@ export class VillaNetwork {
 
     client.on('connect', () => {
       if (this.client !== client || !this.activeSession) return;
+      this.mqttState = 'connected';
       this.consecutiveReconnectFailures = 0;
       this.highLatencyStreak = 0;
       if (this.brokerSwitchTimer !== null) {
@@ -1545,7 +1610,9 @@ export class VillaNetwork {
 
     client.on('reconnect', () => {
       if (this.client !== client || !this.activeSession) return;
+      this.mqttState = 'connecting';
       this.consecutiveReconnectFailures += 1;
+      this.recordDiagEvent(`MQTT reconnect (第 ${this.consecutiveReconnectFailures} 次)`);
       this.beginGrace(`🟠 重连中… ${broker.label} 正在自动重连房间 ${code}`);
       this.emitStatus({
         reconnecting: true,
@@ -1558,6 +1625,8 @@ export class VillaNetwork {
 
     client.on('offline', () => {
       if (this.client !== client || !this.activeSession) return;
+      this.mqttState = 'disconnected';
+      this.recordDiagEvent(`MQTT offline (${broker.label})`);
       this.beginGrace(`🟠 重连中… ${broker.label} 离线`);
       this.emitStatus({
         reconnecting: true,
@@ -1567,11 +1636,16 @@ export class VillaNetwork {
 
     client.on('close', () => {
       if (this.client !== client || !this.activeSession) return;
+      this.mqttState = 'disconnected';
+      this.recordDiagEvent(`MQTT disconnect (${broker.label})`);
       this.beginGrace(`🟠 重连中… ${broker.label} 连接中断`);
     });
 
-    client.on('error', () => {
+    client.on('error', (err) => {
       if (this.client !== client || !this.activeSession || this.transportMode !== 'mqtt') return;
+      this.mqttState = 'error';
+      const detail = err instanceof Error ? err.message : String(err ?? '连接错误');
+      this.recordDiagEvent(`MQTT error: ${detail.slice(0, 80)}`);
       const autoCount = getAutoFailoverBrokerIndices().length;
       if (!client.connected && this.brokerFailoverCount < autoCount - 1) {
         const nextIdx = getNextAutoBrokerIndex(this.brokerIndex);
@@ -1721,6 +1795,7 @@ export class VillaNetwork {
       const pres = JSON.parse(text) as HostPresencePayload;
       if (!pres.online || !pres.hostClientId || pres.hostClientId === this.clientId) return;
       this.lastActivityAt = Date.now();
+      this.lastPeerMessageAt = Date.now();
 
       const isFirstOrNewHost = !this.peerOnline || this.remoteClientId !== pres.hostClientId;
       this.remoteClientId = pres.hostClientId;
@@ -1752,6 +1827,7 @@ export class VillaNetwork {
       const msg = JSON.parse(text) as GuestJoinPayload;
       if (!msg.senderClientId || msg.senderClientId === this.clientId) return;
       this.lastActivityAt = Date.now();
+      this.lastPeerMessageAt = Date.now();
 
       const isReconnect = Boolean(this.activeSession?.hasEverConnected) && this.remoteClientId === msg.senderClientId;
       this.remoteClientId = msg.senderClientId;
@@ -1815,6 +1891,7 @@ export class VillaNetwork {
     const packet = env.p;
     // 仅对端真实发来的包才算活动（不再把自己回环的包误当作对端心跳）
     this.lastActivityAt = Date.now();
+    this.lastPeerMessageAt = Date.now();
     if (this.peerOnline) this.recoverFromGrace();
 
     // If partner wasn't marked online yet (e.g., joined simultaneously), mark connected on any valid packet!
@@ -2096,6 +2173,8 @@ export class VillaNetwork {
     this.teardownPeerOnly();
     this.clearGrace();
     this.transportMode = 'none';
+    this.mqttState = 'idle';
+    this.lastPeerMessageAt = null;
     this.activeSession = null;
     this.peerOnline = false;
     this.remoteClientId = '';

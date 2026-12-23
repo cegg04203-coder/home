@@ -1079,6 +1079,7 @@ class VillaApp {
           : this.localPlayer.costume,
       }),
       getConnectionStatus: () => this.network.status,
+      getNetworkDiagnostics: () => this.network.getDiagnostics(),
     });
 
     this.miniGames = new MiniGamesModal({

@@ -4288,7 +4288,168 @@ textarea:focus {
   color: #274f7a;
 }
 
+/* === Collapsible Lightweight Network Diagnostics Widget === */
+.net-diag-widget {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+  z-index: 26;
+}
+
+.net-diag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(34, 22, 14, 0.78);
+  color: #fff6e5;
+  border: 1px solid rgba(242, 206, 148, 0.42);
+  box-shadow: 0 3px 10px rgba(20, 12, 6, 0.24);
+  backdrop-filter: blur(8px);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.net-diag-pill:hover {
+  background: rgba(46, 28, 17, 0.92);
+}
+
+.net-diag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #9ca3af;
+}
+
+.net-diag-dot.p2p {
+  background: #4ade80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.8);
+}
+
+.net-diag-dot.mqtt {
+  background: #60a5fa;
+  box-shadow: 0 0 6px rgba(96, 165, 250, 0.75);
+}
+
+.net-diag-dot.warn {
+  background: #fb923c;
+  box-shadow: 0 0 6px rgba(251, 146, 60, 0.8);
+}
+
+.net-diag-dot.err {
+  background: #f87171;
+  box-shadow: 0 0 6px rgba(248, 113, 113, 0.8);
+}
+
+.net-diag-panel {
+  width: min(296px, calc(100vw - 20px));
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(30, 20, 14, 0.9);
+  color: #fff6e5;
+  border: 1px solid rgba(242, 206, 148, 0.36);
+  box-shadow: 0 10px 26px rgba(15, 8, 4, 0.42);
+  backdrop-filter: blur(10px);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.net-diag-panel .nd-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 800;
+  color: #f9d99a;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(242, 206, 148, 0.22);
+  cursor: pointer;
+}
+
+.net-diag-panel .nd-close {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #e2c9a6;
+}
+
+.net-diag-panel .nd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.net-diag-panel .nd-k {
+  color: #d6bfa0;
+  flex-shrink: 0;
+}
+
+.net-diag-panel .nd-v {
+  color: #fff7eb;
+  font-weight: 700;
+  text-align: right;
+  word-break: break-word;
+}
+
+.net-diag-panel .nd-v.ok {
+  color: #86efac;
+}
+
+.net-diag-panel .nd-v.mqtt {
+  color: #93c5fd;
+}
+
+.net-diag-panel .nd-v.err {
+  color: #fca5a5;
+}
+
+.net-diag-panel .nd-v code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 10.5px;
+}
+
+.net-diag-panel .nd-sub {
+  font-size: 10.5px;
+  color: #c9b293;
+  word-break: break-all;
+  margin-bottom: 3px;
+  text-align: right;
+}
+
+.net-diag-panel .nd-log {
+  margin-top: 6px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fde68a;
+  font-size: 10.5px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
 @media (max-width: 767px) {
+  .net-diag-widget {
+    top: 76px;
+    right: 8px;
+  }
+  .net-diag-pill {
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
   .hud-top {
     top: 8px;
     left: 8px;

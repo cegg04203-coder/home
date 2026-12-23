@@ -432,6 +432,23 @@ export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | '
 
 export type ChannelType = 'unknown' | 'p2p' | 'emqx' | 'hivemq' | 'mosquitto';
 
+export type MqttSignalState = 'idle' | 'connecting' | 'connected' | 'error' | 'disconnected';
+
+export interface NetworkDiagnostics {
+  channel: 'P2P' | 'MQTT' | '断开';
+  mqttState: MqttSignalState;
+  mqttBrokerUrl: string;
+  mqttBrokerLabel: string;
+  iceConnectionState: string;
+  dataChannelState: string;
+  pingMs: number | null;
+  lastPeerMessageAt: number | null;
+  lastEvent: string;
+  lastEventAt: number | null;
+  lastForegroundReconnectAt: number | null;
+  reconnecting: boolean;
+}
+
 export interface ConnectionStatus {
   phase: ConnectionPhase;
   role: 'solo' | 'host' | 'guest';
