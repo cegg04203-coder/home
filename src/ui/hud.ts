@@ -536,7 +536,7 @@ export class VillaHud {
     const pingText = status.pingMs !== null ? `${status.pingMs}ms` : '--ms';
 
     if (isReconnecting) {
-      this.connTextEl.textContent = `🟠 ${channelTag} 重连中…`;
+      this.connTextEl.textContent = `🟠 ${channelTag} 重连中… ${pingText}`;
     } else if (status.phase === 'solo') {
       this.connTextEl.textContent = window.innerWidth < 768 ? '单人·点此联机' : '单人漫游 · 点击开启双人联机';
     } else if (status.phase === 'creating') {
@@ -768,7 +768,7 @@ export class VillaHud {
               ${status.channelType === 'p2p' ? '⚡ P2P 直连' : `🛰️ MQTT · ${this.escape(status.brokerLabel || 'EMQX WSS')}`}
             </span>
             <span class="net-chip">⏱ RTT: ${status.pingMs !== null ? `${status.pingMs} ms` : '--'}</span>
-            <span class="net-chip">🛡️ msgId 去重 · ACK 重发</span>
+            <span class="net-chip">🛡️ 原生 WebRTC + EMQX 信令</span>
           </div>
           <div id="rm-stage-live" style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
