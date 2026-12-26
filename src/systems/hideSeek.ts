@@ -45,7 +45,7 @@ export const HS_PROPS: HsPropDef[] = [
   { id: 'easel', label: '木头画架', labelId: 'Kuda-kuda Lukis', icon: '🎨', size: 'large' },
   { id: 'prop_barrel', label: '木桶', labelId: 'Tong Kayu', icon: '🛢️', size: 'large' },
   { id: 'prop_boxes', label: '纸箱堆', labelId: 'Tumpukan Kardus', icon: '📦', size: 'large' },
-  { id: 'prop_gift', label: '圣诞礼盒', labelId: 'Kado Natal', icon: '🎁', size: 'small' },
+  { id: 'prop_olive_pot', label: '橄榄树小盆栽', labelId: 'Pot Zaitun', icon: '🪴', size: 'small' },
   { id: 'prop_stool', label: '小圆凳', labelId: 'Bangku Bundar', icon: '🪑', size: 'small' },
   { id: 'prop_books', label: '书堆', labelId: 'Tumpukan Buku', icon: '📚', size: 'small' },
   { id: 'prop_flowerpot', label: '小花盆', labelId: 'Pot Bunga', icon: '🌷', size: 'small' },
@@ -160,7 +160,7 @@ export const HS_SPOTS: HsSpot[] = [
   { id: 'f1_cake_counter', zone: 'f1', floor: 1, x: 2.4, y: 17.0, r: 2.7, icon: '🧁', label: '烘焙料理台下', indoor: true, hint: '附近飘着黄油与烤面包的甜香，好像就在料理台附近' },
   { id: 'f1_dining_table', zone: 'f1', floor: 1, x: 8.8, y: 18.8, r: 2.9, icon: '🍽️', label: '餐桌底下', indoor: true, hint: '附近飘着饭菜香，还有木椅子吱呀的声音' },
   { id: 'f1_sofa', zone: 'f1', floor: 1, x: 13.8, y: 10.3, r: 3.0, icon: '🛋️', label: '壁炉沙发后', indoor: true, hint: '隐约听到壁炉柴火噼啪作响，暖烘烘的' },
-  { id: 'f1_xmas_tree', zone: 'f1', floor: 1, x: 16.8, y: 7.4, r: 2.9, icon: '🎄', label: '圣诞树后', indoor: true, hint: '好像有彩灯一闪一闪，空气里飘着松针清香' },
+  { id: 'f1_fiddle_leaf', zone: 'f1', floor: 1, x: 16.8, y: 7.4, r: 2.9, icon: '🪴', label: '琴叶榕绿植角', indoor: true, hint: '附近有宽大翠绿的叶片清香，还有一盏暖洋洋的落地小灯' },
   { id: 'f1_pig_pen', zone: 'f1', floor: 1, x: 19.8, y: 18.4, r: 3.0, icon: '🐷', label: '小猪窝旁', indoor: true, hint: '附近传来小猪均匀的小呼噜，还有干草的味道' },
 
   // === 2F 主卧 & 书房（6） ===
@@ -211,6 +211,7 @@ const CHECK_COOLDOWN_MS = 3_000;
 const PROP_CHECK_COOLDOWN_MS = 2_000;
 const PROP_MAX_HP = 100;
 const PROP_HP_LOSS = 20;
+const PROP_FREE_PROBE_MS = 30_000;
 const MAX_SEEK_CHECKS = 6;
 const MAX_NOISE_USES = 2;
 const TAUNT_COOLDOWN_MS = 12_000;
@@ -237,7 +238,7 @@ const WARM_GLOWS: Partial<Record<string, { x: number; y: number; r: number }[]>>
   '0': [{ x: 6.2, y: 7.4, r: 1.15 }], // B1 砖砌暖炉
   '1': [
     { x: 10.3, y: 9.1, r: 1.25 }, // 壁炉
-    { x: 16.8, y: 7.4, r: 1.15 }, // 圣诞树彩灯
+    { x: 16.8, y: 7.4, r: 1.15 }, // 琴叶榕暖光落地灯
     { x: 19.8, y: 18.4, r: 0.8 }, // 小猪窝夜灯
   ],
   '3': [{ x: 2.2, y: 12.6, r: 1.15 }], // 3F 阁楼壁炉
@@ -342,6 +343,7 @@ export class HideSeekController {
   private checkedSpots = new Set<string>();
   private seekerChecks = 0;
   private seekerMisses = 0;
+  private freeProbeEndedAnnounced = false;
   /** 寻找方：倒计时归零后因未收到同步包而本地兜底进入搜寻阶段 */
   private fallbackSeek = false;
 
@@ -479,6 +481,10 @@ export class HideSeekController {
     if (this.phase !== 'seeking') return false;
     const remain = this.phaseEndsAt - performance.now();
     return remain > 0 && remain <= FEVER_TIME_MS;
+  }
+
+  private isInFreeProbePeriod(now: number): boolean {
+    return this.phase === 'seeking' && this.getMode() === 'prop_hunt' && now - this.phaseStartedAt < PROP_FREE_PROBE_MS;
   }
 
   public getSpeedMultiplier(): number {
@@ -696,19 +702,33 @@ export class HideSeekController {
         this.verifiedFurnitureIds.add(target.id);
         this.seekerChecks += 1;
         this.seekerMisses += 1;
-        this.seekerHp = Math.max(0, this.seekerHp - PROP_HP_LOSS);
-        this.checkCooldownUntil = now + PROP_CHECK_COOLDOWN_MS;
-        this.hooks.playLowThud();
-        this.hooks.triggerScreenShake(280, 6);
-        this.hooks.setLocalBubble(tx('这是真的家具！', 'Ini perabot asli!'), 2200);
-        this.hooks.toast(
-          tx(
-            `💥 这是真的「${target.label}」！已标 ✓ 验真，扣除 1 颗心（剩余 ${this.seekerHp} HP）`,
-            `💥 "${target.label}" asli! Ditandai ✓, -20 HP (sisa ${this.seekerHp} HP)`
-          )
-        );
-        this.hooks.send({ k: 'prop_check', gameId: this.cfg.gameId, hitPlayer: false, furnId: target.id }, true);
-        this.hooks.send({ k: 'seeker_hp', gameId: this.cfg.gameId, hp: this.seekerHp }, true);
+        const inFreeProbe = this.isInFreeProbePeriod(now);
+        if (inFreeProbe) {
+          this.checkCooldownUntil = now + 1_000;
+          this.hooks.playPop(380);
+          this.hooks.setLocalBubble(tx('🛡️ 试探：真家具', '🛡️ Cek aman: asli'), 1800);
+          this.hooks.toast(
+            tx(
+              `🛡️ 免伤试探期：这是真的「${target.label}」，已标 ✓ 验真（不扣心）`,
+              `🛡️ Fase aman 30d: "${target.label}" asli, ditandai ✓ (HP aman)`
+            )
+          );
+          this.hooks.send({ k: 'prop_check', gameId: this.cfg.gameId, hitPlayer: false, furnId: target.id }, true);
+        } else {
+          this.seekerHp = Math.max(0, this.seekerHp - PROP_HP_LOSS);
+          this.checkCooldownUntil = now + PROP_CHECK_COOLDOWN_MS;
+          this.hooks.playLowThud();
+          this.hooks.triggerScreenShake(280, 6);
+          this.hooks.setLocalBubble(tx('这是真的家具！', 'Ini perabot asli!'), 2200);
+          this.hooks.toast(
+            tx(
+              `💥 这是真的「${target.label}」！已标 ✓ 验真，扣除 1 颗心（剩余 ${this.seekerHp} HP）`,
+              `💥 "${target.label}" asli! Ditandai ✓, -20 HP (sisa ${this.seekerHp} HP)`
+            )
+          );
+          this.hooks.send({ k: 'prop_check', gameId: this.cfg.gameId, hitPlayer: false, furnId: target.id }, true);
+          this.hooks.send({ k: 'seeker_hp', gameId: this.cfg.gameId, hp: this.seekerHp }, true);
+        }
         this.renderPanel();
       }
       return true;
@@ -770,7 +790,7 @@ export class HideSeekController {
     const isHost = role === 'host';
     this.modalCard.innerHTML = `
       <div class="hs-title">🙈 别墅捉迷藏 <span class="hs-sub">Hide &amp; Seek · 双人联机</span></div>
-      <div class="hs-desc">20 秒闭眼躲藏 → 90 秒搜寻（30s / 60s 双线索）→ 猜中或超时结算。与 <b>${this.esc(partner)}</b> 来一局吧！</div>
+      <div class="hs-desc">20 秒闭眼躲藏 → 90 秒搜寻（前 30s 免伤试探 · 仅 60s 放出 1 次模糊线索）→ 猜中或超时结算。与 <b>${this.esc(partner)}</b> 来一局吧！</div>
 
       <div class="hs-sec">
         <div class="hs-sec-title">🎮 游戏模式</div>
@@ -787,7 +807,7 @@ export class HideSeekController {
 
       <div class="hs-sec">
         <div class="hs-sec-title">🕯️ 烛光停电模式</div>
-        <label class="hs-switch"><input type="checkbox" id="hs-blackout"/> <span>开启后搜寻阶段全屋切换为暮蓝暗幕，寻找方随身手电筒照明；壁炉、圣诞树、小猪夜灯与玻璃花房保留暖光</span></label>
+        <label class="hs-switch"><input type="checkbox" id="hs-blackout"/> <span>开启后搜寻阶段全屋切换为暮蓝暗幕，寻找方随身手电筒照明；壁炉、绿植角暖灯、小猪夜灯与玻璃花房保留暖光</span></label>
       </div>
 
       <div class="hs-sec">
@@ -923,7 +943,7 @@ export class HideSeekController {
         <div>🎭 你的身份</div><div><b>${iHide ? '🤫 躲藏方（Hider）' : '🔍 寻找方（Seeker）'}</b></div>
         <div>🕯️ 烛光停电</div><div>${inv.cfg.blackout ? '已开启 · 暮蓝暗幕 + 手电筒' : '关闭'}</div>
         <div>🗺️ 活动范围</div><div>${this.zonesText(inv.cfg.zones)}</div>
-        <div>⏱️ 节奏</div><div>闭眼躲藏 20s · 搜寻 90s（30s / 60s 线索）</div>
+        <div>⏱️ 节奏</div><div>闭眼躲藏 20s · 搜寻 90s（前 30s 免伤试探 · 60s 仅 1 次线索）</div>
       </div>
       <div class="hs-actions">
         <button type="button" class="hs-btn ghost" data-hs="decline">婉拒</button>
@@ -1022,6 +1042,7 @@ export class HideSeekController {
     this.checkedSpots.clear();
     this.seekerChecks = 0;
     this.seekerMisses = 0;
+    this.freeProbeEndedAnnounced = false;
     this.hints = [];
     this.partnerLeftResult = false;
     this.lastResult = null;
@@ -1916,21 +1937,14 @@ export class HideSeekController {
           const elapsed = now - this.phaseStartedAt;
           const isProp = this.getMode() === 'prop_hunt';
           const spot = getHsSpot(this.hiddenSpotId);
-          if (this.hintsSent < 1 && elapsed >= 30_000) {
+          // Only trigger 1 vague clue hint at 60s elapsed (30s remaining)
+          if (this.hintsSent < 1 && elapsed >= 60_000) {
             this.hintsSent = 1;
             const myFloor = this.hooks.getLocalPlayer().floor;
-            const isIndoor = isProp ? myFloor !== 'yard' && myFloor !== 'lake' : Boolean(spot?.indoor);
-            const text = isIndoor ? '躲藏方在【室内】🏠' : '躲藏方在【户外】🌳';
-            this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 1, text }, true);
-            this.hooks.toast(`💡 已向对方发出第 1 次提示：${isIndoor ? '室内' : '户外'}`);
-          }
-          if (this.hintsSent < 2 && elapsed >= 60_000) {
-            this.hintsSent = 2;
-            const myFloor = this.hooks.getLocalPlayer().floor;
             const floorName = SPECTATOR_FLOORS.find((f) => f.id === myFloor)?.label ?? '神秘楼层';
-            const text = isProp ? `伪装的家具好像就藏在【${floorName}】附近…` : spot?.hint ?? `好像在【${floorName}】附近…`;
-            this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 2, text }, true);
-            this.hooks.toast('💡 已向对方发出第 2 次提示：环境特征');
+            const text = isProp ? `模糊线索：伪装的家具好像就藏在【${floorName}】附近…` : spot?.hint ?? `好像在【${floorName}】附近…`;
+            this.hooks.send({ k: 'hint', gameId: this.cfg.gameId, n: 1, text }, true);
+            this.hooks.toast('💡 已在 60s 节点向对方发出唯一一次模糊线索');
           }
           if (this.relocateUntil > 0 && now >= this.relocateUntil) {
             this.relocateUntil = 0;
@@ -2036,9 +2050,21 @@ export class HideSeekController {
     if (big) big.textContent = String(remain);
     if (this.phase === 'seeking' && !this.localIsHider) {
       const elapsed = Math.floor((now - this.phaseStartedAt) / 1000);
-      const nextHint = elapsed < 30 ? 30 - elapsed : elapsed < 60 ? 60 - elapsed : -1;
+      const nextHint = elapsed < 60 ? 60 - elapsed : -1;
       const hintEl = this.panelEl.querySelector<HTMLElement>('[data-hs-nexthint]');
-      if (hintEl) hintEl.textContent = nextHint > 0 ? `下一条线索 ${nextHint}s` : '线索已全部放出';
+      if (hintEl) hintEl.textContent = nextHint > 0 ? `模糊线索倒计时 ${nextHint}s` : '本局线索已放出';
+
+      if (this.getMode() === 'prop_hunt') {
+        const probeRem = Math.max(0, Math.ceil((PROP_FREE_PROBE_MS - (now - this.phaseStartedAt)) / 1000));
+        const probeEl = this.panelEl.querySelector<HTMLElement>('[data-hs-probe-badge]');
+        if (probeRem > 0) {
+          if (probeEl) probeEl.textContent = `🛡️ ${tx(`前30秒免伤试探 (${probeRem}s)`, `Aman 30d (${probeRem}d)`)}`;
+        } else if (!this.freeProbeEndedAnnounced) {
+          this.freeProbeEndedAnnounced = true;
+          this.hooks.toast(tx('⚔️ 免伤试探期结束！现在敲错真家具会扣除红心哦', '⚔️ Fase aman berakhir! Salah cek sekarang -20 HP'));
+          this.renderPanel();
+        }
+      }
     }
   }
 
@@ -2295,7 +2321,11 @@ export class HideSeekController {
           : tx('对方正在偷偷躲藏…', 'Partner sedang bersembunyi…');
     } else if (isProp) {
       const hearts = Math.ceil(this.seekerHp / PROP_HP_LOSS);
-      status = `${tx('敲错扣 20 HP · 已验真标 ✓', 'Salah -20 HP · Asli ditandai ✓')} · <span data-hs-nexthint></span>`;
+      const inProbe = this.isInFreeProbePeriod(performance.now());
+      const probeRem = Math.max(0, Math.ceil((PROP_FREE_PROBE_MS - (performance.now() - this.phaseStartedAt)) / 1000));
+      status = inProbe
+        ? `<span class="hs-probe-pill" data-hs-probe-badge>🛡️ ${tx(`前30秒免伤试探 (${probeRem}s)`, `Aman 30d (${probeRem}d)`)}</span> · <span data-hs-nexthint></span>`
+        : `${tx('敲错扣 20 HP · 已验真标 ✓', 'Salah -20 HP · Asli ditandai ✓')} · <span data-hs-nexthint></span>`;
       const pct = Math.max(0, Math.min(100, this.seekerHp));
       const radarBtn = `<button type="button" class="hs-chip-btn ${this.radarUsed ? 'used' : 'primary'}" data-hs="radar" ${this.radarUsed ? 'disabled' : ''}>${HS_TEXT.btnRadar(this.radarUsed)}</button>`;
       buttons = `<div class="hs-hp-wrap"><span class="hs-hp-text">❤️ ×${hearts}</span><div class="hs-hp-bar"><div class="hs-hp-fill${pct <= 40 ? ' low' : ''}" style="width:${pct}%"></div></div><span class="hs-hp-num">${this.seekerHp}</span></div>${radarBtn}`;

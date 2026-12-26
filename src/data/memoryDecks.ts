@@ -25,38 +25,282 @@ const s = (body: string) =>
   `<svg viewBox="0 0 32 32" class="mem-svg-icon" aria-hidden="true">${body}</svg>`;
 
 /**
- * 6 curated pure-image themes (existing Christmas + 5 rich new themes, 20–22 distinct items each)
- * so even 6x6 (36 cards / 18 pairs) draws a fresh, zero-duplicate set on every shuffle!
+ * Curated pure-icon memory decks (including Chinese & Indonesian cultural 10-pair decks).
  */
 export const MEMORY_DECKS: Record<string, MemoryDeckTheme> = {
-  christmas: {
-    id: 'christmas',
-    label: '🎄 圣诞冬日限定',
-    badge: '节日限定',
-    backBg: 'linear-gradient(135deg, #7e282d, #47161a)',
+  chinese_culture: {
+    id: 'chinese_culture',
+    label: '🏮 中国文化主题（10对）',
+    badge: '中华文化',
+    backBg: 'linear-gradient(135deg, #9c2b2b, #5e1717)',
     cards: [
-      { key: 'tree', icon: '🎄', name: '暖光圣诞树', accent: '#3e7351' },
-      { key: 'cocoa', icon: '🍫', name: '肉桂热可可', accent: '#8f4c36' },
-      { key: 'cake', icon: '🍰', name: '圣诞蛋糕', accent: '#b86245' },
-      { key: 'santa', icon: '🎅', name: '圣诞老人', accent: '#c94343' },
-      { key: 'bell', icon: '🔔', name: '金色铃铛', accent: '#d9a441' },
-      { key: 'gift', icon: '🎁', name: '丝带礼盒', accent: '#c4524a' },
-      { key: 'sock', icon: '🧦', name: '壁炉长袜', accent: '#a84448' },
-      { key: 'candy', icon: '🍬', name: '圣诞糖果', accent: '#d9616a' },
-      { key: 'snow', icon: '❄️', name: '冬夜飘雪', accent: '#6ca4c9' },
-      { key: 'snowman', icon: '⛄', name: '围巾雪人', accent: '#789cb5' },
-      { key: 'star', icon: '⭐', name: '树顶金星', accent: '#e6b84c' },
-      { key: 'candle', icon: '🕯️', name: '冬夜烛光', accent: '#df9942' },
-      { key: 'wine', icon: '🍷', name: '热红酒', accent: '#992d3b' },
-      { key: 'cookie', icon: '🍪', name: '姜饼饼干', accent: '#b07442' },
-      { key: 'deer', icon: '🦌', name: '雪夜驯鹿', accent: '#96613e' },
-      { key: 'scarf', icon: '🧣', name: '红格围巾', accent: '#c44545' },
-      { key: 'gloves', icon: '🧤', name: '保暖手套', accent: '#4f7a65' },
-      { key: 'ribbon', icon: '🎀', name: '红丝带结', accent: '#d6536d' },
-      { key: 'hearth', icon: '🔥', name: '暖冬壁炉', accent: '#db683b' },
-      { key: 'pie', icon: '🥧', name: '肉桂苹果派', accent: '#bd7c44' },
-      { key: 'carol', icon: '🎶', name: '圣诞颂歌', accent: '#6c7bb5' },
-      { key: 'spark', icon: '✨', name: '初雪星光', accent: '#dfb54c' },
+      {
+        key: 'cn_dumpling',
+        icon: '🥟',
+        name: '饺子',
+        accent: '#e0a96d',
+        svg: s(
+          `<path d="M5 20c0-7 5-12 11-12s11 5 11 12c0 3-4.5 5-11 5S5 23 5 20z" fill="#fff3d6" stroke="#3a241b" stroke-width="1.8"/>
+           <path d="M7 16c2-3 4-4 6-3M13 13c2-2 4-2 6 0M19 13c2-1 4 0 6 3" fill="none" stroke="#c9965b" stroke-width="1.5" stroke-linecap="round"/>
+           <path d="M8 21c3 1.5 13 1.5 16 0" fill="none" stroke="#d9b17c" stroke-width="1.4" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'cn_lantern',
+        icon: '🏮',
+        name: '灯笼',
+        accent: '#d93838',
+        svg: s(
+          `<line x1="16" y1="3" x2="16" y2="7" stroke="#c9963b" stroke-width="2"/>
+           <rect x="12" y="6.5" width="8" height="2.6" rx="1" fill="#f0c14b" stroke="#3a241b" stroke-width="1.2"/>
+           <ellipse cx="16" cy="16" rx="9.5" ry="7.5" fill="#e03a3a" stroke="#3a241b" stroke-width="1.8"/>
+           <ellipse cx="16" cy="16" rx="4.5" ry="7.2" fill="none" stroke="#f5c65c" stroke-width="1.3"/>
+           <rect x="12" y="23" width="8" height="2.4" rx="1" fill="#f0c14b" stroke="#3a241b" stroke-width="1.2"/>
+           <line x1="16" y1="25.5" x2="16" y2="29.5" stroke="#d93838" stroke-width="2" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'cn_fan',
+        icon: '🪭',
+        name: '折扇',
+        accent: '#c95c48',
+        svg: s(
+          `<path d="M16 25L4 12a16 16 0 0 1 24 0L16 25z" fill="#f7e3c0" stroke="#3a241b" stroke-width="1.7" stroke-linejoin="round"/>
+           <path d="M16 25L8 9.5M16 25L12 8M16 25V7.5M16 25L20 8M16 25L24 9.5" stroke="#b57644" stroke-width="1.2"/>
+           <path d="M7 13a11 11 0 0 1 18 0" fill="none" stroke="#d94e4e" stroke-width="2.2" stroke-linecap="round"/>
+           <circle cx="16" cy="25" r="2.2" fill="#7d4a26" stroke="#3a241b" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'cn_panda',
+        icon: '🐼',
+        name: '熊猫',
+        accent: '#4a5568',
+        svg: s(
+          `<circle cx="8.5" cy="9.5" r="3.6" fill="#2d2d34"/><circle cx="23.5" cy="9.5" r="3.6" fill="#2d2d34"/>
+           <ellipse cx="16" cy="18" rx="10" ry="8.5" fill="#ffffff" stroke="#2d2d34" stroke-width="1.8"/>
+           <ellipse cx="11.5" cy="17.5" rx="3" ry="3.8" transform="rotate(-18 11.5 17.5)" fill="#2d2d34"/>
+           <ellipse cx="20.5" cy="17.5" rx="3" ry="3.8" transform="rotate(18 20.5 17.5)" fill="#2d2d34"/>
+           <circle cx="12" cy="16.8" r="1.1" fill="#fff"/><circle cx="20" cy="16.8" r="1.1" fill="#fff"/>
+           <ellipse cx="16" cy="21" rx="2" ry="1.3" fill="#2d2d34"/>`
+        ),
+      },
+      {
+        key: 'cn_tea',
+        icon: '🫖',
+        name: '功夫茶具',
+        accent: '#8c5236',
+        svg: s(
+          `<ellipse cx="15" cy="19" rx="8.5" ry="6.5" fill="#9e4c32" stroke="#3a241b" stroke-width="1.7"/>
+           <path d="M6.5 18L3 14.5" stroke="#9e4c32" stroke-width="3.2" stroke-linecap="round"/>
+           <path d="M23 16h3.2a2.5 2.5 0 0 1 0 5H23" fill="none" stroke="#3a241b" stroke-width="2"/>
+           <ellipse cx="15" cy="13" rx="5.5" ry="2" fill="#ba6245" stroke="#3a241b" stroke-width="1.4"/>
+           <circle cx="15" cy="10.2" r="1.8" fill="#ba6245" stroke="#3a241b" stroke-width="1.2"/>
+           <rect x="21" y="23" width="6.5" height="4.2" rx="1.5" fill="#e8d8be" stroke="#3a241b" stroke-width="1.3"/>`
+        ),
+      },
+      {
+        key: 'cn_qipao',
+        icon: '👗',
+        name: '旗袍',
+        accent: '#c93b52',
+        svg: s(
+          `<path d="M12 6h8l4 5-3 3-1 13H12l-1-13-3-3 4-5z" fill="#d43f56" stroke="#3a241b" stroke-width="1.7" stroke-linejoin="round"/>
+           <path d="M13 6.5h6v2.5h-6z" fill="#b32b40" stroke="#3a241b" stroke-width="1.2"/>
+           <path d="M16 9c2 1 4 2.5 4.5 5" fill="none" stroke="#f7d16c" stroke-width="1.6" stroke-linecap="round"/>
+           <circle cx="18.2" cy="11" r="1" fill="#f7d16c"/><circle cx="19.5" cy="13.5" r="1" fill="#f7d16c"/>`
+        ),
+      },
+      {
+        key: 'cn_brush',
+        icon: '🖌️',
+        name: '毛笔',
+        accent: '#5c4b3c',
+        svg: s(
+          `<line x1="25" y1="6" x2="12" y2="19" stroke="#b8844c" stroke-width="3.6" stroke-linecap="round"/>
+           <line x1="25" y1="6" x2="12" y2="19" stroke="#3a241b" stroke-width="1" stroke-linecap="round"/>
+           <path d="M12.5 18.5c-2.5 1-5.5 3.5-6.5 7.5 4-1 6.5-4 7.5-6.5z" fill="#2b2830" stroke="#17151a" stroke-width="1.3"/>
+           <circle cx="24" cy="24" r="3" fill="#2b2830" opacity="0.22"/>`
+        ),
+      },
+      {
+        key: 'cn_pipa',
+        icon: '🪕',
+        name: '琵琶',
+        accent: '#c77f3c',
+        svg: s(
+          `<line x1="22" y1="5" x2="15" y2="14" stroke="#6e4124" stroke-width="3" stroke-linecap="round"/>
+           <path d="M16 12c4.5 2 6.5 7.5 3 12s-9.5 4-11.5 0 2-10 8.5-12z" fill="#d9944e" stroke="#3a241b" stroke-width="1.7"/>
+           <line x1="20" y1="7" x2="10.5" y2="23.5" stroke="#fff3d6" stroke-width="1.1"/>
+           <circle cx="13.5" cy="20" r="1.5" fill="#6e4124"/>`
+        ),
+      },
+      {
+        key: 'cn_mooncake',
+        icon: '🥮',
+        name: '月饼',
+        accent: '#d48d38',
+        svg: s(
+          `<circle cx="16" cy="16" r="10.5" fill="#d98c36" stroke="#3a241b" stroke-width="1.8"/>
+           <circle cx="16" cy="16" r="7.5" fill="none" stroke="#f7cf78" stroke-width="1.5" stroke-dasharray="2.5 1.5"/>
+           <path d="M12 16h8M16 12v8M13.2 13.2l5.6 5.6M18.8 13.2l-5.6 5.6" stroke="#8c4f18" stroke-width="1.4" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'cn_porcelain',
+        icon: '🏺',
+        name: '青花瓷',
+        accent: '#3b6db3',
+        svg: s(
+          `<path d="M12 6h8l-1.5 4c4 2.5 5 8 2.5 13.5L19 27h-6l-2-3.5C8.5 18 9.5 12.5 13.5 10L12 6z" fill="#f7fbff" stroke="#223b66" stroke-width="1.7" stroke-linejoin="round"/>
+           <path d="M10.5 16c2.5-1.5 8.5-1.5 11 0M11 20.5c2.5 1.5 7.5 1.5 10 0" fill="none" stroke="#2d5ea8" stroke-width="1.8"/>
+           <circle cx="16" cy="18" r="2.2" fill="#2d5ea8"/>`
+        ),
+      },
+    ],
+  },
+
+  indonesian_culture: {
+    id: 'indonesian_culture',
+    label: '🌺 印尼文化主题（10对）',
+    badge: '千岛风情',
+    backBg: 'linear-gradient(135deg, #8c4b23, #4d260f)',
+    cards: [
+      {
+        key: 'id_rendang',
+        icon: '🍛',
+        name: '仁当',
+        accent: '#8f3f1d',
+        svg: s(
+          `<ellipse cx="16" cy="21" rx="11.5" ry="6" fill="#f2e6d0" stroke="#3a241b" stroke-width="1.7"/>
+           <ellipse cx="16" cy="18.5" rx="9" ry="4.8" fill="#7a3418"/>
+           <rect x="9.5" y="14" width="5.5" height="4.5" rx="1.6" fill="#59220e" stroke="#3a241b" stroke-width="1.1"/>
+           <rect x="16" y="13.5" width="6" height="4.8" rx="1.6" fill="#6b2b12" stroke="#3a241b" stroke-width="1.1"/>
+           <path d="M12 11c0-2 2-3 4-2M17 10.5c0-1.8 1.5-2.5 3-1.5" fill="none" stroke="#4f8c46" stroke-width="1.8" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'id_batik',
+        icon: '🧵',
+        name: '蜡染布纹',
+        accent: '#9c5a2b',
+        svg: s(
+          `<rect x="5" y="5" width="22" height="22" rx="3" fill="#4a2e1d" stroke="#29180e" stroke-width="1.8"/>
+           <path d="M5 16L16 5l11 11-11 11L5 16z" fill="#c98944" stroke="#f7dfa8" stroke-width="1.4"/>
+           <circle cx="16" cy="16" r="4.2" fill="#3a241b" stroke="#f7dfa8" stroke-width="1.3"/>
+           <circle cx="16" cy="16" r="1.5" fill="#f7dfa8"/>
+           <circle cx="9.5" cy="9.5" r="1.4" fill="#f7dfa8"/><circle cx="22.5" cy="9.5" r="1.4" fill="#f7dfa8"/>
+           <circle cx="9.5" cy="22.5" r="1.4" fill="#f7dfa8"/><circle cx="22.5" cy="22.5" r="1.4" fill="#f7dfa8"/>`
+        ),
+      },
+      {
+        key: 'id_angklung',
+        icon: '🎋',
+        name: '安格隆',
+        accent: '#b88c44',
+        svg: s(
+          `<rect x="7" y="23" width="18" height="3.2" rx="1.2" fill="#8c5c2b" stroke="#3a241b" stroke-width="1.4"/>
+           <line x1="9" y1="23" x2="9" y2="7" stroke="#b88442" stroke-width="2.2"/>
+           <line x1="23" y1="23" x2="23" y2="9" stroke="#b88442" stroke-width="2.2"/>
+           <rect x="12" y="8" width="3.5" height="15" rx="1" fill="#e6be70" stroke="#3a241b" stroke-width="1.3"/>
+           <rect x="17" y="11" width="3.5" height="12" rx="1" fill="#d9ad5b" stroke="#3a241b" stroke-width="1.3"/>
+           <line x1="8" y1="13" x2="24" y2="13" stroke="#7d4a22" stroke-width="1.6"/>`
+        ),
+      },
+      {
+        key: 'id_komodo',
+        icon: '🦎',
+        name: '科莫多龙',
+        accent: '#5d7349',
+        svg: s(
+          `<path d="M5 21c4-5 11-7 17-5 3 1 5 3 5 5-4 1-7-1-11 0-4 1-7 3-11 0z" fill="#687d52" stroke="#2a3620" stroke-width="1.6"/>
+           <ellipse cx="22" cy="14.5" rx="4.5" ry="3.2" fill="#778f5f" stroke="#2a3620" stroke-width="1.5"/>
+           <circle cx="23.5" cy="13.8" r="1" fill="#1a2114"/>
+           <path d="M26.5 15.5l2.5-.8M26.5 15.5l2.5 1" stroke="#d94e4e" stroke-width="1.3" stroke-linecap="round"/>
+           <line x1="12" y1="20" x2="10" y2="25" stroke="#4d5e3c" stroke-width="2.2" stroke-linecap="round"/>
+           <line x1="19" y1="20" x2="20" y2="25" stroke="#4d5e3c" stroke-width="2.2" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'id_satay',
+        icon: '🍢',
+        name: '沙爹',
+        accent: '#c46c31',
+        svg: s(
+          `<line x1="7" y1="26" x2="23" y2="6" stroke="#d9b478" stroke-width="2" stroke-linecap="round"/>
+           <line x1="12" y1="27" x2="27" y2="10" stroke="#d9b478" stroke-width="2" stroke-linecap="round"/>
+           <rect x="11" y="14" width="5.5" height="4.5" rx="1.6" transform="rotate(-48 13.7 16.2)" fill="#9c481c" stroke="#3a241b" stroke-width="1.2"/>
+           <rect x="15.5" y="9" width="5.5" height="4.5" rx="1.6" transform="rotate(-48 18.2 11.2)" fill="#b85925" stroke="#3a241b" stroke-width="1.2"/>
+           <rect x="16.5" y="17.5" width="5.5" height="4.5" rx="1.6" transform="rotate(-48 19.2 19.7)" fill="#9c481c" stroke="#3a241b" stroke-width="1.2"/>
+           <rect x="20.5" y="13" width="5.5" height="4.5" rx="1.6" transform="rotate(-48 23.2 15.2)" fill="#b85925" stroke="#3a241b" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'id_gamelan',
+        icon: '🥁',
+        name: '甘美兰',
+        accent: '#d99e32',
+        svg: s(
+          `<polygon points="5,17 27,17 24,25 8,25" fill="#8f2e24" stroke="#3a241b" stroke-width="1.7" stroke-linejoin="round"/>
+           <rect x="6" y="14" width="20" height="3.2" rx="1" fill="#e6b245" stroke="#3a241b" stroke-width="1.3"/>
+           <circle cx="11.5" cy="12" r="3" fill="#f5c956" stroke="#3a241b" stroke-width="1.3"/>
+           <circle cx="20.5" cy="12" r="3" fill="#f5c956" stroke="#3a241b" stroke-width="1.3"/>
+           <line x1="16" y1="6" x2="24" y2="11" stroke="#6b3e1e" stroke-width="2" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'id_wayang',
+        icon: '🎭',
+        name: '皮影戏',
+        accent: '#c99334',
+        svg: s(
+          `<path d="M16 5c4 1 6 4 5 8-1 2 1 4 2 7l-7 3-7-3c1-3 3-5 2-7-1-4 1-7 5-8z" fill="#e0aa3e" stroke="#3a241b" stroke-width="1.7"/>
+           <path d="M12 10l4-4 4 4" fill="none" stroke="#8c2d23" stroke-width="1.6"/>
+           <circle cx="14" cy="13.5" r="1.1" fill="#3a241b"/><circle cx="18" cy="13.5" r="1.1" fill="#3a241b"/>
+           <line x1="16" y1="23" x2="16" y2="29" stroke="#5c381c" stroke-width="2.2" stroke-linecap="round"/>`
+        ),
+      },
+      {
+        key: 'id_borobudur',
+        icon: '🛕',
+        name: '婆罗浮屠',
+        accent: '#78726a',
+        svg: s(
+          `<rect x="5" y="23" width="22" height="4" rx="1" fill="#7d776e" stroke="#2e2b27" stroke-width="1.4"/>
+           <rect x="8" y="19" width="16" height="4" rx="1" fill="#918a80" stroke="#2e2b27" stroke-width="1.4"/>
+           <path d="M11 19c0-4.5 2-7.5 5-8.5 3 1 5 4 5 8.5z" fill="#a8a094" stroke="#2e2b27" stroke-width="1.6"/>
+           <line x1="16" y1="5.5" x2="16" y2="10.5" stroke="#2e2b27" stroke-width="2" stroke-linecap="round"/>
+           <circle cx="10" cy="17.5" r="1.6" fill="#a8a094" stroke="#2e2b27" stroke-width="1.1"/>
+           <circle cx="22" cy="17.5" r="1.6" fill="#a8a094" stroke="#2e2b27" stroke-width="1.1"/>`
+        ),
+      },
+      {
+        key: 'id_durian',
+        icon: '🍈',
+        name: '榴莲',
+        accent: '#7b9c3e',
+        svg: s(
+          `<ellipse cx="16" cy="17.5" rx="9.5" ry="10" fill="#7da33c" stroke="#2d4214" stroke-width="1.8"/>
+           <path d="M16 7.5V4.5" stroke="#5c4221" stroke-width="2.2" stroke-linecap="round"/>
+           <path d="M9 12l2 2-2 2M23 12l-2 2 2 2M12 19l2-2 2 2 2-2 2 2" fill="none" stroke="#425c1c" stroke-width="1.4" stroke-linecap="round"/>
+           <ellipse cx="16" cy="18" rx="4.2" ry="5.5" fill="#ffe678" stroke="#c99e2c" stroke-width="1.2"/>`
+        ),
+      },
+      {
+        key: 'id_hibiscus',
+        icon: '🌺',
+        name: '热带扶桑',
+        accent: '#e04868',
+        svg: s(
+          `<circle cx="16" cy="10" r="5" fill="#eb4b6c" stroke="#5e1928" stroke-width="1.4"/>
+           <circle cx="10.5" cy="15.5" r="5" fill="#e03d5f" stroke="#5e1928" stroke-width="1.4"/>
+           <circle cx="21.5" cy="15.5" r="5" fill="#eb4b6c" stroke="#5e1928" stroke-width="1.4"/>
+           <circle cx="12.5" cy="21.5" r="5" fill="#d93658" stroke="#5e1928" stroke-width="1.4"/>
+           <circle cx="19.5" cy="21.5" r="5" fill="#e03d5f" stroke="#5e1928" stroke-width="1.4"/>
+           <circle cx="16" cy="16.5" r="2.6" fill="#ffdf5e"/>
+           <line x1="16" y1="16.5" x2="21" y2="11" stroke="#fff3a8" stroke-width="1.8" stroke-linecap="round"/>`
+        ),
+      },
     ],
   },
 
@@ -654,9 +898,8 @@ export const MEMORY_DECKS: Record<string, MemoryDeckTheme> = {
   gym: {
     id: 'gym',
     label: '💪 健身房（Gym Theme）',
-    badge: '4F 运动双语',
+    badge: '4F 运动',
     backBg: 'linear-gradient(135deg, #2d3b4e, #1a2433)',
-    showBilingualLabel: true,
     cards: [
       {
         key: 'gym_barbell',

@@ -17,6 +17,7 @@ import type {
 
 import { createDefaultPiglet } from '../data/pigletData';
 import { createDefaultTreeConfig, sanitizeTreeConfig } from '../data/xmasTreeData';
+import { getDefaultPartsForCostume, resolveOutfitParts } from '../engine/costumeBaker';
 
 const VALID_SEEDS: SeedType[] = ['sunflower', 'tulip', 'lavender', 'holly'];
 
@@ -40,18 +41,24 @@ const VALID_COSTUMES: CostumeId[] = [
   'preppy_academy',
   'cozy_pajamas',
   'holiday_coat',
-  'xmas_knit',
-  'xmas_cape',
   'white_bathrobe',
+  'batik_shirt',
+  'neo_chinese',
+  'gym_sport',
+  'retro_college',
+  'yellow_raincoat',
+  'kigurumi_pajama',
+  'island_resort',
+  'detective_trench',
 ];
 
 export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [
   {
-    id: 'cal-xmas-starter',
-    dateKey: `${new Date().getFullYear()}-12-25`,
-    title: '圣诞夜在暖木客厅圣诞树下喝热可可、交换礼物 🎄',
+    id: 'cal-villa-starter',
+    dateKey: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`,
+    title: '在暖木客厅喝杯手冲咖啡、看落地窗外的风景 ☕',
     author: '小屋管家',
-    tag: 'holiday',
+    tag: 'date',
     createdAt: Date.now() - 3600_000,
   },
 ];
@@ -130,6 +137,7 @@ export function getDefaultSave(): PersistedSave {
     nickname: '暖木旅人',
     outfit: 'milo',
     costume: 'casual_hoodie',
+    outfitParts: getDefaultPartsForCostume('casual_hoodie'),
     festiveHat: false,
     headAccessory: 'none',
     unlockedChristmasGift: false,
@@ -324,28 +332,25 @@ export function sanitizeSave(
         }))
     : fallback.wishCards ?? [];
 
-  const unlockedChristmasGift = Boolean(parsed.unlockedChristmasGift);
-  const rawAcc = parsed.headAccessory;
-  const headAccessory: HeadAccessory =
-    rawAcc === 'reindeer_antlers' && unlockedChristmasGift
-      ? 'reindeer_antlers'
-      : rawAcc === 'santa_hat' || parsed.festiveHat
-        ? 'santa_hat'
-        : 'none';
+  const unlockedChristmasGift = false;
+  const headAccessory: HeadAccessory = 'none';
+  const resolvedCostume: CostumeId =
+    parsed.costume && VALID_COSTUMES.includes(parsed.costume)
+      ? parsed.costume
+      : fallback.costume;
+  const resolvedOutfitParts = resolveOutfitParts(resolvedCostume, parsed.outfitParts);
 
   return {
-    version: 7,
+    version: 8,
     updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : fallback.updatedAt ?? 0,
     nickname:
       typeof parsed.nickname === 'string' && parsed.nickname.trim()
         ? parsed.nickname.trim().slice(0, 16)
         : fallback.nickname,
     outfit: parsed.outfit === 'lin' ? 'lin' : 'milo',
-    costume:
-      parsed.costume && VALID_COSTUMES.includes(parsed.costume)
-        ? parsed.costume
-        : fallback.costume,
-    festiveHat: headAccessory === 'santa_hat',
+    costume: resolvedCostume,
+    outfitParts: resolvedOutfitParts,
+    festiveHat: false,
     headAccessory,
     unlockedChristmasGift,
     timeOfDay: parsed.timeOfDay === 'dusk' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'day',

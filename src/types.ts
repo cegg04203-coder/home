@@ -42,9 +42,76 @@ export type CostumeId =
   | 'preppy_academy'
   | 'cozy_pajamas'
   | 'holiday_coat'
-  | 'xmas_knit'
-  | 'xmas_cape'
-  | 'white_bathrobe';
+  | 'white_bathrobe'
+  | 'batik_shirt'
+  | 'neo_chinese'
+  | 'gym_sport'
+  | 'retro_college'
+  | 'yellow_raincoat'
+  | 'kigurumi_pajama'
+  | 'island_resort'
+  | 'detective_trench';
+
+export type HatId =
+  | 'none'
+  | 'straw_hat'
+  | 'beret'
+  | 'baseball_cap'
+  | 'beanie'
+  | 'bucket_hat'
+  | 'sport_headband'
+  | 'bear_hood'
+  | 'dino_hood';
+
+export type TopId =
+  | 'casual_hoodie'
+  | 'knit_cardigan'
+  | 'preppy_academy'
+  | 'cozy_pajamas'
+  | 'holiday_coat'
+  | 'white_bathrobe'
+  | 'batik_shirt'
+  | 'neo_chinese'
+  | 'gym_sport'
+  | 'retro_college'
+  | 'yellow_raincoat'
+  | 'kigurumi_pajama'
+  | 'island_resort'
+  | 'detective_trench';
+
+export type BottomId =
+  | 'denim_jeans'
+  | 'warm_chinos'
+  | 'plaid_trousers'
+  | 'pajama_pants'
+  | 'charcoal_pants'
+  | 'bathrobe_hem'
+  | 'espresso_slacks'
+  | 'ink_wide_pants'
+  | 'gym_shorts'
+  | 'khaki_straight'
+  | 'kigurumi_legs'
+  | 'cream_beach_shorts'
+  | 'trench_slacks';
+
+export type ShoesId =
+  | 'nike_dunk_panda'
+  | 'nike_aj1_chicago'
+  | 'nike_p6000_silver'
+  | 'nike_alphafly_volt'
+  | 'nike_af1_white'
+  | 'canvas_bw'
+  | 'cream_slippers'
+  | 'sport_sandals'
+  | 'brown_chelsea'
+  | 'dark_martens';
+
+export interface OutfitParts {
+  hat: HatId;
+  top: TopId;
+  bottom: BottomId;
+  shoes: ShoesId;
+}
 
 export type ChristmasMode = 'auto' | 'on' | 'off' | 'eve' | 'day';
 export type HeadAccessory = 'none' | 'santa_hat' | 'reindeer_antlers';
@@ -78,6 +145,8 @@ export interface PlayerState {
   outfit: CharacterId;
   /** Selected clothing outfit layered onto the character */
   costume: CostumeId;
+  /** Mix-and-match parts (hat / top / bottom / shoes); falls back to costume defaults when absent */
+  outfitParts?: OutfitParts;
   /** Optional festive Santa hat accessory layered gently on top of original hair */
   festiveHat: boolean;
   /** Head accessory: none / Santa hat / Christmas Day unlocked reindeer antlers */
@@ -211,7 +280,8 @@ export interface MemoryCardItem {
 
 export type MemoryGridSize = '4x6' | '5x6' | '6x6';
 export type MemoryThemeId =
-  | 'christmas'
+  | 'chinese_culture'
+  | 'indonesian_culture'
   | 'bakery'
   | 'pets'
   | 'botanical'
@@ -403,6 +473,7 @@ export interface PersistedSave {
   nickname: string;
   outfit: CharacterId;
   costume: CostumeId;
+  outfitParts?: OutfitParts;
   festiveHat: boolean;
   headAccessory?: HeadAccessory;
   unlockedChristmasGift?: boolean;

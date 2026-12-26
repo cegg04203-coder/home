@@ -81,6 +81,17 @@ export const FISH_NAME_ID: Record<string, { name: string; desc: string }> = {
   golden_arowana: { name: 'Arwana Emas', desc: 'Penguasa danau legendaris bersisik emas berkilauan!' },
   frost_sturgeon: { name: 'Sturgeon Salju', desc: 'Ikan purba air dalam yang muncul di malam bersalju.' },
   starlight_koi: { name: 'Raja Koi Bintang', desc: 'Koi legendaris yang memantulkan cahaya galaksi malam!' },
+  betta_cupang: { name: 'Ikan Cupang', desc: 'Ikan hias sirip indah yang sangat populer di Nusantara.' },
+  clownfish_badut: { name: 'Ikan Badut', desc: 'Ikan kecil bergaris oranye putih yang ceria dan lincah.' },
+  datz_tiger: { name: 'Ikan Datz', desc: 'Ikan harimau emas bergaris hitam khas Kalimantan & Sumatra!' },
+  blue_angel: { name: 'Ikan Angel Biru', desc: 'Ikan tropis biru keemasan yang anggun dan gesit.' },
+  lionfish_lepu: { name: 'Ikan Lepu Ayam', desc: 'Ikan bersirip kipas megah dengan tarikan yang kuat!' },
+  grouper_kerapu: { name: 'Ikan Kerapu', desc: 'Ikan karang tangguh kebanggaan perairan Nusantara.' },
+  super_red_arowana: { name: 'Arwana Super Red', desc: 'Arwana merah legendaris dari Sungai Kapuas, Kalimantan Barat!' },
+  bali_mola: { name: 'Ikan Mola-mola', desc: 'Ikan matahari raksasa ikonik perairan Nusa Penida, Bali!' },
+  arapaima: { name: 'Arapaima', desc: 'Ikan air tawar raksasa purba dengan tenaga luar biasa!' },
+  blacktip_shark: { name: 'Hiu Karang', desc: 'Hiu sirip hitam gesit yang menguji ketangkasan memancingmu!' },
+  yellowfin_tuna: { name: 'Tuna Sirip Kuning', desc: 'Perenang super cepat bersirip kuning emas dari perairan dalam!' },
 };
 
 export const PIG_DREAM_LINES_ID: string[] = [
@@ -89,7 +100,7 @@ export const PIG_DREAM_LINES_ID: string[] = [
   'Zzz… kucing oranye jangan tarik selimutku ya… 🧡💤',
   'Oink… ikan-ikan di dermaga melambai padaku 🐟💤',
   'Huhu… hari ini bermain lumpur seru sekali 🫧💤',
-  'Zzz… ada banyak kotak hadiah wortel di bawah pohon Natal 🥕🎄',
+  'Zzz… bermimpi menemukan kebun wortel raksasa di taman 🥕🌿',
   'Zzz… apakah awan lembut rasanya seperti marshmallow… ☁️💤',
   'Oink… aku detektif babi dengan penciuman terbaik di vila 👃💤',
   'Mmm… ubi panggangnya hangat dan harum sekali 🍠💤',

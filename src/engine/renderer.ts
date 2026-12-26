@@ -8,6 +8,7 @@ import {
   type FloorId,
   type FurnitureInstance,
   type HeldItem,
+  type OutfitParts,
   type Painting,
   type PlayerState,
   type TimeOfDay,
@@ -43,7 +44,7 @@ import { drawMiniPiglet, drawPigPen, drawPigSniffMound } from './pigletRenderer'
 import { drawCustomChristmasTree } from './xmasTreeRenderer';
 import { createDefaultTreeConfig } from '../data/xmasTreeData';
 import type { LoadedAssets } from './assetLoader';
-import { CostumeSpriteBaker } from './costumeBaker';
+import { CostumeSpriteBaker, drawPixelHat, resolveOutfitParts } from './costumeBaker';
 import { drawPixelFood } from './foodRenderer';
 import {
   drawAromaCandles,
@@ -280,9 +281,13 @@ export class VillaRenderer {
     };
   }
 
-  public getPreviewSpriteCanvas(character: CharacterId, costume: CostumeId): HTMLCanvasElement {
+  public getPreviewSpriteCanvas(
+    character: CharacterId,
+    costume: CostumeId,
+    parts?: Partial<OutfitParts> | null
+  ): HTMLCanvasElement {
     const raw = this.assets.charWalk[character];
-    return this.costumeBaker.getSheet(character, costume, 'walk', raw);
+    return this.costumeBaker.getSheet(character, costume, 'walk', raw, parts);
   }
 
   public getCatSpriteImage(): HTMLImageElement | null {
@@ -628,6 +633,8 @@ export class VillaRenderer {
             box = this.drawBeanbagChair(ctx, iso, Boolean(furn.flipX), isHighlighted, timeSec);
           } else if (furn.spriteKey === 'cabinet') {
             box = this.drawCollectionCabinet(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'fiddle_leaf') {
+            box = this.drawFiddleLeafCorner(ctx, iso, isHighlighted, timeSec, world.timeOfDay);
           } else if (furn.spriteKey === 'xmas_tree') {
             box = this.drawChristmasTree(
               ctx,
@@ -3251,8 +3258,11 @@ export class VillaRenderer {
     if (!manifest || !rawWalkImg || !rawPosesImg) return null;
 
     const costume: CostumeId = player.costume || 'casual_hoodie';
-    const walkSheet = this.costumeBaker.getSheet(player.outfit, costume, 'walk', rawWalkImg);
-    const posesSheet = this.costumeBaker.getSheet(player.outfit, costume, 'poses', rawPosesImg);
+    const resolvedParts = player.wearingBathrobe
+      ? resolveOutfitParts('white_bathrobe')
+      : resolveOutfitParts(costume, player.outfitParts);
+    const walkSheet = this.costumeBaker.getSheet(player.outfit, costume, 'walk', rawWalkImg, resolvedParts);
+    const posesSheet = this.costumeBaker.getSheet(player.outfit, costume, 'poses', rawPosesImg, resolvedParts);
 
     let offX = 0;
     let offY = 0;
@@ -3396,18 +3406,13 @@ export class VillaRenderer {
         }
       }
 
-      // Optional festive head accessory (Santa hat OR Reindeer Antlers headband!) layered cleanly above original hair
-      const activeAcc =
-        player.headAccessory ?? (player.festiveHat ? 'santa_hat' : 'none');
-      if (activeAcc !== 'none' && player.pose !== 'sleep') {
+      // Mix-and-match pixel hat layered cleanly above original hair
+      const activeHat = resolvedParts.hat;
+      if (activeHat !== 'none' && player.pose !== 'sleep') {
         const sitDrop = player.pose === 'sit' ? 7 : 0;
         const hx = Math.round(iso.x + offX);
         const hy = Math.round(iso.y - 65 + sitDrop + offY);
-        if (activeAcc === 'reindeer_antlers') {
-          this.drawReindeerAntlers(targetCtx, hx, hy);
-        } else {
-          this.drawFestiveSantaHat(targetCtx, hx, hy);
-        }
+        drawPixelHat(targetCtx, activeHat, hx, hy, 1);
       }
 
       if (player.heldItem !== 'none' && player.pose !== 'sleep') {
@@ -3441,6 +3446,141 @@ export class VillaRenderer {
       },
       drawSprite: drawSpriteFn,
     };
+  }
+
+  /**
+   * 1F Living Room Evergreen Corner: Tall Fiddle-Leaf Fig (琴叶榕) in warm terracotta/cream planter
+   * paired with a cozy brass warm floor lamp beside it (replaced the Christmas tree).
+   */
+  private drawFiddleLeafCorner(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number,
+    timeOfDay: TimeOfDay
+  ): ScreenBox {
+    const cx = Math.round(iso.x);
+    const cy = Math.round(iso.y);
+    const sway = Math.sin(timeSec * 1.4) * 1.2;
+
+    // Ground soft shadow
+    ctx.fillStyle = 'rgba(42, 24, 12, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 2, cy - 2, 28, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx + 2, cy - 2, 32, 14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Woven seagrass / ceramic planter pot
+    ctx.fillStyle = '#d8b48a';
+    ctx.beginPath();
+    ctx.moveTo(cx - 15, cy - 4);
+    ctx.lineTo(cx - 18, cy - 26);
+    ctx.lineTo(cx + 12, cy - 26);
+    ctx.lineTo(cx + 9, cy - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#b98d5e';
+    ctx.fillRect(cx - 16, cy - 16, 26, 3);
+    ctx.fillRect(cx - 15, cy - 10, 24, 3);
+    ctx.fillStyle = '#e8cba5';
+    ctx.fillRect(cx - 19, cy - 29, 32, 5);
+    ctx.strokeStyle = '#3a241b';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(cx - 19, cy - 29, 32, 5);
+
+    // Rich dark soil
+    ctx.fillStyle = '#5c3c24';
+    ctx.beginPath();
+    ctx.ellipse(cx - 3, cy - 26, 13, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Woody fiddle-leaf trunk & branches
+    ctx.strokeStyle = '#6b4428';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, cy - 26);
+    ctx.lineTo(cx - 4, cy - 68);
+    ctx.moveTo(cx - 4, cy - 46);
+    ctx.lineTo(cx - 16, cy - 60);
+    ctx.moveTo(cx - 3, cy - 52);
+    ctx.lineTo(cx + 11, cy - 66);
+    ctx.stroke();
+
+    // Lush broad fiddle-leaf fig leaves (layered dark -> mid -> sunlit green)
+    const drawLeaf = (lx: number, ly: number, rx: number, ry: number, rot: number, fill: string, vein: string) => {
+      ctx.save();
+      ctx.translate(lx + sway * 0.6, ly);
+      ctx.rotate(rot);
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#244028';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.strokeStyle = vein;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-rx * 0.65, 0);
+      ctx.lineTo(rx * 0.65, 0);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    drawLeaf(cx - 17, cy - 54, 11, 7, -0.45, '#2f5d38', '#4e8755');
+    drawLeaf(cx + 10, cy - 56, 11, 7, 0.42, '#2f5d38', '#4e8755');
+    drawLeaf(cx - 14, cy - 68, 12, 7.5, -0.32, '#3d7446', '#67a66a');
+    drawLeaf(cx + 11, cy - 70, 11.5, 7, 0.35, '#3d7446', '#67a66a');
+    drawLeaf(cx - 3, cy - 62, 11, 7, 0.1, '#488551', '#78ba7a');
+    drawLeaf(cx - 9, cy - 79, 10.5, 6.8, -0.22, '#53945b', '#87c988');
+    drawLeaf(cx + 4, cy - 81, 10.5, 6.8, 0.25, '#5ba063', '#92d492');
+    drawLeaf(cx - 2, cy - 89, 9.5, 6.2, -0.05, '#68b06d', '#a4e0a2');
+
+    // Warm cozy brass floor lamp tucked beside the plant
+    const lx = cx + 22;
+    const ly = cy - 4;
+    ctx.fillStyle = '#a87d44';
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 7, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c49652';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - 1);
+    ctx.lineTo(lx, ly - 56);
+    ctx.stroke();
+    // Pleated cream linen lampshade
+    ctx.fillStyle = timeOfDay === 'day' ? '#fbf0d9' : '#ffe8a8';
+    ctx.beginPath();
+    ctx.moveTo(lx - 10, ly - 52);
+    ctx.lineTo(lx - 6, ly - 66);
+    ctx.lineTo(lx + 6, ly - 66);
+    ctx.lineTo(lx + 10, ly - 52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#5c3f28';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    // Soft warm glow halo around lampshade
+    const glowAlpha = timeOfDay === 'night' ? 0.34 : timeOfDay === 'dusk' ? 0.24 : 0.12;
+    const grad = ctx.createRadialGradient(lx, ly - 58, 2, lx, ly - 58, 34);
+    grad.addColorStop(0, `rgba(255, 224, 148, ${glowAlpha})`);
+    grad.addColorStop(1, 'rgba(255, 200, 110, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(lx, ly - 58, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    return { x: cx - 28, y: cy - 98, w: 62, h: 98, footY: cy };
   }
 
   /**
@@ -4329,23 +4469,36 @@ export class VillaRenderer {
         ctx.strokeRect(-8, -36, 22, 16);
         break;
       }
+      case 'prop_olive_pot':
       case 'prop_gift': {
-        ctx.fillStyle = '#c84b4b';
-        ctx.fillRect(-13, -24, 26, 22);
-        ctx.fillStyle = '#de5e5e';
-        ctx.fillRect(-15, -28, 30, 7);
-        ctx.fillStyle = '#f5d27a';
-        ctx.fillRect(-3, -28, 6, 26);
-        ctx.fillRect(-13, -15, 26, 5);
-        // Bow
-        ctx.fillStyle = '#ffe08a';
+        // Evergreen ceramic olive/fiddle potted plant prop (replaced Christmas gift box)
+        ctx.fillStyle = '#c8845c';
         ctx.beginPath();
-        ctx.ellipse(-5, -31, 5, 3, -0.4, 0, Math.PI * 2);
-        ctx.ellipse(5, -31, 5, 3, 0.4, 0, Math.PI * 2);
+        ctx.moveTo(-10, -2);
+        ctx.lineTo(-13, -15);
+        ctx.lineTo(13, -15);
+        ctx.lineTo(10, -2);
+        ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#6b2222';
+        ctx.fillStyle = '#dfa078';
+        ctx.fillRect(-14, -18, 28, 4);
+        ctx.fillStyle = '#6b472c';
+        ctx.fillRect(-2, -26, 4, 10);
+        // Lush olive green foliage clusters
+        ctx.fillStyle = '#3f6e44';
+        ctx.beginPath();
+        ctx.arc(0, -28, 11, 0, Math.PI * 2);
+        ctx.arc(-8, -24, 7, 0, Math.PI * 2);
+        ctx.arc(8, -24, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#6ca165';
+        ctx.beginPath();
+        ctx.arc(-3, -31, 6, 0, Math.PI * 2);
+        ctx.arc(5, -27, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#3a241b';
         ctx.lineWidth = 1.2;
-        ctx.strokeRect(-13, -24, 26, 22);
+        ctx.strokeRect(-14, -18, 28, 4);
         break;
       }
       case 'prop_stool': {

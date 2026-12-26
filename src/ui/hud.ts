@@ -56,7 +56,6 @@ export interface HudCallbacks {
   onOpenCalendar: () => void;
   onOpenFeedback: () => void;
   onOpenHideSeek?: () => void;
-  onOpenWordGame?: () => void;
   onOpenWordSync?: () => void;
   onCapturePhoto?: () => void;
   onLangChange?: (lang: AppLang) => void;
@@ -158,7 +157,7 @@ export class VillaHud {
         <div class="hud-group hud-row-1">
           <button type="button" class="hud-pill hud-floor-btn" id="hud-floor-pill" title="点击切换楼层或前往户外庭院">🏠 1F · 客厅与开放厨房</button>
           <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
-          <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历、节日倒计时与圣诞氛围设置">📅 日历</button>
+          <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历与双人约定">📅 日历</button>
         </div>
 
         <div class="hud-group hud-row-2">
@@ -169,7 +168,6 @@ export class VillaHud {
           <button type="button" class="hud-btn follow-btn hidden" id="hud-follow-btn" title="一键跟随联机伙伴（支持跨楼层）">🚶 跟随</button>
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
           <button type="button" class="hud-btn hs-entry-btn" id="hud-hideseek-btn" title="双人联机 · 别墅捉迷藏（Hide & Seek）">🙈 捉迷藏</button>
-          <button type="button" class="hud-btn wg-entry-btn" id="hud-wordgame-btn" title="双人谁是词王 · 禁语对抗版（中印双语）">🕵️ ${tx('猜词', 'Tebak Kata')}</button>
           <button type="button" class="hud-btn ws-entry-btn" id="hud-wordsync-btn" title="心电感应 · 词频同频（Word Sync / Mind Meld）">🧠 ${tx('同频', 'Sinkron')}</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-camera-btn" title="一键拍立得抓拍">📷</button>
@@ -186,12 +184,8 @@ export class VillaHud {
         <div class="net-diag-panel hidden" id="net-diag-panel"></div>
       </div>
       <button type="button" class="partner-edge-indicator hidden" id="partner-edge-indicator" title="点击一键跟随伙伴"></button>
-      <div class="xmas-music-banner hidden" id="xmas-music-banner">
-        <button type="button" class="xmb-stop-btn" id="xmb-stop-btn">🎄 正在播放：We Wish You a Merry Christmas · 点击停止</button>
-        <button type="button" class="xmb-wish-btn" id="xmb-design-btn" title="自主设计圣诞树">🎨 装扮</button>
-        <button type="button" class="xmb-wish-btn" id="xmb-wish-btn" title="打开圣诞树心愿卡与礼盒">🎁 心愿</button>
-      </div>
-      <button type="button" class="xmas-unlock-bubble hidden" id="xmas-unlock-bubble">🎵 点击同步聆听圣诞八音盒</button>
+      <div class="xmas-music-banner hidden" id="xmas-music-banner"></div>
+      <button type="button" class="xmas-unlock-bubble hidden" id="xmas-unlock-bubble"></button>
 
       <div class="chat-dock" id="chat-dock">
         <div class="emote-bar" id="emote-bar">
@@ -235,7 +229,7 @@ export class VillaHud {
           <button type="button" class="dining-action-btn view" id="dining-fp-btn">👁️ 面对面餐桌视角</button>
         </div>
         <button type="button" class="dining-action-btn blanket hidden" id="bed-blanket-btn">🛌 掀开被子</button>
-        <button type="button" class="dining-action-btn tree-design hidden" id="tree-design-dock-btn">🎨 装扮圣诞树</button>
+        <button type="button" class="dining-action-btn tree-design hidden" id="tree-design-dock-btn"></button>
         <button type="button" class="dining-action-btn gym-memory hidden" id="gym-memory-dock-btn">🃏 ${HUD_TEXT.gymMemoryBtn()}</button>
         <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
         <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
@@ -285,7 +279,6 @@ export class VillaHud {
     });
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
     this.root.querySelector('#hud-hideseek-btn')!.addEventListener('click', () => this.cb.onOpenHideSeek?.());
-    this.root.querySelector('#hud-wordgame-btn')?.addEventListener('click', () => this.cb.onOpenWordGame?.());
     this.root.querySelector('#hud-wordsync-btn')?.addEventListener('click', () => this.cb.onOpenWordSync?.());
     this.root.querySelector('#hud-camera-btn')?.addEventListener('click', () => this.cb.onCapturePhoto?.());
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
@@ -298,9 +291,6 @@ export class VillaHud {
     this.blanketToggleBtnEl.addEventListener('click', () => this.cb.onToggleBlanket());
     this.treeDesignDockBtnEl.addEventListener('click', () => this.cb.onOpenTreeDesigner());
     this.gymMemoryDockBtnEl.addEventListener('click', () => this.cb.onOpenGymMemory?.());
-    this.root.querySelector('#xmb-stop-btn')!.addEventListener('click', () => this.cb.onStopXmasMusic());
-    this.root.querySelector('#xmb-design-btn')!.addEventListener('click', () => this.cb.onOpenTreeDesigner());
-    this.root.querySelector('#xmb-wish-btn')!.addEventListener('click', () => this.cb.onOpenXmasTreeModal());
     this.xmasUnlockBubbleEl.addEventListener('click', () => this.cb.onUnlockXmasMusic());
     this.netDiagToggleBtn.addEventListener('click', () => {
       this.netDiagExpanded = !this.netDiagExpanded;
@@ -471,9 +461,9 @@ export class VillaHud {
     this.restoreHudBtn.classList.toggle('hidden', !hidden);
   }
 
-  public updateXmasMusicBanner(playing: boolean, needsUnlock: boolean): void {
-    this.xmasMusicBannerEl.classList.toggle('hidden', !playing || needsUnlock);
-    this.xmasUnlockBubbleEl.classList.toggle('hidden', !playing || !needsUnlock);
+  public updateXmasMusicBanner(_playing: boolean, _needsUnlock: boolean): void {
+    this.xmasMusicBannerEl.classList.add('hidden');
+    this.xmasUnlockBubbleEl.classList.add('hidden');
   }
 
   public focusChat(): void {
@@ -545,10 +535,8 @@ export class VillaHud {
       : `${meta.icon} 手动·${meta.label.slice(-2)}`;
   }
 
-  public updateCalendarBadge(xmasActive: boolean): void {
-    this.calBtnEl.textContent = xmasActive
-      ? `📅 ${formatShortDate()} 🎄`
-      : `📅 ${formatShortDate()}`;
+  public updateCalendarBadge(_xmasActive: boolean): void {
+    this.calBtnEl.textContent = `📅 ${formatShortDate()}`;
   }
 
   public updateConnection(status: ConnectionStatus, currentFloor: FloorId): void {
@@ -645,7 +633,7 @@ export class VillaHud {
       this.blanketToggleBtnEl.classList.add('hidden');
     }
 
-    this.treeDesignDockBtnEl.classList.toggle('hidden', !dining?.nearXmasTree);
+    this.treeDesignDockBtnEl.classList.add('hidden');
     this.gymMemoryDockBtnEl.classList.toggle('hidden', !dining?.nearGymMemory);
   }
 
@@ -692,10 +680,6 @@ export class VillaHud {
     }
     if (this.gymMemoryDockBtnEl) {
       this.gymMemoryDockBtnEl.textContent = `🃏 ${HUD_TEXT.gymMemoryBtn()}`;
-    }
-    const wgBtn = this.root.querySelector<HTMLButtonElement>('#hud-wordgame-btn');
-    if (wgBtn) {
-      wgBtn.textContent = `🕵️ ${tx('猜词', 'Tebak Kata')}`;
     }
     const wsBtn = this.root.querySelector<HTMLButtonElement>('#hud-wordsync-btn');
     if (wsBtn) {

@@ -30,7 +30,6 @@ import type {
   WorldSyncState,
 } from '../types';
 import type { HideSeekMsg } from './hideSeek';
-import type { WordGameMsg } from './wordGame';
 import type { WordSyncMsg } from './wordSync';
 
 /** Global mqtt.js UMD bundle loaded via https://unpkg.com/mqtt/dist/mqtt.min.js */
@@ -184,8 +183,7 @@ export type ActiveMiniGameType =
   | 'gomoku'
   | 'pictionary'
   | 'turtleSoup'
-  | 'mastermind'
-  | 'wordGame';
+  | 'mastermind';
 
 export interface LiteStateSnapshot {
   floor: FloorId;
@@ -262,7 +260,6 @@ export type NetPacket =
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'BILINGUAL_BOOKMARK_SHARE'; bookmarkId: string; byName: string }
   | { type: 'HIDE_SEEK'; msg: HideSeekMsg }
-  | { type: 'WORD_GAME'; msg: WordGameMsg }
   | { type: 'WORD_SYNC'; msg: WordSyncMsg }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
@@ -342,7 +339,6 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'TREE_CONFIG_UPDATE',
   'STAR_WISH',
   'HIDE_SEEK',
-  'WORD_GAME',
   'WORD_SYNC',
 ]);
 

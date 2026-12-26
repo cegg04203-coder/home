@@ -6,17 +6,10 @@ import type {
   Painting,
   PictionaryState,
 } from '../types';
-import { CHRISTMAS_PICTIONARY_WORDS, PICTIONARY_WORDS } from '../data/pictionaryWords';
-import { MEMORY_DECKS, getMemoryCardNameId, renderMemoryCardIconHtml } from '../data/memoryDecks';
-import { getAppLang } from '../i18n';
+import { PICTIONARY_WORDS } from '../data/pictionaryWords';
+import { MEMORY_DECKS, renderMemoryCardIconHtml } from '../data/memoryDecks';
 import type { MemoryThemeId } from '../types';
-import {
-  generateAiHint,
-  getSynonymsForWord,
-  loadAiJudgeConfig,
-  saveAiJudgeConfig,
-} from '../systems/pictionaryJudge';
-import { isAiEnabled } from '../systems/deepseek';
+import { getSynonymsForWord } from '../systems/pictionaryJudge';
 
 export const PIXEL_PALETTE = [
   '#3a241b', // Warm dark outline
@@ -201,8 +194,8 @@ export interface MiniGamesModalHooks {
   onCollectPainting: (painting: Painting) => void;
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
+  onPlayComboChord?: (combo: number) => void;
   onPlayCelebration: () => void;
-  onOpenWordGame?: () => void;
   onOpenWordSync?: () => void;
 }
 
@@ -231,10 +224,8 @@ export class MiniGamesModal {
   private picGuessRow!: HTMLFormElement;
   private picGuessInput!: HTMLInputElement;
   private picCollectBtn!: HTMLButtonElement;
-  private picAiHintBtn!: HTMLButtonElement;
   private customWordInput!: HTMLInputElement;
   private customHintInput!: HTMLInputElement;
-  private autoHintTriggeredForStart = 0;
 
   private tool: 'pen' | 'eraser' | 'bucket' = 'pen';
   private color = PIXEL_PALETTE[0];
@@ -271,8 +262,6 @@ export class MiniGamesModal {
   }
 
   private buildDom(): void {
-    const aiCfg = loadAiJudgeConfig();
-
     this.overlay.innerHTML = `
       <div class="modal-card modal-wide">
         <div class="modal-header">
@@ -280,7 +269,6 @@ export class MiniGamesModal {
             <button type="button" class="tab-btn active" data-tab="gomoku">⚫ 五子棋</button>
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
             <button type="button" class="tab-btn" data-tab="memory">🃏 翻牌记忆卡片</button>
-            <button type="button" class="tab-btn wg-tab-launch" id="mg-open-wordgame">🕵️ 谁是词王</button>
             <button type="button" class="tab-btn ws-tab-launch" id="mg-open-wordsync">🧠 心电感应</button>
           </div>
           <button type="button" class="icon-close-btn" data-close>✕</button>
@@ -318,7 +306,6 @@ export class MiniGamesModal {
           <div class="pic-role-bar">
             <span id="pic-role-label" class="role-lock-banner">🎨 第 1 轮 · 执画权：房主</span>
             <div class="inline-row">
-              <button type="button" class="chip-btn" id="pic-ai-hint-btn" title="给猜词伙伴发一条不剧透提示">💡 发一条提示</button>
               <button type="button" class="chip-btn" id="pic-swap-drawer">⇄ 主动交换执画权</button>
             </div>
           </div>
@@ -332,7 +319,7 @@ export class MiniGamesModal {
             <div class="pic-canvas-col">
               <canvas id="pic-canvas" width="320" height="320" class="pixel-draw-canvas"></canvas>
               <form id="pic-guess-form" class="guess-row">
-                <input type="text" id="pic-guess-input" placeholder="输入猜词（支持同义词模糊匹配与 AI 裁判）..." maxlength="30" />
+                <input type="text" id="pic-guess-input" placeholder="输入猜词（支持同义词模糊匹配）..." maxlength="30" />
                 <button type="submit" class="btn-accent">猜词</button>
               </form>
             </div>
@@ -351,10 +338,7 @@ export class MiniGamesModal {
               <div class="palette-grid" id="pic-palette"></div>
 
               <div class="round-setup-box" id="pic-round-controls">
-                <div class="setup-row" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-                  <button type="button" class="btn-primary full-w" id="pic-start-random">🎲 随机出词 (60s)</button>
-                  <button type="button" class="btn-warm full-w" id="pic-start-xmas">🎄 圣诞词库 (60s)</button>
-                </div>
+                <button type="button" class="btn-primary full-w" id="pic-start-random">🎲 随机出词 (60s)</button>
                 <div class="divider-label">或自定义出题</div>
                 <div class="custom-word-grid">
                   <input type="text" id="pic-custom-word" placeholder="输入谜底词 (如: 蓝莓派)" maxlength="12" />
@@ -364,20 +348,6 @@ export class MiniGamesModal {
               </div>
 
               <button type="button" class="btn-warm full-w" id="pic-collect-btn">🖼️ 一键收藏挂上二楼相框墙</button>
-
-              <details class="pic-ai-drawer">
-                <summary>🤖 DeepSeek AI 智能交互设置（已默认内置开启）</summary>
-                <div class="pic-ai-fields">
-                  <label class="inline-row" style="font-weight:700; cursor:pointer;">
-                    <input type="checkbox" id="pic-ai-enabled" ${aiCfg.enabled ? 'checked' : ''} />
-                    <span>开启 DeepSeek AI（近义词裁判 / 20s 提示 / 小猫电台 / 餐桌话题）</span>
-                  </label>
-                  <div class="sub-line">已内置默认 DeepSeek API Key，开箱即用；也可留空使用内置 Key 或填入自定义 Key。</div>
-                  <input type="password" id="pic-ai-key" placeholder="留空则使用内置默认 DeepSeek Key（可填自定义 sk-...）" value="${this.escapeAttr(aiCfg.customApiKey)}" />
-                  <input type="text" id="pic-ai-url" placeholder="https://api.deepseek.com" value="${this.escapeAttr(aiCfg.baseUrl)}" />
-                  <button type="button" class="btn-secondary" id="pic-ai-save">💾 保存 AI 设置</button>
-                </div>
-              </details>
             </div>
           </div>
         </div>
@@ -387,7 +357,8 @@ export class MiniGamesModal {
           <div class="memory-controls-bar">
             <div class="memory-ctrl-group">
               <select id="mem-theme-select" class="cal-select" title="主题卡组">
-                <option value="christmas">🎄 圣诞冬日限定</option>
+                <option value="chinese_culture">🏮 中国文化主题（10对）</option>
+                <option value="indonesian_culture">🌺 印尼文化主题（10对）</option>
                 <option value="bakery">🍰 暖木烘焙与下午茶</option>
                 <option value="pets">🐱 萌宠与治愈小动物</option>
                 <option value="botanical">🌿 玻璃花房与森系植物</option>
@@ -430,10 +401,6 @@ export class MiniGamesModal {
         const tab = btn.dataset.tab as 'gomoku' | 'pictionary' | 'memory';
         this.switchTab(tab);
       });
-    });
-    this.overlay.querySelector('#mg-open-wordgame')?.addEventListener('click', () => {
-      this.close();
-      this.hooks.onOpenWordGame?.();
     });
     this.overlay.querySelector('#mg-open-wordsync')?.addEventListener('click', () => {
       this.close();
@@ -499,7 +466,6 @@ export class MiniGamesModal {
     this.picGuessRow = this.overlay.querySelector('#pic-guess-form') as HTMLFormElement;
     this.picGuessInput = this.overlay.querySelector('#pic-guess-input') as HTMLInputElement;
     this.picCollectBtn = this.overlay.querySelector('#pic-collect-btn') as HTMLButtonElement;
-    this.picAiHintBtn = this.overlay.querySelector('#pic-ai-hint-btn') as HTMLButtonElement;
     this.customWordInput = this.overlay.querySelector('#pic-custom-word') as HTMLInputElement;
     this.customHintInput = this.overlay.querySelector('#pic-custom-hint') as HTMLInputElement;
 
@@ -518,47 +484,6 @@ export class MiniGamesModal {
       });
       this.hooks.onToast(
         nextDrawer === 'host' ? '⇄ 执画权已交换给「房主」' : '⇄ 执画权已交换给「访客」'
-      );
-    });
-
-    // AI / Smart Hint trigger button (drawer can push a non-spoiler hint anytime)
-    this.picAiHintBtn.addEventListener('click', async () => {
-      const pic = this.hooks.getPictionary();
-      if (pic.phase !== 'drawing' || !pic.word) {
-        this.hooks.onToast('开画后就可以给猜词伙伴发送提示啦～');
-        return;
-      }
-      if (!this.isLocalDrawer()) {
-        this.hooks.onToast('只有本轮画师可以发送提示哦～');
-        return;
-      }
-      this.picAiHintBtn.disabled = true;
-      const cfg = loadAiJudgeConfig();
-      const extraHint = await generateAiHint(pic.word, cfg);
-      this.picAiHintBtn.disabled = false;
-      const latest = this.hooks.getPictionary();
-      if (latest.phase === 'drawing') {
-        this.hooks.onPictionaryChange({ ...latest, extraHint });
-        this.hooks.onBroadcastSystemHint(extraHint);
-        this.hooks.onToast('💡 已向全房广播一条不剧透提示！');
-      }
-    });
-
-    // Save AI config (built-in DeepSeek toggle + optional custom key override)
-    this.overlay.querySelector('#pic-ai-save')!.addEventListener('click', () => {
-      const enabled = (this.overlay.querySelector('#pic-ai-enabled') as HTMLInputElement).checked;
-      const customApiKey = (this.overlay.querySelector('#pic-ai-key') as HTMLInputElement).value.trim();
-      const baseUrl =
-        (this.overlay.querySelector('#pic-ai-url') as HTMLInputElement).value.trim() ||
-        'https://api.deepseek.com';
-      saveAiJudgeConfig({ enabled, customApiKey, baseUrl, model: 'deepseek-chat' });
-      this.renderPictionary();
-      this.hooks.onToast(
-        !enabled
-          ? '已暂时关闭 AI 请求（平滑切换为本地规则与词库）'
-          : customApiKey
-            ? '🤖 已切换为自定义 DeepSeek API Key！'
-            : '🤖 已启用内置 DeepSeek AI 智能交互！'
       );
     });
 
@@ -646,20 +571,8 @@ export class MiniGamesModal {
         this.hooks.onToast('本轮执画权在对方手里，请点击「主动交换执画权」或等待对方出题～');
         return;
       }
-      const pool = this.hooks.isChristmasActive()
-        ? [...PICTIONARY_WORDS, ...CHRISTMAS_PICTIONARY_WORDS]
-        : PICTIONARY_WORDS;
-      const prompt = pool[Math.floor(Math.random() * pool.length)];
+      const prompt = PICTIONARY_WORDS[Math.floor(Math.random() * PICTIONARY_WORDS.length)];
       this.startPictionaryRound(prompt.word, prompt.hint);
-    });
-
-    this.overlay.querySelector('#pic-start-xmas')!.addEventListener('click', () => {
-      if (!this.isLocalDrawer()) {
-        this.hooks.onToast('本轮执画权在对方手里哦～');
-        return;
-      }
-      const prompt = CHRISTMAS_PICTIONARY_WORDS[Math.floor(Math.random() * CHRISTMAS_PICTIONARY_WORDS.length)];
-      this.startPictionaryRound(prompt.word, `🎄 圣诞主题 · ${prompt.hint}`);
     });
 
     this.overlay.querySelector('#pic-start-custom')!.addEventListener('click', () => {
@@ -815,7 +728,6 @@ export class MiniGamesModal {
     const drawerRole: 'host' | 'guest' = role === 'solo' ? prev.drawerRole : role;
     const nextRound = prev.phase === 'round_end' ? prev.round + 1 : prev.round;
     this.undoStack = [];
-    this.autoHintTriggeredForStart = 0;
     this.hooks.onPlayPop(680);
     this.hooks.onPictionaryChange({
       ...prev,
@@ -1095,19 +1007,6 @@ export class MiniGamesModal {
 
     const isDrawer = this.isLocalDrawer();
 
-    // Auto humorous non-spoiler AI hint at <= 20s remaining if no one has guessed yet!
-    if (isDrawer && rem <= 20 && rem > 0 && !pic.extraHint && this.autoHintTriggeredForStart !== pic.startedAt) {
-      this.autoHintTriggeredForStart = pic.startedAt;
-      const cfg = loadAiJudgeConfig();
-      void generateAiHint(pic.word, cfg).then((extraHint) => {
-        const cur = this.hooks.getPictionary();
-        if (cur.phase === 'drawing' && cur.startedAt === pic.startedAt && !cur.extraHint) {
-          this.hooks.onPictionaryChange({ ...cur, extraHint });
-          this.hooks.onBroadcastSystemHint(`⏰ 仅剩 20 秒！${extraHint}`);
-        }
-      });
-    }
-
     // Drawer settles timeout & auto-rotates drawing turn to partner for next round!
     if (rem === 0 && isDrawer) {
       const nextDrawer: 'host' | 'guest' = pic.drawerRole === 'host' ? 'guest' : 'host';
@@ -1166,7 +1065,6 @@ export class MiniGamesModal {
     this.picToolWrap.classList.toggle('tools-locked', lockTools);
     this.picPaletteEl.classList.toggle('tools-locked', lockTools);
     this.picControlsEl.classList.toggle('hidden', lockTools);
-    this.picAiHintBtn.classList.toggle('hidden', lockTools || pic.phase !== 'drawing');
     this.picSwapBtn.disabled = pic.phase === 'drawing';
 
     if (pic.phase === 'drawing') {
@@ -1194,15 +1092,14 @@ export class MiniGamesModal {
     } else {
       this.picWordEl.innerHTML = lockTools
         ? `⏳ 等待本轮画师（<strong>${drawerText}</strong>）出题开画，也可点击上方「主动交换执画权」～`
-        : `🎨 第 ${pic.round} 轮 · 请选择随机出词、圣诞词库或自定义出题开始！`;
+        : `🎨 第 ${pic.round} 轮 · 请选择随机出词或自定义出题开始！`;
       this.picControlsEl.classList.remove('dimmed');
       this.picGuessRow.classList.add('hidden');
     }
 
-    const aiOn = isAiEnabled();
     this.picStatusEl.innerHTML = `
       <div>比分 · 房主 <strong>${pic.scores.host}</strong> : <strong>${pic.scores.guest}</strong> 访客</div>
-      <div class="sub-line">同义词判对已开启${aiOn ? ' · 🤖 DeepSeek AI 裁判 & 20s 趣味提示已就绪' : ' · 本地规则模式'}</div>
+      <div class="sub-line">纯双人绘画猜词 · 支持同义词模糊匹配</div>
     `;
     this.picCollectBtn.textContent = pic.lastSavedId
       ? '✅ 已挂上二楼相框墙（可再次收藏）'
@@ -1431,12 +1328,15 @@ export class MiniGamesModal {
             ? 'guest'
             : 'host';
 
-      this.hooks.onPlayPop(680 + Math.min(4, nextCombo) * 70);
+      if (this.hooks.onPlayComboChord) {
+        this.hooks.onPlayComboChord(nextCombo);
+      } else {
+        this.hooks.onPlayPop(680 + Math.min(4, nextCombo) * 70);
+      }
       if (allMatched) {
         this.hooks.onPlayCelebration();
       }
 
-      const matchedLabel = cardA.nameId ? `${cardA.name} / ${cardA.nameId}` : cardA.name;
       this.hooks.onMemoryChange({
         ...m,
         cards: matchedCards,
@@ -1446,7 +1346,7 @@ export class MiniGamesModal {
         combo: nextCombo,
         maxCombo: nextMaxCombo,
         moves: nextMoves,
-        lastMatchedName: matchedLabel,
+        lastMatchedName: '',
         lastMatchedIcon: cardA.icon,
         lastMatchedAt: nowMatched,
         phase: allMatched ? 'finished' : 'playing',
@@ -1490,33 +1390,50 @@ export class MiniGamesModal {
     }
   }
 
-  private spawnGoldDust(cardIcon: string, combo: number, matchedLabel?: string): void {
-    // Floating toast + combo banner
+  private spawnGoldDust(cardIcon: string, combo: number): void {
+    // Escalating combo floating text (Combo x2! / x3!! / x4 MAX!)
     const toast = document.createElement('div');
-    toast.className = 'mem-gold-toast';
-    const tag = matchedLabel ? `${cardIcon} ${matchedLabel}` : cardIcon;
-    toast.textContent =
-      combo >= 2
-        ? `✨ ${tag} 配对消除 · 🔥 ${combo} 连击！`
-        : `✨ ${tag} 配对消除！`;
+    toast.className = `mem-gold-toast${combo >= 3 ? ' combo-high' : combo >= 2 ? ' combo-mid' : ''}`;
+    if (combo >= 4) {
+      toast.textContent = `🔥 ${cardIcon} Combo x${combo} MAX! ✨`;
+    } else if (combo === 3) {
+      toast.textContent = `🔥 ${cardIcon} Combo x3!!`;
+    } else if (combo === 2) {
+      toast.textContent = `✨ ${cardIcon} Combo x2!`;
+    } else {
+      toast.textContent = `✨ ${cardIcon} 配对成功!`;
+    }
     this.memTableWrap.appendChild(toast);
-    window.setTimeout(() => toast.remove(), 1100);
+    window.setTimeout(() => toast.remove(), 1150);
 
-    // 14 golden shimmer dust sparks radiating across velvet tabletop
+    // Warm golden border glow flash when combo >= 3
+    if (combo >= 3) {
+      this.memTableWrap.classList.remove('combo-glow');
+      void this.memTableWrap.offsetWidth;
+      this.memTableWrap.classList.add('combo-glow');
+      window.setTimeout(() => this.memTableWrap.classList.remove('combo-glow'), 920);
+    }
+
+    // Warm gold + colorful confetti sparks scaling with combo!
     const rect = this.memTableWrap.getBoundingClientRect();
     const cx = rect.width * 0.5;
     const cy = rect.height * 0.5;
-    for (let i = 0; i < 14; i++) {
+    const sparkCount = Math.min(28, 12 + combo * 4);
+    const palette = ['#ffd86b', '#ff9e64', '#f76b8a', '#7bd389', '#70c1ff', '#ffeaa7'];
+    for (let i = 0; i < sparkCount; i++) {
       const spark = document.createElement('span');
-      spark.className = 'mem-gold-spark';
-      const angle = (Math.PI * 2 * i) / 14 + Math.random() * 0.3;
-      const dist = 42 + Math.random() * 72;
+      spark.className = `mem-gold-spark${combo >= 2 ? ' confetti' : ''}`;
+      const angle = (Math.PI * 2 * i) / sparkCount + Math.random() * 0.35;
+      const dist = 46 + Math.random() * (68 + combo * 14);
       spark.style.left = `${cx}px`;
       spark.style.top = `${cy}px`;
       spark.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
       spark.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
+      if (combo >= 2) {
+        spark.style.background = palette[i % palette.length];
+      }
       this.memTableWrap.appendChild(spark);
-      window.setTimeout(() => spark.remove(), 900);
+      window.setTimeout(() => spark.remove(), 920);
     }
   }
 
@@ -1530,9 +1447,8 @@ export class MiniGamesModal {
     if (this.memGridSelect.value !== m.gridSize) this.memGridSelect.value = m.gridSize;
     if (this.memModeSelect.value !== m.turnMode) this.memModeSelect.value = m.turnMode;
 
-    // Only rebuild card DOM when a fresh deck / layout / round / lang starts -> preserves smooth 3D rotateY & vanish transitions!
-    const lang = getAppLang();
-    const sig = `${m.round}:${m.theme}:${m.gridSize}:${lang}:${m.cards.map((c) => c.uid).join(',')}`;
+    // Only rebuild card DOM when a fresh deck / layout / round starts -> preserves smooth 3D rotateY & vanish transitions!
+    const sig = `${m.round}:${m.theme}:${m.gridSize}:${m.cards.map((c) => c.uid).join(',')}`;
     if (sig !== this.memBoardSignature) {
       this.memBoardSignature = sig;
       this.vanishedUids.clear();
@@ -1547,21 +1463,21 @@ export class MiniGamesModal {
         slot.className = 'mem-card-slot';
         slot.dataset.idx = String(idx);
         const visualHtml = renderMemoryCardIconHtml(card.pairKey, card.icon);
-        const nameId = card.nameId ?? getMemoryCardNameId(card.pairKey) ?? '';
-        const showBilingual = Boolean(deck.showBilingualLabel && nameId);
-        const primaryText = lang === 'id' ? nameId : card.name;
-        const secondaryText = lang === 'id' ? card.name : nameId;
-        const labelHtml = showBilingual
-          ? `<span class="mem-card-bilingual"><span class="mem-card-zh">${this.escapeHtml(primaryText)}</span><span class="mem-card-id">${this.escapeHtml(secondaryText)}</span></span>`
-          : '';
+        const backEmblem =
+          deck.id === 'chinese_culture'
+            ? '🏮'
+            : deck.id === 'indonesian_culture'
+              ? '🌺'
+              : deck.id === 'gym'
+                ? '💪'
+                : '✦';
         slot.innerHTML = `
           <div class="mem-card-inner">
             <div class="mem-card-face mem-card-back" style="background:${deck.backBg};">
-              <span class="mem-back-emblem">${deck.id === 'gym' ? '💪' : '✦'}</span>
+              <span class="mem-back-emblem">${backEmblem}</span>
             </div>
-            <div class="mem-card-face mem-card-front${showBilingual ? ' has-bilingual' : ''}" style="border-color:${card.accent};">
+            <div class="mem-card-face mem-card-front pure-icon" style="border-color:${card.accent};">
               <span class="mem-card-icon">${visualHtml}</span>
-              ${labelHtml}
             </div>
           </div>
         `;
@@ -1588,7 +1504,7 @@ export class MiniGamesModal {
       if (card.matched) {
         if (!this.vanishedUids.has(card.uid) && !this.vanishingUids.has(card.uid)) {
           this.vanishingUids.add(card.uid);
-          slot.classList.add('vanishing');
+          slot.classList.add('combo-pop', 'vanishing');
           slot.disabled = true;
           const capturedSig = this.memBoardSignature;
           const uid = card.uid;
@@ -1596,31 +1512,27 @@ export class MiniGamesModal {
             if (this.memBoardSignature !== capturedSig) return;
             this.vanishingUids.delete(uid);
             this.vanishedUids.add(uid);
-            slot.classList.remove('vanishing');
+            slot.classList.remove('combo-pop', 'vanishing');
             slot.classList.add('vanished');
             slot.setAttribute('aria-hidden', 'true');
-          }, 460);
+          }, 520);
         } else if (this.vanishedUids.has(card.uid)) {
-          slot.classList.remove('vanishing');
+          slot.classList.remove('combo-pop', 'vanishing');
           slot.classList.add('vanished');
           slot.disabled = true;
           slot.setAttribute('aria-hidden', 'true');
         }
       } else {
-        slot.classList.remove('vanishing', 'vanished');
+        slot.classList.remove('combo-pop', 'vanishing', 'vanished');
         slot.disabled = false;
         slot.removeAttribute('aria-hidden');
       }
     });
 
-    // Trigger gold-dust celebration once per new matched pair
+    // Trigger gold-dust + combo celebration once per new matched pair
     if (m.lastMatchedAt > this.seenMatchAt && (m.lastMatchedIcon || m.lastMatchedName)) {
       this.seenMatchAt = m.lastMatchedAt;
-      this.spawnGoldDust(
-        m.lastMatchedIcon || '✨',
-        m.combo,
-        deck.showBilingualLabel ? m.lastMatchedName : undefined
-      );
+      this.spawnGoldDust(m.lastMatchedIcon || '✨', m.combo);
     }
 
     // HUD strip

@@ -23,7 +23,15 @@ import {
 } from './types';
 import { loadAllAssets } from './engine/assetLoader';
 import { VillaRenderer } from './engine/renderer';
-import { getCostumeDef } from './engine/costumeBaker';
+import {
+  getBottomDef,
+  getCostumeDef,
+  getDefaultPartsForCostume,
+  getHatDef,
+  getShoesDef,
+  getTopDef,
+  resolveOutfitParts,
+} from './engine/costumeBaker';
 import { isoToTile, pointInColliders, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap, isPointInPool } from './data/villaMaps';
 import { HUD_TEXT } from './i18n';
@@ -43,7 +51,6 @@ import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './systems/calendar';
 import { CozyAudioEngine } from './systems/audio';
 import { HideSeekController, HS_PROPS, getHsPropLabel, type HsDecoyProp, type HsZoneId } from './systems/hideSeek';
-import { WordGameManager } from './systems/wordGame';
 import { WordSyncManager } from './systems/wordSync';
 import { VillaNetwork, type NetPacket } from './systems/network';
 import { VillaHud } from './ui/hud';
@@ -114,7 +121,6 @@ class VillaApp {
   private windowView!: WindowPanoramaView;
   private polaroid!: PolaroidController;
   private hideSeek!: HideSeekController;
-  private wordGame!: WordGameManager;
   private wordSync!: WordSyncManager;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
@@ -186,8 +192,9 @@ class VillaApp {
       name: save.nickname,
       outfit: save.outfit,
       costume: save.costume,
-      festiveHat: save.festiveHat,
-      headAccessory: save.headAccessory ?? (save.festiveHat ? 'santa_hat' : 'none'),
+      outfitParts: resolveOutfitParts(save.costume, save.outfitParts),
+      festiveHat: false,
+      headAccessory: 'none',
       floor: 1,
       x: f1.spawnPos.x,
       y: f1.spawnPos.y,
@@ -229,7 +236,7 @@ class VillaApp {
       },
       gomoku: createInitialGomoku(),
       pictionary: createInitialPictionary(),
-      memory: createMemoryGame(isChristmasActive(save.christmasMode) ? 'christmas' : 'villa', '5x6', 'bonus_turn', 1),
+      memory: createMemoryGame('villa', '5x6', 'bonus_turn', 1),
       turtleSoup: createInitialTurtleSoup(0, 1),
       mastermind: createInitialMastermind('coop', 'host', save.nickname, 1),
       gardenPlots: save.gardenPlots,
@@ -458,9 +465,9 @@ class VillaApp {
     this.localPlayer.name = imported.nickname;
     this.localPlayer.outfit = imported.outfit;
     this.localPlayer.costume = imported.costume;
-    this.localPlayer.festiveHat = imported.festiveHat;
-    this.localPlayer.headAccessory =
-      imported.headAccessory ?? (imported.festiveHat ? 'santa_hat' : 'none');
+    this.localPlayer.outfitParts = resolveOutfitParts(imported.costume, imported.outfitParts);
+    this.localPlayer.festiveHat = false;
+    this.localPlayer.headAccessory = 'none';
     this.unlockedChristmasGift = Boolean(imported.unlockedChristmasGift);
     this.world.autoTimeOfDay = imported.autoTimeOfDay;
     this.world.timeOfDay = imported.autoTimeOfDay ? getSystemTimeOfDay() : imported.timeOfDay;
@@ -509,9 +516,9 @@ class VillaApp {
         const incoming: PlayerState = {
           ...packet.player,
           costume: packet.player.costume || 'casual_hoodie',
-          festiveHat: Boolean(packet.player.festiveHat),
-          headAccessory:
-            packet.player.headAccessory ?? (packet.player.festiveHat ? 'santa_hat' : 'none'),
+          outfitParts: resolveOutfitParts(packet.player.costume || 'casual_hoodie', packet.player.outfitParts),
+          festiveHat: false,
+          headAccessory: 'none',
           inPool: Boolean(packet.player.inPool),
           inBath: Boolean(packet.player.inBath),
           wearingBathrobe: Boolean(packet.player.wearingBathrobe),
@@ -922,10 +929,6 @@ class VillaApp {
         this.hideSeek?.handleMessage(packet.msg);
         break;
       }
-      case 'WORD_GAME': {
-        this.wordGame?.handleMessage(packet.msg);
-        break;
-      }
       case 'WORD_SYNC': {
         this.wordSync?.handleMessage(packet.msg);
         break;
@@ -963,7 +966,6 @@ class VillaApp {
       onOpenCalendar: () => this.featureModals.openCalendar(),
       onOpenFeedback: () => this.featureModals.openFeedback(),
       onOpenHideSeek: () => this.hideSeek?.openEntry(),
-      onOpenWordGame: () => this.wordGame?.open(),
       onOpenWordSync: () => this.wordSync?.open(),
       onCapturePhoto: () => {
         this.audio.playCameraShutter();
@@ -975,7 +977,6 @@ class VillaApp {
         this.hud.updateCalendarBadge(isChristmasActive(this.world.christmasMode));
         this.featureModals.refreshIfOpen();
         this.miniGames.refresh();
-        this.wordGame?.refreshLanguage();
         this.wordSync?.refreshLanguage();
         this.windowView?.syncEnv();
         this.toast(tx('🌐 语言已切换', '🌐 Bahasa diperbarui'));
@@ -1135,8 +1136,8 @@ class VillaApp {
       onCollectPainting: (painting) => this.addPaintingToGallery(painting),
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
+      onPlayComboChord: (combo) => this.audio.playComboChord(combo),
       onPlayCelebration: () => this.audio.playCelebration(),
-      onOpenWordGame: () => this.wordGame?.open(),
       onOpenWordSync: () => this.wordSync?.open(),
     });
 
@@ -1151,18 +1152,22 @@ class VillaApp {
               floor: this.network.status.remoteFloor,
               name: this.network.status.remoteName || '伙伴',
             },
-      getPlayerAppearance: () => ({
-        character: this.localPlayer.outfit,
-        costume:
-        this.localPlayer.wearingBathrobe && this.preBathrobeCostume
-          ? this.preBathrobeCostume
-          : this.localPlayer.costume,
-        festiveHat: this.localPlayer.festiveHat,
-        headAccessory:
-          this.localPlayer.headAccessory ?? (this.localPlayer.festiveHat ? 'santa_hat' : 'none'),
-        unlockedChristmasGift: this.unlockedChristmasGift,
-      }),
-      getPreviewSpriteCanvas: (character, costume) => this.renderer.getPreviewSpriteCanvas(character, costume),
+      getPlayerAppearance: () => {
+        const effCostume =
+          this.localPlayer.wearingBathrobe && this.preBathrobeCostume
+            ? this.preBathrobeCostume
+            : this.localPlayer.costume;
+        return {
+          character: this.localPlayer.outfit,
+          costume: effCostume,
+          outfitParts: resolveOutfitParts(effCostume, this.localPlayer.outfitParts),
+          festiveHat: false,
+          headAccessory: 'none',
+          unlockedChristmasGift: false,
+        };
+      },
+      getPreviewSpriteCanvas: (character, costume, parts) =>
+        this.renderer.getPreviewSpriteCanvas(character, costume, parts),
       getRadio: () => this.world.radio,
       getNotes: () => this.world.notes,
       getCalendarEvents: () => this.world.calendarEvents,
@@ -1260,8 +1265,9 @@ class VillaApp {
           this.world.christmasGiftClaimedBy = [...this.world.christmasGiftClaimedBy, this.localPlayer.name];
         }
         if (equipNow) {
-          this.localPlayer.costume = 'xmas_knit';
-          this.localPlayer.headAccessory = 'reindeer_antlers';
+          this.localPlayer.costume = 'holiday_coat';
+          this.localPlayer.outfitParts = getDefaultPartsForCostume('holiday_coat');
+          this.localPlayer.headAccessory = 'none';
           this.localPlayer.festiveHat = false;
         }
         this.audio.playCelebration();
@@ -1382,6 +1388,7 @@ class VillaApp {
         this.syncPlayerNow(true);
         this.toast(`🌊 已放生小鱼！湖畔好运提升（当前加成 +${this.lakeLuckBoost} 档）`);
       },
+      onFishingSplash: (entering) => this.audio.playWaterSplash(entering ?? false),
       onGenerateBottleLetter: () =>
         generateDriftBottleLetter({
           floor: this.localPlayer.floor,
@@ -1709,12 +1716,32 @@ class VillaApp {
       },
       onSelectCostume: (costume: CostumeId) => {
         this.localPlayer.costume = costume;
+        this.localPlayer.outfitParts = getDefaultPartsForCostume(costume);
         this.localPlayer.wearingBathrobe = false;
         this.preBathrobeCostume = null;
         this.audio.playPop(660);
         this.persistLocalSave();
         this.syncPlayerNow(true);
-        this.toast(`👗 已换上「${getCostumeDef(costume).name}」！`);
+        this.toast(`👗 已换上整套「${getCostumeDef(costume).name}」！`);
+      },
+      onSelectOutfitPart: (slot, value) => {
+        const cur = resolveOutfitParts(this.localPlayer.costume, this.localPlayer.outfitParts);
+        const next = resolveOutfitParts(this.localPlayer.costume, { ...cur, [slot]: value });
+        this.localPlayer.outfitParts = next;
+        this.localPlayer.wearingBathrobe = false;
+        this.preBathrobeCostume = null;
+        this.audio.playPop(680);
+        this.persistLocalSave();
+        this.syncPlayerNow(true);
+        const label =
+          slot === 'hat'
+            ? getHatDef(next.hat).name
+            : slot === 'top'
+              ? getTopDef(next.top).name
+              : slot === 'bottom'
+                ? getBottomDef(next.bottom).name
+                : getShoesDef(next.shoes).name;
+        this.toast(`✨ 已换搭「${label}」！`);
       },
       onToggleFestiveHat: (enabled: boolean) => {
         this.localPlayer.festiveHat = enabled;
@@ -1972,18 +1999,6 @@ class VillaApp {
       onToast: (msg) => this.toast(msg),
     });
 
-    this.wordGame = new WordGameManager({
-      getRole: () => this.network.getRole(),
-      isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
-      getLocalName: () => this.localPlayer.name,
-      getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
-      sendPacket: (msg) => this.network.send({ type: 'WORD_GAME', msg }, { reliable: true }),
-      onToast: (msg) => this.toast(msg),
-      onPlayPop: (pitch) => this.audio.playPop(pitch),
-      onPlayCelebration: () => this.audio.playCelebration(),
-      onSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
-    });
-
     this.wordSync = new WordSyncManager({
       getRole: () => this.network.getRole(),
       isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
@@ -2133,7 +2148,6 @@ class VillaApp {
         else if (this.miniGames.openState) this.miniGames.close();
         else if (this.featureModals.openState) this.featureModals.close();
         else if (this.hideSeek?.modalOpen) this.hideSeek.closeModal();
-        else if (this.wordGame?.openState) this.wordGame.close();
         else if (this.wordSync?.openState) this.wordSync.close();
         else if (this.hud.roomModalOpen) this.hud.closeRoomModal();
         else if (this.hud.isChatFocused()) (document.activeElement as HTMLElement)?.blur();
@@ -2319,7 +2333,6 @@ class VillaApp {
       Boolean(this.diningView?.openState) ||
       Boolean(this.windowView?.isOpen) ||
       Boolean(this.hideSeek?.modalOpen) ||
-      Boolean(this.wordGame?.openState) ||
       Boolean(this.wordSync?.openState)
     );
   }
@@ -3493,9 +3506,14 @@ class VillaApp {
         this.localPlayer.wearingBathrobe && this.preBathrobeCostume
           ? this.preBathrobeCostume
           : this.localPlayer.costume,
-      festiveHat: this.localPlayer.festiveHat,
-      headAccessory:
-        this.localPlayer.headAccessory ?? (this.localPlayer.festiveHat ? 'santa_hat' : 'none'),
+      outfitParts: resolveOutfitParts(
+        this.localPlayer.wearingBathrobe && this.preBathrobeCostume
+          ? this.preBathrobeCostume
+          : this.localPlayer.costume,
+        this.localPlayer.outfitParts
+      ),
+      festiveHat: false,
+      headAccessory: 'none' as HeadAccessory,
       unlockedChristmasGift: this.unlockedChristmasGift,
       timeOfDay: this.world.timeOfDay,
       autoTimeOfDay: this.world.autoTimeOfDay,
@@ -3538,7 +3556,8 @@ class VillaApp {
 
   private getPlayerSyncSignature(): string {
     const p = this.localPlayer;
-    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${p.name}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}`;
+    const op = resolveOutfitParts(p.costume, p.outfitParts);
+    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${op.hat},${op.top},${op.bottom},${op.shoes}|${p.name}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}`;
   }
 
   private syncPlayerNow(reliable = false): void {

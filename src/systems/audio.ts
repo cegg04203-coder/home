@@ -290,6 +290,32 @@ export class CozyAudioEngine {
     osc.stop(now + 0.23);
   }
 
+  /** Memory Card Game ascending combo chord (pitch rises with combo count) */
+  public playComboChord(combo: number): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute) return;
+    const now = ctx.currentTime;
+    // Pentatonic major root steps rising with combo (capped at +12 semitones)
+    const semitones = [0, 2, 4, 7, 9, 12];
+    const step = semitones[Math.min(Math.max(0, combo - 1), semitones.length - 1)];
+    const base = 523.25 * Math.pow(2, step / 12); // C5 upward
+    const chord = combo >= 3 ? [base, base * 1.25, base * 1.5, base * 2] : [base, base * 1.25, base * 1.5];
+    chord.forEach((freq, idx) => {
+      const t0 = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = combo >= 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.3);
+    });
+  }
+
   public playCelebration(): void {
     const ctx = this.ensureContext();
     if (this.state.masterMute) return;

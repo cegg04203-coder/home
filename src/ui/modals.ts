@@ -13,6 +13,7 @@ import {
   type HeadAccessory,
   type HeldItem,
   type MastermindState,
+  type OutfitParts,
   type Painting,
   type PigAccessory,
   type PigletState,
@@ -31,7 +32,19 @@ import {
 } from '../types';
 import { HEALING_QUOTES } from '../data/quotes';
 import { ALL_FLOOR_MAPS } from '../data/villaMaps';
-import { COSTUME_CATALOG } from '../engine/costumeBaker';
+import {
+  BOTTOM_CATALOG,
+  COSTUME_CATALOG,
+  HAT_CATALOG,
+  SHOES_CATALOG,
+  TOP_CATALOG,
+  drawPixelHat,
+  getBottomDef,
+  getHatDef,
+  getShoesDef,
+  getTopDef,
+  resolveOutfitParts,
+} from '../engine/costumeBaker';
 import {
   BILINGUAL_BOOKMARKS,
   VERSE_CATEGORY_META,
@@ -195,11 +208,16 @@ export interface FeatureModalsHooks {
   getPlayerAppearance: () => {
     character: CharacterId;
     costume: CostumeId;
+    outfitParts: OutfitParts;
     festiveHat: boolean;
     headAccessory: HeadAccessory;
     unlockedChristmasGift: boolean;
   };
-  getPreviewSpriteCanvas: (character: CharacterId, costume: CostumeId) => HTMLCanvasElement;
+  getPreviewSpriteCanvas: (
+    character: CharacterId,
+    costume: CostumeId,
+    parts?: Partial<OutfitParts> | null
+  ) => HTMLCanvasElement;
   getRadio: () => RadioState;
   getNotes: () => StickyNote[];
   getCalendarEvents: () => CalendarEvent[];
@@ -244,6 +262,7 @@ export interface FeatureModalsHooks {
   ) => void;
   onFeedPetWithFish: (fishName: string, fishIcon: string) => void;
   onReleaseFishForLuck: () => void;
+  onFishingSplash?: (entering?: boolean) => void;
   onGenerateBottleLetter: () => Promise<{ text: string; fromAi: boolean }>;
   onSaveBottleLetter: (text: string, fromAi: boolean) => void;
   onDeleteBottleLetter: (id: string) => void;
@@ -291,6 +310,7 @@ export interface FeatureModalsHooks {
   onUpdateTreeConfig: (next: ChristmasTreeConfig, editedSlot?: number) => void;
   onSelectCharacter: (character: CharacterId) => void;
   onSelectCostume: (costume: CostumeId) => void;
+  onSelectOutfitPart: (slot: keyof OutfitParts, value: string) => void;
   onToggleFestiveHat: (enabled: boolean) => void;
   onCraftComplete: (item: Exclude<HeldItem, 'none'>) => void;
   onCraftStepSfx: (kind: 'grind' | 'steam' | 'mix' | 'bake') => void;
@@ -343,6 +363,7 @@ export class VillaFeatureModals {
     | 'piglet'
     | 'tree_designer' = 'none';
   private activeGalleryIdx = 0;
+  private wardrobeTab: 'sets' | 'hat' | 'top' | 'bottom' | 'shoes' = 'sets';
   private activePlotIdx = 0;
   private currentQuoteIdx = 0;
   private activeVerseShelf: 'all' | 'fav' | VerseCategory = 'all';
@@ -376,14 +397,18 @@ export class VillaFeatureModals {
   private fishingCastZone: 'shallow' | 'deep' = 'shallow';
   private fishingPendingFish: { species: FishSpecies; sizeCm: number } | null = null;
   private fishingReelHold = false;
-  private fishingBarPos = 22;
+  private fishingBarPos = 24;
+  private fishingBarVel = 0;
   private fishingFishPos = 48;
   private fishingFishVel = 1;
   private fishingProgress = 32;
+  private fishingEscapedShake = false;
+  private fishingKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private fishingCatch: {
     id: string;
     icon: string;
     name: string;
+    nameId?: string;
     desc: string;
     isBottle?: boolean;
     sizeCm?: number;
@@ -697,47 +722,19 @@ export class VillaFeatureModals {
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
-      <div class="cal-hero-banner ${xmasActive ? 'festive' : ''}">
+      <div class="cal-hero-banner">
         <div class="cal-hero-left">
           <div class="cal-today-line">${formatChineseDate(now)}</div>
           <div class="cal-countdown-line">
             ${
               primaryHoliday.isToday
-                ? `🎄 <strong>今天是圣诞节！Merry Christmas!</strong>`
+                ? `✨ <strong>今天是 ${primaryHoliday.name}！</strong>`
                 : `${primaryHoliday.icon} 距离 <strong>${primaryHoliday.name}（${primaryHoliday.dateStr}）</strong>还有 <strong>${primaryHoliday.daysLeft}</strong> 天`
             }
             ${nextHoliday ? `<span class="cal-sub-cd"> · ${nextHoliday.icon} ${nextHoliday.name}还有 ${nextHoliday.daysLeft} 天</span>` : ''}
           </div>
         </div>
-        <div class="cal-xmas-controls">
-          <div class="cal-mode-pills">
-            <button type="button" class="tool-chip ${xmasMode === 'auto' ? 'active' : ''}" data-xmode="auto">✨ 日期自动</button>
-            <button type="button" class="tool-chip ${xmasMode === 'eve' ? 'active' : ''}" data-xmode="eve">🍎 12/24 平安夜</button>
-            <button type="button" class="tool-chip ${xmasMode === 'day' ? 'active' : ''}" data-xmode="day">🎁 12/25 圣诞节</button>
-            <button type="button" class="tool-chip ${xmasMode === 'off' ? 'active' : ''}" data-xmode="off">🏡 日常</button>
-          </div>
-          <button type="button" class="btn-warm" id="cal-snowy-xmas" style="padding:5px 10px; font-size:12px;">
-            ❄️ 一键圣诞飘雪氛围
-          </button>
-        </div>
       </div>
-
-      ${
-        festPhase !== 'none'
-          ? `
-        <div class="cal-festival-tip ${festPhase}">
-          <span>
-            ${
-              festPhase === 'eve'
-                ? '🍎 <strong>12月24日平安夜庆典进行中</strong>：前往 1F 圣诞树挂秘密心愿卡，餐桌与篝火限时供应平安夜红苹果 & 肉桂热可可！'
-                : '🎁 <strong>12月25日圣诞节庆典进行中</strong>：前往 1F 圣诞树互拆昨晚心愿卡、领限定「驯鹿角发箍 & 红雪花毛衣」，庭院/3F 露台可共点仙女棒烟花！'
-            }
-          </span>
-          <button type="button" class="btn-primary" id="cal-open-xmas-tree" style="padding:4px 10px; font-size:12px; flex-shrink:0;">🎄 打开圣诞树活动</button>
-        </div>
-      `
-          : ''
-      }
 
       <div class="cal-body-grid">
         <div class="cal-month-col">
@@ -764,7 +761,7 @@ export class VillaFeatureModals {
               <select id="cal-tag-select" class="cal-select">
                 <option value="date">💫 约定</option>
                 <option value="anniversary">❤️ 纪念日</option>
-                <option value="holiday">🎄 节日</option>
+                <option value="holiday">🎉 节日</option>
                 <option value="note">📝 备忘</option>
               </select>
               <button type="submit" class="btn-primary" style="padding:6px 12px;">＋ 添加到日历</button>
@@ -2369,6 +2366,7 @@ export class VillaFeatureModals {
       this.fishingBottleFromAi = false;
       this.fishingBottleSaved = false;
       this.fishingPower = 0;
+      this.fishingEscapedShake = false;
     }
 
     const { bottleLetters, fishRecords, luckBoost, localSession, partnerSession } = this.hooks.getLakeState();
@@ -2380,21 +2378,24 @@ export class VillaFeatureModals {
         : this.fishingPhase === 'charging'
           ? `蓄力中 ${Math.round(this.fishingPower)}% · ${this.fishingPower > 55 ? '🌊 目标：湖心深水区' : '🌿 目标：近岸浅水区'}`
           : this.fishingPhase === 'waiting'
-            ? `${this.fishingCastZone === 'deep' ? '🌊 湖心深水' : '🌿 近岸浅水'} · 浮漂静静漂在水面，留意水花抖动…`
+            ? `${this.fishingCastZone === 'deep' ? '🌊 湖心深水' : '🌿 近岸浅水'} · 浮漂静静漂在水面，留意震动水花…`
             : this.fishingPhase === 'biting'
-              ? '❗ 浮漂剧烈下沉咬钩啦！快点击刺鱼！'
+              ? '❗ 浮漂剧烈震动咬钩啦！快点击刺鱼！'
               : this.fishingPhase === 'reeling'
-                ? `🎣 遛鱼中！长按/松开保持浮标框套住 ${this.fishingPendingFish?.species.icon ?? '🐟'} 小鱼！`
+                ? `🎣 溜鱼博弈中！按住让绿色安全框上移，套住游动的 ${this.fishingPendingFish?.species.icon ?? '🐟'} 积满进度！`
                 : this.fishingCatch
-                  ? `🎉 钓起了 ${this.fishingCatch.icon} ${this.fishingCatch.name}${this.fishingCatch.sizeCm ? ` (${this.fishingCatch.sizeCm.toFixed(1)}cm)` : ''}！`
-                  : '🐟 鱼儿悄悄溜走了，再甩一竿试试看～';
+                  ? `🎉 钓起了 ${this.fishingCatch.icon} ${this.fishingCatch.name}${this.fishingCatch.nameId ? ` / ${this.fishingCatch.nameId}` : ''}${this.fishingCatch.sizeCm ? ` (${this.fishingCatch.sizeCm.toFixed(1)}cm)` : ''}！`
+                  : '💦 噗通！鱼儿挣脱脱钩溜走了，再甩一竿试试看～';
 
     const bobberVisualPhase =
       this.fishingPhase === 'waiting' || this.fishingPhase === 'biting' || this.fishingPhase === 'result'
         ? this.fishingPhase
         : 'ready';
 
-    this.card.className = 'modal-card';
+    this.card.className = `modal-card${this.fishingEscapedShake ? ' fish-escape-shake' : ''}`;
+    if (this.fishingEscapedShake) {
+      this.fishingEscapedShake = false;
+    }
     this.card.innerHTML = `
       <div class="modal-header">
         <h3>🎣 湖畔栈桥 · 三段式休闲垂钓</h3>
@@ -2447,13 +2448,20 @@ export class VillaFeatureModals {
         ${
           this.fishingPhase === 'reeling'
             ? `
-          <div class="fish-reel-wrap" id="fish-reel-wrap">
-            <div class="fish-tension-track" id="fish-tension-track">
-              <div class="fish-capture-box" id="fish-capture-box" style="left:${this.fishingBarPos}%"></div>
-              <div class="fish-target-icon" id="fish-target-icon" style="left:${this.fishingFishPos}%">${this.fishingPendingFish?.species.icon ?? '🐟'}</div>
+          <div class="fish-reel-vertical-wrap" id="fish-reel-wrap">
+            <div class="fish-v-track" id="fish-tension-track" title="按住屏幕或空格键让绿色安全框上移">
+              <div class="fish-v-safe-box" id="fish-capture-box" style="bottom:${this.fishingBarPos}%"></div>
+              <div class="fish-v-fish-icon" id="fish-target-icon" style="bottom:${this.fishingFishPos}%">${this.fishingPendingFish?.species.icon ?? '🐟'}</div>
             </div>
-            <div class="fish-progress-bar">
-              <div class="fish-progress-fill" id="fish-progress-fill" style="width:${this.fishingProgress}%"></div>
+            <div class="fish-v-prog-col">
+              <div class="fish-v-prog-track">
+                <div class="fish-v-prog-fill" id="fish-progress-fill" style="height:${this.fishingProgress}%"></div>
+              </div>
+              <span class="fish-v-prog-lbl" id="fish-progress-pct">${Math.round(this.fishingProgress)}%</span>
+            </div>
+            <div class="fish-v-hint-col">
+              <div class="fish-v-rarity-tag">${this.fishingPendingFish ? formatFishRarity(this.fishingPendingFish.species.rarity) : ''}</div>
+              <div class="fish-v-tip">⬆️ <strong>按住</strong> 绿框上移<br/>⬇️ <strong>松开</strong> 自然回落<br/>🎯 套住游鱼积满进度！</div>
             </div>
           </div>
         `
@@ -2470,6 +2478,11 @@ export class VillaFeatureModals {
             <div style="flex:1;">
               <div class="fc-title-row">
                 <strong>${this.fishingCatch.name}</strong>
+                ${
+                  this.fishingCatch.nameId
+                    ? `<span class="fish-id-pill">${this.escape(this.fishingCatch.nameId)}</span>`
+                    : ''
+                }
                 ${
                   this.fishingCatch.rarity
                     ? `<span class="fish-rarity-badge r${this.fishingCatch.rarity}">${formatFishRarity(this.fishingCatch.rarity)}</span>`
@@ -2539,7 +2552,7 @@ export class VillaFeatureModals {
               ? `<button type="button" class="btn-secondary full-w" id="fish-wait-btn">⏳ 耐心等待咬钩中（别太早刺鱼哦）</button>`
               : this.fishingPhase === 'biting'
                 ? `<button type="button" class="btn-warm full-w fish-reel-pulse" id="fish-reel-btn">⚡ 咬钩啦！立即点击刺鱼！</button>`
-                : `<button type="button" class="btn-warm full-w" id="fish-tension-hold">✊ 按住向右拉 · 松开向左放（套住小鱼！）</button>`
+                : `<button type="button" class="btn-warm full-w" id="fish-tension-hold">✊ 按住屏幕/空格上移安全框 · 松开回落</button>`
         }
       </div>
     `;
@@ -2604,11 +2617,14 @@ export class VillaFeatureModals {
         this.fishingTimer = window.setTimeout(() => {
           if (this.currentModal !== 'fishing' || this.fishingPhase !== 'waiting') return;
           this.fishingPhase = 'biting';
+          this.hooks.onFishingSplash?.(true);
           this.openFishing(false);
           this.fishingMissTimer = window.setTimeout(() => {
             if (this.currentModal !== 'fishing' || this.fishingPhase !== 'biting') return;
             this.fishingPhase = 'result';
             this.fishingCatch = null;
+            this.fishingEscapedShake = true;
+            this.hooks.onFishingSplash?.(false);
             this.openFishing(false);
           }, 3600);
         }, waitMs);
@@ -2663,8 +2679,9 @@ export class VillaFeatureModals {
       this.fishingPhase = 'reeling';
       this.fishingReelHold = false;
       this.fishingBarPos = 24;
-      this.fishingFishPos = 48;
-      this.fishingFishVel = rolled.species.speed * 0.72;
+      this.fishingBarVel = 0;
+      this.fishingFishPos = 45;
+      this.fishingFishVel = rolled.species.speed * 42;
       this.fishingProgress = 34;
       this.openFishing(false);
       this.startReelingLoop();
@@ -2716,56 +2733,101 @@ export class VillaFeatureModals {
       window.cancelAnimationFrame(this.fishingReelRaf);
       this.fishingReelRaf = null;
     }
+    if (this.fishingKeyHandler) {
+      window.removeEventListener('keydown', this.fishingKeyHandler);
+      window.removeEventListener('keyup', this.fishingKeyHandler);
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (this.currentModal !== 'fishing' || this.fishingPhase !== 'reeling') return;
+      if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+        e.preventDefault();
+        this.fishingReelHold = e.type === 'keydown';
+      }
+    };
+    this.fishingKeyHandler = onKey;
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+
+    const cleanupKeys = () => {
+      if (this.fishingKeyHandler) {
+        window.removeEventListener('keydown', this.fishingKeyHandler);
+        window.removeEventListener('keyup', this.fishingKeyHandler);
+        this.fishingKeyHandler = null;
+      }
+    };
+
     let lastTs = performance.now();
     const tick = (now: number) => {
       if (this.currentModal !== 'fishing' || this.fishingPhase !== 'reeling' || !this.fishingPendingFish) {
         this.fishingReelRaf = null;
+        cleanupKeys();
         return;
       }
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
 
-      // Capture bar (width 28%) moves right while held, drifts left when released
-      this.fishingBarPos += (this.fishingReelHold ? 82 : -64) * dt;
-      this.fishingBarPos = Math.max(0, Math.min(72, this.fishingBarPos));
+      const sp = this.fishingPendingFish.species;
+      // Smooth spring-like vertical safe box (height 30%): hold -> thrust upward, release -> natural gravity fall
+      const accel = this.fishingReelHold ? 250 : -220;
+      this.fishingBarVel = Math.max(-115, Math.min(120, this.fishingBarVel + accel * dt));
+      this.fishingBarPos += this.fishingBarVel * dt;
+      if (this.fishingBarPos <= 0) {
+        this.fishingBarPos = 0;
+        this.fishingBarVel = Math.abs(this.fishingBarVel) * 0.22;
+      } else if (this.fishingBarPos >= 70) {
+        this.fishingBarPos = 70;
+        this.fishingBarVel = -Math.abs(this.fishingBarVel) * 0.18;
+      }
 
-      // Fish swims unpredictably inside 4..90%
-      const spd = this.fishingPendingFish.species.speed;
-      if (Math.random() < 0.032) {
-        this.fishingFishVel = (Math.random() > 0.5 ? 1 : -1) * spd * (38 + Math.random() * 34);
+      // Rare / legendary fish swim faster & change speed/direction more frequently!
+      const changeProb = sp.rarity === 3 ? 0.065 : sp.rarity === 2 ? 0.045 : 0.028;
+      if (Math.random() < changeProb) {
+        const dir = Math.random() > 0.5 ? 1 : -1;
+        const burst = sp.rarity === 3 ? 46 + Math.random() * 54 : sp.rarity === 2 ? 36 + Math.random() * 40 : 26 + Math.random() * 28;
+        this.fishingFishVel = dir * sp.speed * burst;
       }
       this.fishingFishPos += this.fishingFishVel * dt;
       if (this.fishingFishPos <= 4) {
         this.fishingFishPos = 4;
         this.fishingFishVel = Math.abs(this.fishingFishVel);
-      } else if (this.fishingFishPos >= 90) {
-        this.fishingFishPos = 90;
+      } else if (this.fishingFishPos >= 88) {
+        this.fishingFishPos = 88;
         this.fishingFishVel = -Math.abs(this.fishingFishVel);
       }
 
       const inBox = this.fishingFishPos >= this.fishingBarPos - 2 && this.fishingFishPos <= this.fishingBarPos + 30;
-      this.fishingProgress += (inBox ? 32 : -13) * dt;
+      const gainRate = sp.rarity === 3 ? 28 : 33;
+      const drainRate = sp.rarity === 3 ? 16 : 13;
+      this.fishingProgress += (inBox ? gainRate : -drainRate) * dt;
       this.fishingProgress = Math.max(0, Math.min(100, this.fishingProgress));
 
       const boxEl = this.card.querySelector<HTMLElement>('#fish-capture-box');
       const fishEl = this.card.querySelector<HTMLElement>('#fish-target-icon');
       const progEl = this.card.querySelector<HTMLElement>('#fish-progress-fill');
-      if (boxEl) boxEl.style.left = `${this.fishingBarPos}%`;
-      if (fishEl) fishEl.style.left = `${this.fishingFishPos}%`;
-      if (progEl) progEl.style.width = `${this.fishingProgress}%`;
+      const pctEl = this.card.querySelector<HTMLElement>('#fish-progress-pct');
+      if (boxEl) {
+        boxEl.style.bottom = `${this.fishingBarPos}%`;
+        boxEl.classList.toggle('locked-on', inBox);
+      }
+      if (fishEl) fishEl.style.bottom = `${this.fishingFishPos}%`;
+      if (progEl) progEl.style.height = `${this.fishingProgress}%`;
+      if (pctEl) pctEl.textContent = `${Math.round(this.fishingProgress)}%`;
 
       if (this.fishingProgress >= 100) {
         this.fishingReelRaf = null;
+        cleanupKeys();
         const { species, sizeCm } = this.fishingPendingFish;
         const { fishRecords } = this.hooks.getLakeState();
         const prevMax = fishRecords[species.id]?.maxCm ?? 0;
         const isNewRecord = sizeCm > prevMax;
         this.fishingPhase = 'result';
         this.fishingPendingFish = null;
+        const idName = species.nameId ?? FISH_NAME_ID[species.id]?.name;
         this.fishingCatch = {
           id: species.id,
           icon: species.icon,
           name: species.name,
+          nameId: idName,
           desc: species.desc,
           sizeCm,
           rarity: species.rarity,
@@ -2778,9 +2840,12 @@ export class VillaFeatureModals {
 
       if (this.fishingProgress <= 0) {
         this.fishingReelRaf = null;
+        cleanupKeys();
         this.fishingPhase = 'result';
         this.fishingPendingFish = null;
         this.fishingCatch = null;
+        this.fishingEscapedShake = true;
+        this.hooks.onFishingSplash?.(false);
         this.openFishing(false);
         return;
       }
@@ -3054,16 +3119,108 @@ export class VillaFeatureModals {
     });
   }
 
-  // === B. Decoupled Wardrobe Modal (Character Identity vs 5 Costumes + Live Pixel Preview) ===
+  // === B. Dual-Mode Wardrobe Modal (Full Sets + Mix-and-Match Hat/Top/Bottom/Shoes + Live Pixel Preview) ===
   public openWardrobe(): void {
     this.currentModal = 'wardrobe';
     this.overlay.classList.remove('hidden');
     const app = this.hooks.getPlayerAppearance();
+    const parts = resolveOutfitParts(app.costume, app.outfitParts);
+
+    const tabs: Array<{ id: 'sets' | 'hat' | 'top' | 'bottom' | 'shoes'; label: string }> = [
+      { id: 'sets', label: `👗 整套套装 (${COSTUME_CATALOG.length})` },
+      { id: 'hat', label: `👒 帽子 (${HAT_CATALOG.length})` },
+      { id: 'top', label: `👕 上衣 (${TOP_CATALOG.length})` },
+      { id: 'bottom', label: `👖 裤子 (${BOTTOM_CATALOG.length})` },
+      { id: 'shoes', label: `👟 鞋子 (${SHOES_CATALOG.length})` },
+    ];
+
+    let gridHtml = '';
+    if (this.wardrobeTab === 'sets') {
+      gridHtml = COSTUME_CATALOG.map((c) => {
+        const isExactSet =
+          parts.hat === c.parts.hat &&
+          parts.top === c.parts.top &&
+          parts.bottom === c.parts.bottom &&
+          parts.shoes === c.parts.shoes;
+        return `
+          <button type="button" class="costume-card ${isExactSet ? 'active' : ''}" data-costume="${c.id}">
+            <div class="costume-top">
+              <span class="costume-name">${c.name}</span>
+              <span class="costume-tag">${c.tag}</span>
+            </div>
+            <div class="costume-swatches">
+              ${c.swatch.map((hex) => `<span class="c-dot" style="background:${hex}"></span>`).join('')}
+            </div>
+            <div class="costume-desc">${c.desc}</div>
+          </button>
+        `;
+      }).join('');
+    } else if (this.wardrobeTab === 'hat') {
+      gridHtml = HAT_CATALOG.map(
+        (h) => `
+          <button type="button" class="costume-card ${parts.hat === h.id ? 'active' : ''}" data-part-slot="hat" data-part-id="${h.id}">
+            <div class="costume-top">
+              <span class="costume-name">${h.icon} ${h.name}</span>
+              <span class="costume-tag">${h.tag}</span>
+            </div>
+            <div class="costume-swatches">
+              ${h.swatch.map((hex) => `<span class="c-dot" style="background:${hex}"></span>`).join('')}
+            </div>
+            <div class="costume-desc">${h.desc}</div>
+          </button>
+        `
+      ).join('');
+    } else if (this.wardrobeTab === 'top') {
+      gridHtml = TOP_CATALOG.map(
+        (t) => `
+          <button type="button" class="costume-card ${parts.top === t.id ? 'active' : ''}" data-part-slot="top" data-part-id="${t.id}">
+            <div class="costume-top">
+              <span class="costume-name">${t.name}</span>
+              <span class="costume-tag">${t.tag}</span>
+            </div>
+            <div class="costume-swatches">
+              ${t.swatch.map((hex) => `<span class="c-dot" style="background:${hex}"></span>`).join('')}
+            </div>
+            <div class="costume-desc">${t.desc}</div>
+          </button>
+        `
+      ).join('');
+    } else if (this.wardrobeTab === 'bottom') {
+      gridHtml = BOTTOM_CATALOG.map(
+        (b) => `
+          <button type="button" class="costume-card ${parts.bottom === b.id ? 'active' : ''}" data-part-slot="bottom" data-part-id="${b.id}">
+            <div class="costume-top">
+              <span class="costume-name">${b.name}</span>
+              <span class="costume-tag">${b.tag}</span>
+            </div>
+            <div class="costume-swatches">
+              ${b.swatch.map((hex) => `<span class="c-dot" style="background:${hex}"></span>`).join('')}
+            </div>
+            <div class="costume-desc">${b.desc}</div>
+          </button>
+        `
+      ).join('');
+    } else {
+      gridHtml = SHOES_CATALOG.map(
+        (sh) => `
+          <button type="button" class="costume-card ${parts.shoes === sh.id ? 'active' : ''}" data-part-slot="shoes" data-part-id="${sh.id}">
+            <div class="costume-top">
+              <span class="costume-name">👟 ${sh.name}</span>
+              <span class="costume-tag">${sh.tag}</span>
+            </div>
+            <div class="costume-swatches">
+              ${sh.swatch.map((hex) => `<span class="c-dot" style="background:${hex}"></span>`).join('')}
+            </div>
+            <div class="costume-desc">${sh.desc}</div>
+          </button>
+        `
+      ).join('');
+    }
 
     this.card.className = 'modal-card modal-wide';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>👗 暖木衣帽间 · 角色形象与自由换装</h3>
+        <h3>👗 暖木衣帽间 · 整套套装 &amp; 分部位自由混搭</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
       <div class="wardrobe-layout">
@@ -3072,8 +3229,13 @@ export class VillaFeatureModals {
             <canvas id="wardrobe-preview-canvas" width="144" height="168"></canvas>
           </div>
           <div class="wardrobe-preview-note">
-            当前形象：<strong>${app.character === 'milo' ? 'Milo（栗色短发）' : 'Lin（黑茶齐肩发）'}</strong><br/>
-            当前穿搭：<strong>${COSTUME_CATALOG.find((c) => c.id === app.costume)?.name ?? ''}</strong>
+            当前形象：<strong>${app.character === 'milo' ? 'Milo（栗色短发）' : 'Lin（黑茶齐肩发）'}</strong>
+          </div>
+          <div class="wardrobe-parts-summary">
+            <div><span>👒 帽子</span><strong>${getHatDef(parts.hat).name}</strong></div>
+            <div><span>👕 上衣</span><strong>${getTopDef(parts.top).name}</strong></div>
+            <div><span>👖 裤子</span><strong>${getBottomDef(parts.bottom).name}</strong></div>
+            <div><span>👟 鞋子</span><strong>${getShoesDef(parts.shoes).name}</strong></div>
           </div>
           <div class="char-switch-box">
             <div class="sub-section-title">角色形象（发型独立保留）</div>
@@ -3082,106 +3244,37 @@ export class VillaFeatureModals {
               <button type="button" class="char-pill ${app.character === 'lin' ? 'active' : ''}" data-char="lin">👧 Lin 黑茶齐肩发</button>
             </div>
           </div>
-          <div class="char-switch-box">
-            <div class="sub-section-title">节日头饰配饰（叠加在原发型上方）</div>
-            <div class="char-toggle-row" style="flex-wrap:wrap;">
-              <button type="button" class="char-pill ${app.headAccessory === 'none' ? 'active' : ''}" data-head-acc="none">无头饰</button>
-              <button type="button" class="char-pill ${app.headAccessory === 'santa_hat' ? 'active' : ''}" data-head-acc="santa_hat">🎅 圣诞小红帽</button>
-              <button type="button" class="char-pill ${app.headAccessory === 'reindeer_antlers' ? 'active' : ''}" data-head-acc="reindeer_antlers">
-                ${app.unlockedChristmasGift ? '🦌 驯鹿角发箍' : '🔒 🦌 驯鹿角发箍（12/25礼盒）'}
-              </button>
-            </div>
-          </div>
         </div>
 
         <div class="wardrobe-list-col">
-          <div class="sub-section-title">服装造型（共 ${COSTUME_CATALOG.length} 套含圣诞限定 · 联机实时同步）</div>
+          <div class="wardrobe-tabs">
+            ${tabs
+              .map(
+                (t) =>
+                  `<button type="button" class="wardrobe-tab-btn ${this.wardrobeTab === t.id ? 'active' : ''}" data-wtab="${t.id}">${t.label}</button>`
+              )
+              .join('')}
+          </div>
           <div class="costume-grid">
-            ${COSTUME_CATALOG.map(
-              (c) => `
-                <button type="button" class="costume-card ${app.costume === c.id ? 'active' : ''}" data-costume="${c.id}">
-                  <div class="costume-top">
-                    <span class="costume-name">${c.name}</span>
-                    <span class="costume-tag">${c.tag}</span>
-                  </div>
-                  <div class="costume-swatches">
-                    ${c.swatch.map((hex) => `<span class="c-dot" style="background:${hex}"></span>`).join('')}
-                  </div>
-                  <div class="costume-desc">${c.desc}</div>
-                </button>
-              `
-            ).join('')}
+            ${gridHtml}
           </div>
         </div>
       </div>
     `;
 
-    // Render crisp live pixel preview (SE idle scaled 2x + optional Santa hat!)
+    // Render crisp live pixel preview (SE idle scaled 2x + mixed-and-matched hat/top/bottom/shoes!)
     const previewCanvas = this.card.querySelector<HTMLCanvasElement>('#wardrobe-preview-canvas')!;
     const pctx = previewCanvas.getContext('2d')!;
     pctx.imageSmoothingEnabled = false;
     pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-    const sheet = this.hooks.getPreviewSpriteCanvas(app.character, app.costume);
+    const sheet = this.hooks.getPreviewSpriteCanvas(app.character, app.costume, parts);
     pctx.drawImage(sheet, 0, 7 * 80, 64, 80, 8, 12, 128, 160);
-    if (app.headAccessory === 'reindeer_antlers') {
-      // Render matching 2x pixel Reindeer Antlers headband above original hair in preview!
-      const cx = 72;
-      const topY = 34;
-      pctx.fillStyle = '#3a241b';
-      pctx.fillRect(cx - 20, topY - 2, 40, 8);
-      pctx.fillStyle = '#c84240';
-      pctx.fillRect(cx - 18, topY, 36, 4);
-      // Left antler
-      pctx.fillStyle = '#3a241b';
-      pctx.fillRect(cx - 22, topY - 24, 8, 24);
-      pctx.fillRect(cx - 30, topY - 20, 10, 6);
-      pctx.fillRect(cx - 16, topY - 18, 8, 6);
-      pctx.fillStyle = '#9c6236';
-      pctx.fillRect(cx - 20, topY - 22, 4, 20);
-      pctx.fillRect(cx - 28, topY - 18, 8, 4);
-      pctx.fillRect(cx - 16, topY - 16, 6, 4);
-      // Right antler
-      pctx.fillStyle = '#3a241b';
-      pctx.fillRect(cx + 14, topY - 24, 8, 24);
-      pctx.fillRect(cx + 20, topY - 20, 10, 6);
-      pctx.fillRect(cx + 8, topY - 18, 8, 6);
-      pctx.fillStyle = '#9c6236';
-      pctx.fillRect(cx + 16, topY - 22, 4, 20);
-      pctx.fillRect(cx + 20, topY - 18, 8, 4);
-      pctx.fillRect(cx + 10, topY - 16, 6, 4);
-      // Holly & gold bell
-      pctx.fillStyle = '#4c8256';
-      pctx.fillRect(cx - 8, topY - 4, 16, 6);
-      pctx.fillStyle = '#f7d15c';
-      pctx.fillRect(cx - 2, topY - 2, 6, 6);
-    } else if (app.headAccessory === 'santa_hat' || app.festiveHat) {
-      // Render matching 2x pixel Santa hat above original hair in preview!
-      const cx = 72;
-      const topY = 34;
-      pctx.fillStyle = '#3a241b';
-      pctx.fillRect(cx - 20, topY - 4, 40, 12);
-      pctx.fillRect(cx - 16, topY - 16, 32, 12);
-      pctx.fillRect(cx - 8, topY - 24, 20, 8);
-      pctx.fillStyle = '#c94343';
-      pctx.fillRect(cx - 14, topY - 14, 28, 10);
-      pctx.fillRect(cx - 6, topY - 22, 16, 8);
-      pctx.fillStyle = '#fcf4e3';
-      pctx.fillRect(cx - 18, topY - 2, 36, 8);
-      pctx.fillStyle = '#3a241b';
-      pctx.fillRect(cx + 10, topY - 24, 12, 12);
-      pctx.fillStyle = '#fffaf0';
-      pctx.fillRect(cx + 12, topY - 22, 8, 8);
-    }
+    drawPixelHat(pctx, parts.hat, 72, 34, 2);
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
-    this.card.querySelectorAll<HTMLButtonElement>('[data-head-acc]').forEach((btn) => {
+    this.card.querySelectorAll<HTMLButtonElement>('[data-wtab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const acc = btn.dataset.headAcc as HeadAccessory;
-        if (acc === 'reindeer_antlers' && !app.unlockedChristmasGift) {
-          this.hooks.onToast('🎁 请在 12/25 圣诞节（或日历开启圣诞节体验）前往 1F 圣诞树拆礼盒永久解锁驯鹿角发箍！');
-          return;
-        }
-        this.hooks.onSelectHeadAccessory(acc);
+        this.wardrobeTab = btn.dataset.wtab as 'sets' | 'hat' | 'top' | 'bottom' | 'shoes';
         this.openWardrobe();
       });
     });
@@ -3194,6 +3287,14 @@ export class VillaFeatureModals {
     this.card.querySelectorAll<HTMLButtonElement>('[data-costume]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.hooks.onSelectCostume(btn.dataset.costume as CostumeId);
+        this.openWardrobe();
+      });
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-part-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const slot = btn.dataset.partSlot as keyof OutfitParts;
+        const id = btn.dataset.partId!;
+        this.hooks.onSelectOutfitPart(slot, id);
         this.openWardrobe();
       });
     });
@@ -3775,15 +3876,9 @@ export class VillaFeatureModals {
           <input type="range" min="0" max="100" value="${Math.round(r.pages * 100)}" id="rad-pages" />
           <span>${Math.round(r.pages * 100)}%</span>
         </div>
-        <div class="slider-row">
-          <label>🎄 圣诞八音盒</label>
-          <input type="range" min="0" max="100" value="${Math.round((r.xmasMusicBox ?? 0) * 100)}" id="rad-xmas-box" />
-          <span>${Math.round((r.xmasMusicBox ?? 0) * 100)}%</span>
-        </div>
 
         <div class="radio-presets">
           <button type="button" class="chip-btn" id="preset-rain-fire">🌧️+🔥 雨夜壁炉</button>
-          <button type="button" class="chip-btn" id="preset-xmas-box">🎄 圣诞八音盒夜</button>
           <button type="button" class="chip-btn" id="preset-study">📖 午后书房</button>
           <button type="button" class="chip-btn" id="preset-mute">${r.masterMute ? '🔊 恢复声音' : '🔇 一键静音'}</button>
         </div>
@@ -3847,21 +3942,9 @@ export class VillaFeatureModals {
     bindSlider('rad-rain', 'rain');
     bindSlider('rad-fire', 'fireplace');
     bindSlider('rad-pages', 'pages');
-    bindSlider('rad-xmas-box', 'xmasMusicBox');
 
     this.card.querySelector('#preset-rain-fire')!.addEventListener('click', () => {
       this.hooks.onRadioChange({ ...this.hooks.getRadio(), rain: 0.65, fireplace: 0.7, pages: 0, masterMute: false });
-      this.openRadio();
-    });
-    this.card.querySelector('#preset-xmas-box')!.addEventListener('click', () => {
-      this.hooks.onRadioChange({
-        ...this.hooks.getRadio(),
-        rain: 0,
-        fireplace: 0.55,
-        pages: 0,
-        xmasMusicBox: 0.75,
-        masterMute: false,
-      });
       this.openRadio();
     });
     this.card.querySelector('#preset-study')!.addEventListener('click', () => {
