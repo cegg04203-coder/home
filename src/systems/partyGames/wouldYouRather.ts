@@ -1,4 +1,5 @@
 import { PARTY_TEXT, tx } from '../../i18n';
+import { TabletopLounge } from '../../ui/tabletopLounge';
 import type { PartyGameHooks, PartyGameMsg, PartySlot } from './types';
 import { getWyrQuestionById, pickWyrQuestionIds } from './wyrData';
 
@@ -11,7 +12,7 @@ interface WyrRecord {
 
 export class WouldYouRatherGame {
   private hooks: PartyGameHooks;
-  private overlay: HTMLDivElement;
+  private lounge: TabletopLounge;
   private cardEl: HTMLDivElement;
   private isOpen = false;
 
@@ -30,18 +31,17 @@ export class WouldYouRatherGame {
 
   constructor(hooks: PartyGameHooks) {
     this.hooks = hooks;
-    this.overlay = document.createElement('div');
-    this.overlay.className = 'modal-overlay hidden';
-    this.overlay.id = 'party-wyr-modal';
-
-    this.cardEl = document.createElement('div');
-    this.cardEl.className = 'modal-card pg-card';
-    this.overlay.appendChild(this.cardEl);
-
-    this.overlay.addEventListener('click', (e) => {
-      if (e.target === this.overlay) this.close();
+    this.lounge = new TabletopLounge({
+      id: 'party-wyr-modal',
+      title: PARTY_TEXT.wyrTitle(),
+      perspective: 'flat',
+      extraClass: 'tl-wyr',
+      onExit: () => this.close(this.isActiveMatch()),
+      onEmote: (em) => this.hooks.onEmote?.(em),
     });
-    document.body.appendChild(this.overlay);
+    this.cardEl = document.createElement('div');
+    this.cardEl.className = 'tl-lounge-panel';
+    this.lounge.boardSlotEl.appendChild(this.cardEl);
   }
 
   public get openState(): boolean {
@@ -74,7 +74,7 @@ export class WouldYouRatherGame {
 
   public open(): void {
     this.isOpen = true;
-    this.overlay.classList.remove('hidden');
+    this.lounge.open();
     this.render();
   }
 
@@ -89,7 +89,7 @@ export class WouldYouRatherGame {
     }
     this.clearSoloTimer();
     this.isOpen = false;
-    this.overlay.classList.add('hidden');
+    this.lounge.close();
   }
 
   public refreshConnectionState(): void {
@@ -97,6 +97,8 @@ export class WouldYouRatherGame {
   }
 
   public refreshLanguage(): void {
+    this.lounge.setTitle(PARTY_TEXT.wyrTitle());
+    this.lounge.refreshLabels();
     if (this.isOpen) this.render();
   }
 
@@ -356,24 +358,27 @@ export class WouldYouRatherGame {
     const partnerName = this.getPartnerDisplayName();
     const myName = this.hooks.getLocalName();
 
+    this.lounge.topCenterEl.innerHTML = this.renderStatusTag();
+
     if (this.phase === 'lobby') {
+      this.lounge.setTitle(PARTY_TEXT.wyrTitle());
+      this.lounge.setOpponent(partnerName, 'idle', PARTY_TEXT.loungeReady());
+      this.lounge.bottomStatusEl.innerHTML = '';
       this.cardEl.innerHTML = `
-        <div class="modal-header">
-          <h3>${PARTY_TEXT.wyrTitle()}</h3>
-          <button type="button" class="icon-close-btn" data-wyr-close>✕</button>
-        </div>
-        <div class="pg-sub-row">${this.renderStatusTag()}</div>
         <p class="modal-desc">${PARTY_TEXT.wyrSub()}</p>
         <div class="pg-lobby-box">
           <div class="pg-rule-note">
             ✨ ${tx('内置 28 组中印双语趣味题卡 · 每局随机 5 题 · 双盲选择同步揭晓 · 自动计算灵魂默契度！', '28 kartu soal Mandarin-Indonesia · 5 soal acak per ronde · Pilih rahasia lalu buka bersamaan!')}
           </div>
-          <button type="button" class="btn-primary full-w" id="wyr-start-btn">${PARTY_TEXT.startMatch()}</button>
+          <button type="button" class="tl-glass-btn primary full-w" id="wyr-start-btn">${PARTY_TEXT.startMatch()}</button>
         </div>
       `;
     } else if (this.phase === 'summary') {
       const matchCount = this.records.filter((r) => r.matched).length;
       const pct = Math.round((matchCount / Math.max(1, this.records.length)) * 100);
+      this.lounge.setTitle(`${PARTY_TEXT.wyrTitle()} · ${pct}%`);
+      this.lounge.setOpponent(partnerName, 'happy', `${pct}% ${tx('灵魂默契', 'Kompak')}`);
+      this.lounge.bottomStatusEl.innerHTML = '';
       const verdict =
         pct >= 100
           ? tx('💞 100% 满分灵魂伴侣！心有灵犀！', '💞 100% Sehati banget! Sempurna!')
@@ -401,18 +406,14 @@ export class WouldYouRatherGame {
         .join('');
 
       this.cardEl.innerHTML = `
-        <div class="modal-header">
-          <h3>${PARTY_TEXT.wyrTitle()} · ${PARTY_TEXT.wyrScoreLabel()}</h3>
-          <button type="button" class="icon-close-btn" data-wyr-exit>✕</button>
-        </div>
         <div class="wyr-score-hero">
           <div class="wyr-score-pct">${pct}%</div>
           <div class="wyr-score-sub">${verdict} (${matchCount}/${this.records.length})</div>
         </div>
         <div class="wyr-summary-list">${rowsHtml}</div>
-        <div class="pg-result-actions" style="margin-top:12px;">
-          <button type="button" class="btn-primary" id="wyr-rematch">${PARTY_TEXT.playAgain()}</button>
-          <button type="button" class="btn-secondary" data-wyr-exit>${PARTY_TEXT.exitGame()}</button>
+        <div class="pg-result-actions" style="margin-top:10px;">
+          <button type="button" class="tl-glass-btn primary" id="wyr-rematch">${PARTY_TEXT.playAgain()}</button>
+          <button type="button" class="tl-glass-btn" data-wyr-exit>${PARTY_TEXT.exitTabletop()}</button>
         </div>
       `;
     } else {
@@ -420,6 +421,17 @@ export class WouldYouRatherGame {
       const isRev = this.phase === 'revealed';
       const matched = isRev && this.myChoice === this.partnerChoice;
       const isLast = this.qIndex + 1 >= this.questionIds.length;
+
+      this.lounge.setTitle(`${PARTY_TEXT.wyrTitle()} (${this.qIndex + 1}/${this.questionIds.length})`);
+      if (isRev) {
+        this.lounge.setOpponent(partnerName, matched ? 'happy' : 'smirk', matched ? '💘 ' + tx('同频！', 'Sama!') : '😆 ' + tx('互补！', 'Beda!'));
+      } else {
+        this.lounge.setOpponent(
+          partnerName,
+          this.partnerLocked ? 'locked' : 'thinking',
+          this.partnerLocked ? PARTY_TEXT.loungeLocked() : PARTY_TEXT.partnerThinking()
+        );
+      }
 
       const badgeFor = (opt: 'A' | 'B') => {
         if (!isRev) {
@@ -431,13 +443,11 @@ export class WouldYouRatherGame {
         return `<div class="wyr-pick-tags">${tags.join('')}</div>`;
       };
 
-      this.cardEl.innerHTML = `
-        <div class="modal-header">
-          <h3>${PARTY_TEXT.wyrTitle()} (${this.qIndex + 1}/${this.questionIds.length})</h3>
-          <button type="button" class="icon-close-btn" data-wyr-exit>✕</button>
-        </div>
-        <div class="pg-sub-row">${this.renderStatusTag()}</div>
+      this.lounge.bottomStatusEl.innerHTML = !isRev
+        ? `<span>${this.myChoice ? PARTY_TEXT.wyrLockedSelf() : tx('👇 点击上方 A 或 B 悄悄锁定选择', '👇 Pilih A atau B secara rahasia')}</span>`
+        : `<span>${matched ? PARTY_TEXT.wyrMatchYes() : PARTY_TEXT.wyrMatchNo()}</span>`;
 
+      this.cardEl.innerHTML = `
         <div class="wyr-q-card">
           <span class="wyr-cat-pill">${this.esc(tx(q.categoryZh, q.categoryId))}</span>
           <div class="wyr-prompt-zh">${this.esc(q.promptZh)}</div>
@@ -474,7 +484,7 @@ export class WouldYouRatherGame {
             : `
           <div class="wyr-reveal-box ${matched ? 'match' : 'diff'}">
             <div class="wyr-reveal-msg">${matched ? PARTY_TEXT.wyrMatchYes() : PARTY_TEXT.wyrMatchNo()}</div>
-            <button type="button" class="btn-primary" id="wyr-next-btn">${isLast ? PARTY_TEXT.wyrViewResult() : PARTY_TEXT.wyrNextQ()}</button>
+            <button type="button" class="tl-glass-btn primary" id="wyr-next-btn">${isLast ? PARTY_TEXT.wyrViewResult() : PARTY_TEXT.wyrNextQ()}</button>
           </div>
         `
         }

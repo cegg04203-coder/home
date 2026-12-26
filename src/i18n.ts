@@ -224,6 +224,12 @@ export const PARTY_TEXT = {
   // Tabletop shared
   exitTabletop: () => tx('↩ 退出牌桌', '↩ Keluar Meja'),
   partnerThinking: () => tx('💭 思考中…', '💭 Berpikir…'),
+  loungeReady: () => tx('就座对弈中', 'Siap Bermain'),
+  loungeLocked: () => tx('✅ 已锁定', '✅ Terkunci'),
+  loungeThemeEmerald: () => tx('墨绿绒布', 'Beludru Zamrud'),
+  loungeThemeMidnight: () => tx('午夜深蓝', 'Biru Malam'),
+  loungeThemeBurgundy: () => tx('暗酒红', 'Merah Anggur'),
+  loungeAvatarTip: () => tx('点击上传对手头像（本地生效）', 'Ketuk untuk pasang foto lawan'),
   memTabletopTitle: () => tx('🃏 面对面翻牌记忆', '🃏 Kartu Memori Tatap Muka'),
   memNewGame: () => tx('洗牌开新局', 'Acak Baru'),
   memPracticePartner: () => tx('练习伙伴', 'Partner Latihan'),

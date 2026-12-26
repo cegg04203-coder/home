@@ -1,6 +1,5 @@
 import { PARTY_TEXT, tx } from '../../i18n';
-import type { EmoteId } from '../../types';
-import { TabletopBackdropCanvas } from '../../ui/tabletopBackdrop';
+import { TabletopLounge } from '../../ui/tabletopLounge';
 import type { PartyGameHooks, PartyGameMsg, PartySlot } from './types';
 
 type BombPhase = 'planting' | 'flipping' | 'finished';
@@ -19,17 +18,12 @@ const BOMBS_PER_PLAYER = 3;
 
 export class BombGridGame {
   private hooks: PartyGameHooks;
-  private overlay: HTMLDivElement;
-  private backdropCanvas: HTMLCanvasElement;
-  private backdrop: TabletopBackdropCanvas | null = null;
+  private lounge: TabletopLounge;
 
-  private titleEl: HTMLDivElement;
   private hpSelfEl: HTMLSpanElement;
   private hpOppEl: HTMLSpanElement;
   private modeBtn: HTMLButtonElement;
-  private exitBtn: HTMLButtonElement;
 
-  private tableWrap: HTMLDivElement;
   private boardEl: HTMLDivElement;
   private phaseBannerEl: HTMLDivElement;
   private winBannerEl: HTMLDivElement;
@@ -61,89 +55,50 @@ export class BombGridGame {
   constructor(hooks: PartyGameHooks) {
     this.hooks = hooks;
 
-    this.overlay = document.createElement('div');
-    this.overlay.id = 'bombgrid-tabletop-overlay';
-    this.overlay.className = 'tabletop-fp-overlay hidden';
-    this.overlay.innerHTML = `
-      <div class="tabletop-fp-top">
-        <div class="tabletop-fp-title" id="bg-tt-title">${PARTY_TEXT.bombTitle()}</div>
-        <div class="bg-hp-strip">
-          <span class="bg-hp-pill self" id="bg-hp-self"></span>
-          <span class="bg-hp-vs">VS</span>
-          <span class="bg-hp-pill opp" id="bg-hp-opp"></span>
-        </div>
-        <div class="tabletop-fp-controls">
-          <button type="button" class="btn-secondary tabletop-btn" id="bg-mode-btn"></button>
-          <button type="button" class="btn-primary tabletop-btn" id="bg-exit-btn">${PARTY_TEXT.exitTabletop()}</button>
-        </div>
-      </div>
-
-      <div class="tabletop-partner-stage">
-        <canvas id="bg-tt-backdrop"></canvas>
-      </div>
-
-      <div class="tabletop-velvet-stage">
-        <div class="bg-phase-banner" id="bg-phase-banner"></div>
-        <div class="tabletop-velvet-mat bombgrid-velvet-mat" id="bg-tt-wrap">
-          <div class="tabletop-perspective-plane bombgrid-perspective">
-            <div class="bombgrid-board tabletop-3d-grid" id="bg-board"></div>
-          </div>
-          <div class="tabletop-win-banner hidden" id="bg-win-banner"></div>
-        </div>
-      </div>
-
-      <div class="tabletop-fp-bottom">
-        <div class="tabletop-emotes">
-          <button type="button" class="emote-btn" data-bg-emote="heart" title="爱心">❤️</button>
-          <button type="button" class="emote-btn" data-bg-emote="happy" title="开心">😊</button>
-          <button type="button" class="emote-btn" data-bg-emote="coffee" title="干杯">☕</button>
-          <button type="button" class="emote-btn" data-bg-emote="music" title="哼歌">🎵</button>
-        </div>
-        <div class="tabletop-bottom-status" id="bg-bottom-status"></div>
-        <button type="button" class="btn-primary tabletop-btn hidden" id="bg-confirm-btn">${PARTY_TEXT.bombConfirmBtn()}</button>
-      </div>
-    `;
-
-    this.backdropCanvas = this.overlay.querySelector('#bg-tt-backdrop') as HTMLCanvasElement;
-    this.titleEl = this.overlay.querySelector('#bg-tt-title') as HTMLDivElement;
-    this.hpSelfEl = this.overlay.querySelector('#bg-hp-self') as HTMLSpanElement;
-    this.hpOppEl = this.overlay.querySelector('#bg-hp-opp') as HTMLSpanElement;
-    this.modeBtn = this.overlay.querySelector('#bg-mode-btn') as HTMLButtonElement;
-    this.exitBtn = this.overlay.querySelector('#bg-exit-btn') as HTMLButtonElement;
-    this.tableWrap = this.overlay.querySelector('#bg-tt-wrap') as HTMLDivElement;
-    this.boardEl = this.overlay.querySelector('#bg-board') as HTMLDivElement;
-    this.phaseBannerEl = this.overlay.querySelector('#bg-phase-banner') as HTMLDivElement;
-    this.winBannerEl = this.overlay.querySelector('#bg-win-banner') as HTMLDivElement;
-    this.bottomStatusEl = this.overlay.querySelector('#bg-bottom-status') as HTMLDivElement;
-    this.confirmBtn = this.overlay.querySelector('#bg-confirm-btn') as HTMLButtonElement;
-
-    if (
-      hooks.getLocalPlayer &&
-      hooks.getRemotePlayer &&
-      hooks.getWorld &&
-      hooks.getPreviewSpriteCanvas
-    ) {
-      this.backdrop = new TabletopBackdropCanvas(this.backdropCanvas, {
-        getLocalPlayer: () => hooks.getLocalPlayer!(),
-        getRemotePlayer: () => hooks.getRemotePlayer!(),
-        getWorld: () => hooks.getWorld!(),
-        getPreviewSpriteCanvas: (c, cs, p) => hooks.getPreviewSpriteCanvas!(c, cs, p),
-      });
-    }
-
-    this.exitBtn.addEventListener('click', () => this.close());
-    this.modeBtn.addEventListener('click', () => this.toggleFriendlyFire());
-    this.confirmBtn.addEventListener('click', () => this.confirmPlanting());
-
-    this.overlay.querySelectorAll<HTMLButtonElement>('[data-bg-emote]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const em = btn.dataset.bgEmote as EmoteId;
-        this.hooks.onEmote?.(em);
-        this.backdrop?.spawnEmoteHeart();
-      });
+    this.lounge = new TabletopLounge({
+      id: 'bombgrid-tabletop-overlay',
+      title: PARTY_TEXT.bombTitle(),
+      perspective: 'board',
+      extraClass: 'tl-bombgrid',
+      onExit: () => this.close(),
+      onEmote: (em) => this.hooks.onEmote?.(em),
     });
 
-    document.body.appendChild(this.overlay);
+    this.lounge.topCenterEl.innerHTML = `
+      <div class="bg-hp-strip">
+        <span class="bg-hp-pill self" id="bg-hp-self"></span>
+        <span class="bg-hp-vs">VS</span>
+        <span class="bg-hp-pill opp" id="bg-hp-opp"></span>
+      </div>
+    `;
+    this.lounge.topActionsEl.innerHTML = `
+      <button type="button" class="tl-glass-btn" id="bg-mode-btn"></button>
+    `;
+    this.phaseBannerEl = document.createElement('div');
+    this.phaseBannerEl.className = 'tl-banner-pill';
+    this.phaseBannerEl.id = 'bg-phase-banner';
+    this.lounge.bannerSlotEl.appendChild(this.phaseBannerEl);
+
+    this.boardEl = document.createElement('div');
+    this.boardEl.className = 'bombgrid-board tabletop-3d-grid';
+    this.boardEl.id = 'bg-board';
+    this.lounge.boardSlotEl.appendChild(this.boardEl);
+
+    this.confirmBtn = document.createElement('button');
+    this.confirmBtn.type = 'button';
+    this.confirmBtn.className = 'tl-glass-btn primary hidden';
+    this.confirmBtn.id = 'bg-confirm-btn';
+    this.confirmBtn.textContent = PARTY_TEXT.bombConfirmBtn();
+    this.lounge.bottomActionsEl.appendChild(this.confirmBtn);
+
+    this.hpSelfEl = this.lounge.topCenterEl.querySelector('#bg-hp-self') as HTMLSpanElement;
+    this.hpOppEl = this.lounge.topCenterEl.querySelector('#bg-hp-opp') as HTMLSpanElement;
+    this.modeBtn = this.lounge.topActionsEl.querySelector('#bg-mode-btn') as HTMLButtonElement;
+    this.winBannerEl = this.lounge.winBannerEl;
+    this.bottomStatusEl = this.lounge.bottomStatusEl;
+
+    this.modeBtn.addEventListener('click', () => this.toggleFriendlyFire());
+    this.confirmBtn.addEventListener('click', () => this.confirmPlanting());
   }
 
   public get openState(): boolean {
@@ -180,8 +135,7 @@ export class BombGridGame {
   public open(): void {
     const firstOpen = !this.isOpen;
     this.isOpen = true;
-    this.overlay.classList.remove('hidden');
-    this.backdrop?.start();
+    this.lounge.open();
     if (firstOpen && !this.gameId) {
       this.startNewMatch(true);
     } else {
@@ -192,8 +146,7 @@ export class BombGridGame {
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
-    this.overlay.classList.add('hidden');
-    this.backdrop?.stop();
+    this.lounge.close();
     this.clearTimers();
     if (this.isOnline() && this.gameId) {
       this.hooks.sendPacket({
@@ -211,8 +164,8 @@ export class BombGridGame {
   }
 
   public refreshLanguage(): void {
-    this.titleEl.textContent = PARTY_TEXT.bombTitle();
-    this.exitBtn.textContent = PARTY_TEXT.exitTabletop();
+    this.lounge.setTitle(PARTY_TEXT.bombTitle());
+    this.lounge.refreshLabels();
     if (this.isOpen) this.render();
   }
 
@@ -396,7 +349,7 @@ export class BombGridGame {
     this.phase = 'flipping';
     this.pendingFlipCell = null;
     this.hooks.onPlayComboChord(2);
-    this.backdrop?.triggerReaction('happy', tx('🃏 双方就绪！开始博弈！', '🃏 Semua siap! Mulai!'), 1800);
+    this.lounge.triggerReaction('happy', tx('🃏 双方就绪！开始博弈！', '🃏 Semua siap! Mulai!'), 1800);
     this.render();
     this.maybeScheduleSoloAiTurn();
   }
@@ -443,21 +396,21 @@ export class BombGridGame {
       this.triggerTableShakeAndExplosion(cell);
       this.hooks.onToast(PARTY_TEXT.bombHitBoom(actorName));
       if (isMyAction) {
-        this.backdrop?.triggerReaction('smirk', PARTY_TEXT.bombSmirk(), 2400);
+        this.lounge.triggerReaction('smirk', PARTY_TEXT.bombSmirk(), 2400);
       } else {
-        this.backdrop?.triggerReaction('shock', PARTY_TEXT.bombShock(), 2400);
+        this.lounge.triggerReaction('shock', PARTY_TEXT.bombShock(), 2400);
       }
     } else if (outcome === 'own_safe') {
       this.hooks.onPlayPop(580);
       if (isMyAction) {
         this.hooks.onToast(PARTY_TEXT.bombOwnSafeToast());
       } else {
-        this.backdrop?.triggerReaction('happy', PARTY_TEXT.bombNice(), 1600);
+        this.lounge.triggerReaction('happy', PARTY_TEXT.bombNice(), 1600);
       }
     } else {
       this.hooks.onPlayPop(760);
       if (!isMyAction) {
-        this.backdrop?.triggerReaction('happy', PARTY_TEXT.bombNice(), 1400);
+        this.lounge.triggerReaction('happy', PARTY_TEXT.bombNice(), 1400);
       }
     }
 
@@ -501,14 +454,16 @@ export class BombGridGame {
     if (this.winner === mySlot) {
       this.hooks.onPlayCelebration();
       this.hooks.onCelebrationBurst();
-      this.backdrop?.triggerReaction('shock', tx('😵 输给你啦！再来一局！', '😵 Kamu menang! Main lagi!'), 4000);
+      this.lounge.triggerReaction('shock', tx('😵 输给你啦！再来一局！', '😵 Kamu menang! Main lagi!'), 4000);
+      this.lounge.flashSpotlight('gold', 900);
+      this.lounge.spawnBurst('gold', 24);
       this.hooks.onSystemChat(`💣 ${this.hooks.getLocalName()} 在九宫格盲埋雷中获胜！`, true);
     } else if (this.winner === 'draw') {
       this.hooks.onPlayPop(660);
-      this.backdrop?.triggerReaction('happy', tx('🤝 势均力敌！平局！', '🤝 Seri! Hebat!'), 4000);
+      this.lounge.triggerReaction('happy', tx('🤝 势均力敌！平局！', '🤝 Seri! Hebat!'), 4000);
     } else {
       this.hooks.onPlayLowThud();
-      this.backdrop?.triggerReaction('smirk', tx('🏆 嘿嘿，我赢啦！', '🏆 Hehe, aku menang!'), 4000);
+      this.lounge.triggerReaction('smirk', tx('🏆 嘿嘿，我赢啦！', '🏆 Hehe, aku menang!'), 4000);
     }
 
     this.render();
@@ -538,36 +493,10 @@ export class BombGridGame {
     }, 950);
   }
 
-  private triggerTableShakeAndExplosion(cell: number): void {
-    this.tableWrap.classList.remove('bomb-shake');
-    void this.tableWrap.offsetWidth;
-    this.tableWrap.classList.add('bomb-shake');
-    window.setTimeout(() => this.tableWrap.classList.remove('bomb-shake'), 480);
-
-    const slotEl = this.boardEl.querySelector<HTMLElement>(`[data-bg-cell="${cell}"]`);
-    const wrapRect = this.tableWrap.getBoundingClientRect();
-    let cx = wrapRect.width * 0.5;
-    let cy = wrapRect.height * 0.5;
-    if (slotEl) {
-      const r = slotEl.getBoundingClientRect();
-      cx = r.left - wrapRect.left + r.width * 0.5;
-      cy = r.top - wrapRect.top + r.height * 0.5;
-    }
-
-    const colors = ['#ff5733', '#ff9f1c', '#ffe066', '#4a4a4a', '#b83227'];
-    for (let i = 0; i < 20; i++) {
-      const p = document.createElement('span');
-      p.className = i % 3 === 0 ? 'bg-smoke-particle' : 'bg-flame-particle';
-      const angle = (Math.PI * 2 * i) / 20 + Math.random() * 0.3;
-      const dist = 36 + Math.random() * 68;
-      p.style.left = `${cx}px`;
-      p.style.top = `${cy}px`;
-      p.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
-      p.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
-      if (i % 3 !== 0) p.style.background = colors[i % colors.length];
-      this.tableWrap.appendChild(p);
-      window.setTimeout(() => p.remove(), 760);
-    }
+  private triggerTableShakeAndExplosion(_cell: number): void {
+    this.lounge.flashSpotlight('red', 860);
+    this.lounge.shakeTable(520);
+    this.lounge.spawnBurst('boom', 24);
   }
 
   public handleMessage(msg: Extract<PartyGameMsg, { game: 'bombgrid' }>): void {
@@ -590,8 +519,7 @@ export class BombGridGame {
 
         if (!this.isOpen) {
           this.isOpen = true;
-          this.overlay.classList.remove('hidden');
-          this.backdrop?.start();
+          this.lounge.open();
         }
         this.hooks.onPlayPop(660);
         this.hooks.onToast(
@@ -613,7 +541,7 @@ export class BombGridGame {
         if (this.readyState.host && this.readyState.guest && this.phase === 'planting') {
           this.enterFlipPhase();
         } else {
-          this.backdrop?.triggerReaction('happy', tx('✅ 我埋好雷啦！等你哦～', '✅ Bomku sudah siap!'), 2000);
+          this.lounge.triggerReaction('happy', tx('✅ 我埋好雷啦！等你哦～', '✅ Bomku sudah siap!'), 2000);
           this.render();
         }
         break;
@@ -696,19 +624,21 @@ export class BombGridGame {
     this.modeBtn.textContent = this.friendlyFire ? PARTY_TEXT.bombModeAllHurt() : PARTY_TEXT.bombModeOppOnly();
     this.modeBtn.disabled = this.phase !== 'planting';
 
-    // Update backdrop partner base mood
+    // Update Lounge opponent presence capsule
     if (this.phase === 'planting') {
       if (this.readyState[oppSlot]) {
-        this.backdrop?.setBaseStatus('happy', tx('✅ 我布置好啦！', '✅ Aku sudah siap!'));
+        this.lounge.setOpponent(oppName, 'locked', tx('✅ 已锁定布置', '✅ Sudah siap'));
       } else {
-        this.backdrop?.setBaseStatus('thinking', tx('🕵️ 正在偷偷埋雷…', '🕵️ Menanam bom…'));
+        this.lounge.setOpponent(oppName, 'thinking', tx('🕵️ 正在偷偷埋雷…', '🕵️ Menanam bom…'));
       }
     } else if (this.phase === 'flipping') {
       if (this.turn !== mySlot) {
-        this.backdrop?.setBaseStatus('thinking', PARTY_TEXT.partnerThinking());
+        this.lounge.setOpponent(oppName, 'thinking', PARTY_TEXT.partnerThinking());
       } else {
-        this.backdrop?.setBaseStatus('idle', tx('👀 你会翻哪张呢？', '👀 Pilih yang mana?'));
+        this.lounge.setOpponent(oppName, 'idle', tx('👀 静观你翻牌…', '👀 Menunggumu…'));
       }
+    } else {
+      this.lounge.setOpponent(oppName, 'idle', PARTY_TEXT.bombPhaseEnd());
     }
 
     // Phase banner
@@ -742,6 +672,9 @@ export class BombGridGame {
       const isFlipped = Boolean(rev) || this.phase === 'finished';
       if (isFlipped) btn.classList.add('flipped');
       if (this.phase === 'planting' && isMyBomb) btn.classList.add('planted');
+      if ((this.phase === 'planting' || this.phase === 'flipping') && isMyBomb && !rev) {
+        btn.classList.add('has-own-bomb');
+      }
       if (this.pendingFlipCell === idx) btn.classList.add('checking');
       if (rev?.outcome === 'boom') btn.classList.add('boom');
       if (rev?.outcome === 'safe') btn.classList.add('safe');

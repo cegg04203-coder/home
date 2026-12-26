@@ -67,6 +67,7 @@ import {
   unsealWishText,
 } from '../systems/calendar';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
+import { TabletopLounge } from './tabletopLounge';
 import {
   FOOD_CATALOG,
   getFoodDef,
@@ -299,6 +300,7 @@ export interface FeatureModalsHooks {
   onMastermindSetSecret: (secret: number[]) => void;
   onMastermindSubmitGuess: (guess: number[]) => void;
   onMastermindNewRound: () => void;
+  onPlayMastermindPegClick?: (pitchShift?: number) => void;
   getPigletState: () => PigletState;
   onPigletRename: (name: string) => void;
   onPigletFeed: (foodId: 'carrot' | 'apple' | 'cake' | 'sweet_potato') => void;
@@ -383,6 +385,7 @@ export class VillaFeatureModals {
   private mastermindDraft: Array<number | null> = [null, null, null, null];
   private mastermindSecretDraft: Array<number | null> = [null, null, null, null];
   private mastermindRaceTimer: number | null = null;
+  private mastermindLounge: TabletopLounge | null = null;
   private selectedOrnament: TreeOrnamentId | null = 'red_ball';
   private selectedTreeSlot: number | null = 0;
   private treeCollabSlot: { slotIdx: number; byName: string; until: number } | null = null;
@@ -507,6 +510,7 @@ export class VillaFeatureModals {
     this.craftSkipRequested = false;
     this.currentModal = 'none';
     this.overlay.classList.add('hidden');
+    this.mastermindLounge?.close();
     if (wasElevator) {
       this.hooks.onElevatorClose();
     }
@@ -1616,11 +1620,24 @@ export class VillaFeatureModals {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
   }
 
-  // === A1h. 2F Study 4-Color Mastermind (1A2B Logic Deduction + Timed Race) ===
+  // === A1h. 2F Study 4-Color Mastermind (Cinematic Walnut & Metallic Pegs Lounge) ===
   public openMastermind(): void {
     this.currentModal = 'mastermind';
-    this.overlay.classList.remove('hidden');
+    this.overlay.classList.add('hidden');
     this.clearMastermindRaceTimer();
+
+    if (!this.mastermindLounge) {
+      this.mastermindLounge = new TabletopLounge({
+        id: 'mastermind-lounge-overlay',
+        title: tx('🔐 四色密码 · 胡桃木推理盘', '🔐 Mastermind · Papan Kenari'),
+        perspective: 'board',
+        extraClass: 'tl-mastermind',
+        onExit: () => this.close(),
+      });
+    }
+    const lounge = this.mastermindLounge;
+    lounge.setTitle(tx('🔐 四色密码 · 胡桃木推理盘', '🔐 Mastermind · Papan Kenari'));
+    lounge.open();
 
     const { state, bestSteps, localRole, connected, localName, partnerName } =
       this.hooks.getMastermindState();
@@ -1632,12 +1649,6 @@ export class VillaFeatureModals {
 
     const activeGuesses = isRace ? myRace?.guesses ?? [] : state.guesses;
     const myFinished = isRace ? Boolean(myRace?.finished) : state.phase === 'won' || state.phase === 'lost';
-    const raceEnded =
-      isRace &&
-      (connected
-        ? Boolean(myRace?.finished && partnerRace?.finished)
-        : Boolean(myRace?.finished));
-
     const isSetter =
       state.mode === 'versus' &&
       (localRole === 'solo' || localRole === state.setterRole);
@@ -1651,13 +1662,41 @@ export class VillaFeatureModals {
       state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
     const draftComplete = activeDraft.every((v) => v !== null);
     const remainSteps = Math.max(0, state.maxAttempts - activeGuesses.length);
+    const oppDisplayName = connected ? partnerName : PARTY_TEXT.memPracticePartner();
+
+    // Update Lounge Opponent Presence
+    if (state.phase === 'setting_secret' && !isSetter) {
+      lounge.setOpponent(oppDisplayName, 'thinking', tx('🔒 正在挡板后设密…', '🔒 Menyusun kode rahasia…'));
+    } else if (state.phase === 'won' || (isRace && myRace?.won)) {
+      lounge.setOpponent(oppDisplayName, 'happy', tx('🎉 破译成功！', '🎉 Kode Terpecahkan!'));
+    } else if (isRace && connected) {
+      lounge.setOpponent(
+        oppDisplayName,
+        partnerRace?.finished ? 'locked' : 'thinking',
+        partnerRace?.finished
+          ? tx(`已完赛 · ${partnerRace.steps}步`, `Selesai · ${partnerRace.steps} langkah`)
+          : tx(`已猜 ${partnerRace?.steps ?? 0}/8 步`, `Tebakan ${partnerRace?.steps ?? 0}/8`)
+      );
+    } else {
+      lounge.setOpponent(oppDisplayName, 'idle', tx('🛡️ 挡板守护秘密答案', '🛡️ Menjaga kode rahasia'));
+    }
 
     const renderPeg = (colorId: number | null, slotIdx?: number, clickable = false) => {
       if (colorId === null) {
         return `<button type="button" class="mm-peg empty" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'}>?</button>`;
       }
       const c = MASTERMIND_COLORS[colorId] ?? MASTERMIND_COLORS[0];
-      return `<button type="button" class="mm-peg filled" style="background:${c.hex}; border-color:${c.border};" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'} title="${c.name}">${c.short}</button>`;
+      return `<button type="button" class="mm-peg filled" style="background:radial-gradient(circle at 32% 28%, #ffffff55, ${c.hex} 52%, ${c.border} 100%);" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'} title="${c.name}">${c.short}</button>`;
+    };
+
+    const renderFeedbackPins = (exact: number, misplaced: number) => {
+      const pins: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        if (i < exact) pins.push('<span class="mm-pin exact" title="颜色位置全对"></span>');
+        else if (i < exact + misplaced) pins.push('<span class="mm-pin misplaced" title="颜色对位置错"></span>');
+        else pins.push('<span class="mm-pin"></span>');
+      }
+      return `<div class="mm-pin-cluster" title="${exact} 红针全对 · ${misplaced} 白针位错">${pins.join('')}</div>`;
     };
 
     const raceElapsedNow =
@@ -1684,7 +1723,7 @@ export class VillaFeatureModals {
         } else if (myRace?.won) {
           raceWinnerLabel = `⚡ ${this.escape(localName)} 已率先破译！等待 ${this.escape(partnerName)} 完成...`;
         } else if (partnerRace.won) {
-          raceWinnerLabel = `⚡ ${this.escape(partnerName)} 已率先破译（${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步）！加油冲刺～`;
+          raceWinnerLabel = `⚡ ${this.escape(partnerName)} 已率先破译（${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步）！`;
         } else {
           raceWinnerLabel = '😅 双方均未在 8 步内破译密码';
         }
@@ -1695,210 +1734,66 @@ export class VillaFeatureModals {
       }
     }
 
-    this.card.className = 'modal-card modal-wide';
-    this.card.innerHTML = `
-      <div class="modal-header">
-        <h3>🔐 2F 书房 · 四色密码破译（1A2B 逻辑推理）</h3>
-        <button type="button" class="icon-close-btn" data-close>✕</button>
-      </div>
+    // Top bar mode pills
+    lounge.topCenterEl.innerHTML = `
+      <button type="button" class="tl-glass-btn ${state.mode === 'coop' ? 'primary' : ''}" data-mm-mode="coop">🤝 ${tx('协力', 'Co-op')}</button>
+      <button type="button" class="tl-glass-btn ${state.mode === 'race' ? 'primary' : ''}" data-mm-mode="race">⏱️ ${tx('竞速', 'Balap')}</button>
+      <button type="button" class="tl-glass-btn ${state.mode === 'versus' ? 'primary' : ''}" data-mm-mode="versus">⚔️ ${tx('互设', 'Versus')}</button>
+    `;
 
-      <div class="mm-top-bar">
-        <div class="cal-mode-pills">
-          <button type="button" class="tool-chip ${state.mode === 'coop' ? 'active' : ''}" data-mm-mode="coop">🤝 协力破译</button>
-          <button type="button" class="tool-chip ${state.mode === 'race' ? 'active' : ''}" data-mm-mode="race">⏱️ 双人计时竞速</button>
-          <button type="button" class="tool-chip ${state.mode === 'versus' ? 'active' : ''}" data-mm-mode="versus">⚔️ 互设密码对战</button>
-        </div>
-        <div class="mm-record-chip">
-          🏆 最佳破译：<strong>${bestSteps !== null ? `${bestSteps} 步` : '暂无记录'}</strong>
-        </div>
-      </div>
+    lounge.topActionsEl.innerHTML = `
+      <button type="button" class="tl-glass-btn" id="mm-new-round-top">🔄 ${tx('新局', 'Baru')}</button>
+    `;
 
-      ${
-        isRace
-          ? `
-        <div class="mm-race-hud">
-          <div class="mm-stopwatch-pill">
-            <span>⏱️ 用时</span>
-            <strong id="mm-race-timer">${this.formatRaceMs(raceElapsedNow)}</strong>
-          </div>
-          <div class="mm-partner-race-pill">
+    lounge.bannerSlotEl.innerHTML = `
+      <div class="tl-banner-pill">
+        ${
+          isRace
+            ? `⏱️ <strong id="mm-race-timer">${this.formatRaceMs(raceElapsedNow)}</strong> · ${raceWinnerLabel || tx('红针=颜色位置全对 · 白针=颜色对位置错', 'Merah=Tepat · Putih=Salah Posisi')}`
+            : `🏆 ${tx('最佳', 'Rekor')}: <strong>${bestSteps !== null ? `${bestSteps} ${tx('步', 'langkah')}` : '--'}</strong> · ${tx('红针=颜色位置全对 · 白针=颜色对位置错', 'Pin Merah=Tepat · Pin Putih=Salah Posisi')}`
+        }
+      </div>
+    `;
+
+    const revealSecret =
+      (!isRace && (state.phase === 'won' || state.phase === 'lost')) ||
+      (isRace && myFinished) ||
+      (state.mode === 'versus' && !canGuess && state.phase === 'playing');
+
+    lounge.boardSlotEl.innerHTML = `
+      <div class="mm-lounge-board">
+        <!-- Opponent Wooden Privacy Shield hiding the 4 secret pegs -->
+        <div class="mm-wooden-shield ${revealSecret ? 'revealed' : ''}">
+          <span class="mm-shield-label">
             ${
-              connected
-                ? partnerRace?.finished
-                  ? partnerRace.won
-                    ? `⚡ ${this.escape(partnerName)} 已破译 · ${this.formatRaceMs(partnerRace.elapsedMs)} (${partnerRace.steps}步)`
-                    : `😅 ${this.escape(partnerName)} 已用尽 8 步`
-                  : `🧩 ${this.escape(partnerName)} 进度：已猜 <strong>${partnerRace?.steps ?? 0}</strong>/8 步（独立破译中）`
-                : '🎯 单人计时练习中（联机后互不剧透同场竞速）'
+              revealSecret
+                ? `🔓 ${tx('胡桃木挡板已掀开 · 密码揭晓', 'Perisai Terbuka · Kode Rahasia')}`
+                : `🪵 ${tx('胡桃木挡板 · 秘密密码已遮蔽', 'Perisai Kayu · Kode Tersembunyi')}`
+            }
+          </span>
+          <div class="mm-shield-slots">
+            ${
+              revealSecret
+                ? state.secret.map((c) => renderPeg(c)).join('')
+                : [0, 1, 2, 3].map(() => '<span class="mm-shield-hole">✦</span>').join('')
             }
           </div>
         </div>
-      `
-          : ''
-      }
 
-      <div class="mm-rule-tip">
-        规则：破解 <strong>4 位不重复颜色密码</strong>（共 6 种颜色，最多 8 步）。每次猜测右侧反馈
-        <span class="mm-badge exact">🟢 颜色与位置全对</span> 与
-        <span class="mm-badge misplaced">🟡 颜色对但位置错</span>${isRace ? '（竞速模式下双方独立猜测互不剧透）' : ''}。
-      </div>
-
-      ${
-        state.phase === 'setting_secret'
-          ? isSetter
-            ? `
-            <div class="mm-setup-box">
-              <div class="mm-setup-title">🔒 请由你设定 4 位不重复颜色密码（${connected ? '伙伴不可见，设好后由伙伴破译' : '单人演练模式：设好后可自己测试破译'}）</div>
-              <div class="mm-slot-row">
-                ${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}
-              </div>
-              <div class="mm-palette-row">
-                ${MASTERMIND_COLORS.map((c) => {
-                  const used = activeDraft.includes(c.id);
-                  return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:${c.hex}; border-color:${c.border};" ${used ? 'disabled' : ''}>${c.short}</button>`;
-                }).join('')}
-              </div>
-              <div class="inline-row" style="justify-content:center; gap:8px; margin-top:8px;">
-                <button type="button" class="btn-secondary" id="mm-clear-draft">⌫ 清空</button>
-                <button type="button" class="btn-primary" id="mm-lock-secret" ${draftComplete ? '' : 'disabled'}>🔒 锁定密码开始挑战</button>
-              </div>
-            </div>
-          `
-            : `
-            <div class="mm-wait-box">
-              ⏳ 正在等待 <strong>${this.escape(state.setterName)}</strong> 在书房密码箱中设定 4 位秘密颜色密码...
-            </div>
-          `
-          : ''
-      }
-
-      ${
-        isRace && (myRace?.finished || partnerRace?.finished)
-          ? `
-        <div class="mm-race-summary-card">
-          <div class="mm-race-sum-head">
-            <strong>⚡ 竞速战绩对比卡片</strong>
-            <span>${raceWinnerLabel}</span>
-          </div>
-          <div class="mm-race-cols">
-            <div class="mm-race-col ${myRace?.won ? 'win' : ''}">
-              <div class="mrc-name">👤 ${this.escape(localName)}（我）</div>
-              <div class="mrc-stat">${myRace?.finished ? (myRace.won ? `✅ ${this.formatRaceMs(myRace.elapsedMs)} · ${myRace.steps} 步` : `❌ 未破译 · 8 步`) : `⏳ 破译中 (${myRace?.steps ?? 0}/8)`}</div>
-            </div>
-            ${
-              connected
-                ? `
-              <div class="mm-race-col ${partnerRace?.won ? 'win' : ''}">
-                <div class="mrc-name">💚 ${this.escape(partnerName)}（伙伴）</div>
-                <div class="mrc-stat">${partnerRace?.finished ? (partnerRace.won ? `✅ ${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步` : `❌ 未破译 · 8 步`) : `⏳ 破译中 (${partnerRace?.steps ?? 0}/8)`}</div>
-              </div>
-            `
-                : ''
-            }
-          </div>
-          ${
-            myFinished
-              ? `
-            <div class="inline-row" style="justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:8px;">
-              <div class="inline-row" style="gap:6px; align-items:center;">
-                <span style="font-size:12px;">本局密码：</span>
-                ${state.secret.map((c) => renderPeg(c)).join('')}
-              </div>
-              <button type="button" class="btn-primary" id="mm-new-round">🔄 再来一局竞速</button>
-            </div>
-          `
-              : ''
-          }
-          ${raceEnded && !myFinished ? '' : ''}
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        !isRace && (state.phase === 'won' || state.phase === 'lost')
-          ? `
-        <div class="mm-result-banner ${state.phase}">
-          <div>
-            <strong>
-              ${
-                state.phase === 'won'
-                  ? `🎉 密码破译成功！共用了 ${state.guesses.length} 步${state.winnerName ? `（由 ${this.escape(state.winnerName)} 完成最后一击）` : ''}！`
-                  : `😅 8 步已用完，本次未能破译密码～`
-              }
-            </strong>
-            <div class="inline-row" style="gap:6px; margin-top:6px; align-items:center;">
-              <span style="font-size:12px;">正确密码：</span>
-              ${state.secret.map((c) => renderPeg(c)).join('')}
-            </div>
-          </div>
-          <button type="button" class="btn-primary" id="mm-new-round">🔄 再来一局${state.mode === 'versus' ? '（互换设密）' : ''}</button>
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        state.phase === 'playing' && (!isRace || !myFinished)
-          ? `
-        <div class="mm-input-panel">
-          <div class="mm-input-head">
-            <span>
-              ${
-                canGuess
-                  ? `🧩 选择 4 个不重复颜色提交猜测（剩余 <strong>${remainSteps}</strong> / ${state.maxAttempts} 步）`
-                  : `👀 你是本局设密方，正观看伙伴推理破译（剩余 ${remainSteps} / ${state.maxAttempts} 步）`
-              }
-            </span>
-            <button type="button" class="chip-btn" id="mm-new-round">🔄 重开</button>
-          </div>
-          ${
-            canGuess
-              ? `
-            <div class="mm-slot-row">
-              ${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}
-            </div>
-            <div class="mm-palette-row">
-              ${MASTERMIND_COLORS.map((c) => {
-                const used = activeDraft.includes(c.id);
-                return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:${c.hex}; border-color:${c.border};" ${used ? 'disabled' : ''}>${c.short}</button>`;
-              }).join('')}
-            </div>
-            <div class="inline-row" style="justify-content:center; gap:8px; margin-top:8px;">
-              <button type="button" class="btn-secondary" id="mm-clear-draft">⌫ 清空</button>
-              <button type="button" class="btn-primary" id="mm-submit-guess" ${draftComplete ? '' : 'disabled'}>🚀 提交猜测</button>
-            </div>
-          `
-              : `
-            <div class="inline-row" style="justify-content:center; gap:6px; margin-top:6px;">
-              <span style="font-size:12px; color:#755844;">你设定的秘密密码：</span>
-              ${state.secret.map((c) => renderPeg(c)).join('')}
-            </div>
-          `
-          }
-        </div>
-      `
-          : ''
-      }
-
-      <div class="mm-history-section">
-        <div class="sub-section-title" style="margin-bottom:6px;">📜 ${isRace ? '我的竞速推理记录' : '历史推理记录'}（共 ${activeGuesses.length} / ${state.maxAttempts} 步${isRace ? ' · 仅自己可见' : ' · 双端同步'}）</div>
-        <div class="mm-history-list">
+        <!-- Deduction History Rows on Walnut Board -->
+        <div class="mm-lounge-history">
           ${
             activeGuesses.length === 0
-              ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！</div>'
+              ? `<div class="mm-lounge-hint" style="padding:10px 4px;">${tx('挑选 4 枚磨砂金属色钉插入胡桃木孔位开始推理！', 'Pilih 4 pin logam warna untuk mulai menebak!')}</div>`
               : activeGuesses
                   .map(
                     (g, idx) => `
-                  <div class="mm-history-row ${g.exact === 4 ? 'solved' : ''}">
+                  <div class="mm-lounge-row ${g.exact === 4 ? 'solved' : ''}">
                     <span class="mm-step-num">#${idx + 1}</span>
                     <div class="mm-history-pegs">
                       ${g.guess.map((c) => renderPeg(c)).join('')}
                     </div>
-                    <div class="mm-feedback-badges">
-                      <span class="mm-badge exact">🟢 ${g.exact} 全对</span>
-                      <span class="mm-badge misplaced">🟡 ${g.misplaced} 位错</span>
-                    </div>
+                    ${renderFeedbackPins(g.exact, g.misplaced)}
                     <span class="mm-by">${this.escape(g.byName)}</span>
                   </div>
                 `
@@ -1906,8 +1801,66 @@ export class VillaFeatureModals {
                   .join('')
           }
         </div>
+
+        <!-- Interactive Peg Tray / Secret Setup / Result -->
+        ${
+          state.phase === 'setting_secret'
+            ? isSetter
+              ? `
+              <div class="mm-lounge-input">
+                <div class="mm-lounge-hint">🔒 ${tx('请在胡桃木挡板后设定 4 位不重复颜色密码', 'Susun 4 warna unik di balik perisai kayu')}</div>
+                <div class="mm-slot-row">${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}</div>
+                <div class="mm-palette-row">
+                  ${MASTERMIND_COLORS.map((c) => {
+                    const used = activeDraft.includes(c.id);
+                    return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:radial-gradient(circle at 32% 28%, #ffffff55, ${c.hex} 52%, ${c.border} 100%);" ${used ? 'disabled' : ''}>${c.short}</button>`;
+                  }).join('')}
+                </div>
+                <div class="inline-row" style="gap:8px;">
+                  <button type="button" class="tl-glass-btn" id="mm-clear-draft">⌫ ${tx('清空', 'Hapus')}</button>
+                  <button type="button" class="tl-glass-btn primary" id="mm-lock-secret" ${draftComplete ? '' : 'disabled'}>🔒 ${tx('盖上挡板开始', 'Kunci & Mulai')}</button>
+                </div>
+              </div>
+            `
+              : `<div class="mm-lounge-input"><div class="mm-lounge-hint">⏳ ${tx(`正在等待 ${this.escape(state.setterName)} 在胡桃木挡板后设密…`, `Menunggu ${this.escape(state.setterName)} menyusun kode…`)}</div></div>`
+            : state.phase === 'playing' && (!isRace || !myFinished)
+              ? canGuess
+                ? `
+                <div class="mm-lounge-input">
+                  <div class="mm-lounge-hint">🧩 ${tx(`剩余 ${remainSteps} / ${state.maxAttempts} 步 · 点击金属色钉插槽`, `Sisa ${remainSteps}/${state.maxAttempts} langkah`)}</div>
+                  <div class="mm-slot-row">${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}</div>
+                  <div class="mm-palette-row">
+                    ${MASTERMIND_COLORS.map((c) => {
+                      const used = activeDraft.includes(c.id);
+                      return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:radial-gradient(circle at 32% 28%, #ffffff55, ${c.hex} 52%, ${c.border} 100%);" ${used ? 'disabled' : ''}>${c.short}</button>`;
+                    }).join('')}
+                  </div>
+                  <div class="inline-row" style="gap:8px;">
+                    <button type="button" class="tl-glass-btn" id="mm-clear-draft">⌫ ${tx('清空', 'Hapus')}</button>
+                    <button type="button" class="tl-glass-btn primary" id="mm-submit-guess" ${draftComplete ? '' : 'disabled'}>🚀 ${tx('提交推理', 'Kirim Tebakan')}</button>
+                  </div>
+                </div>
+              `
+                : `<div class="mm-lounge-input"><div class="mm-lounge-hint">👀 ${tx(`你是本局设密方，静观对方推理（剩余 ${remainSteps} 步）`, `Kamu pembuat kode, pantau lawan menebak (${remainSteps} tersisa)`)}</div></div>`
+              : `
+              <div class="mm-lounge-input">
+                <div class="mm-lounge-hint">
+                  ${
+                    isRace
+                      ? raceWinnerLabel
+                      : state.phase === 'won'
+                        ? `🎉 ${tx(`破译成功！共用了 ${state.guesses.length} 步！`, `Berhasil dalam ${state.guesses.length} langkah!`)}`
+                        : `😅 ${tx('8 步已用完，胡桃木挡板已掀开揭晓密码～', '8 langkah habis, kode telah dibuka~')}`
+                  }
+                </div>
+                <button type="button" class="tl-glass-btn primary" id="mm-new-round">🔄 ${PARTY_TEXT.playAgain()}</button>
+              </div>
+            `
+        }
       </div>
     `;
+
+    lounge.bottomStatusEl.innerHTML = `<span>${tx(`已推理 ${activeGuesses.length}/${state.maxAttempts} 步`, `${activeGuesses.length}/${state.maxAttempts} tebakan`)}</span>`;
 
     if (isRace && state.startedAt && !myFinished) {
       const startMs = state.startedAt;
@@ -1916,26 +1869,26 @@ export class VillaFeatureModals {
           this.clearMastermindRaceTimer();
           return;
         }
-        const timerEl = this.card.querySelector('#mm-race-timer');
+        const timerEl = lounge.bannerSlotEl.querySelector('#mm-race-timer');
         if (timerEl) {
           timerEl.textContent = this.formatRaceMs(Date.now() - startMs);
         }
       }, 100);
     }
 
-    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
-
-    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
+    const scope = lounge.overlay;
+    scope.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.mmMode as 'coop' | 'versus' | 'race';
         this.mastermindDraft = [null, null, null, null];
         this.mastermindSecretDraft = [null, null, null, null];
+        this.hooks.onPlayMastermindPegClick?.(1);
         this.hooks.onMastermindStartMode(mode);
         this.openMastermind();
       });
     });
 
-    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-pick]').forEach((btn) => {
+    scope.querySelectorAll<HTMLButtonElement>('[data-mm-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const colorId = Number(btn.dataset.mmPick);
         const targetArr =
@@ -1944,52 +1897,66 @@ export class VillaFeatureModals {
         const emptyIdx = targetArr.findIndex((v) => v === null);
         if (emptyIdx === -1) return;
         targetArr[emptyIdx] = colorId;
+        this.hooks.onPlayMastermindPegClick?.(emptyIdx);
         this.openMastermind();
       });
     });
 
-    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-slot]').forEach((btn) => {
+    scope.querySelectorAll<HTMLButtonElement>('[data-mm-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const slotIdx = Number(btn.dataset.mmSlot);
         const targetArr =
           state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
         targetArr[slotIdx] = null;
+        this.hooks.onPlayMastermindPegClick?.(-1);
         this.openMastermind();
       });
     });
 
-    this.card.querySelector('#mm-clear-draft')?.addEventListener('click', () => {
+    scope.querySelector('#mm-clear-draft')?.addEventListener('click', () => {
       if (state.phase === 'setting_secret') {
         this.mastermindSecretDraft = [null, null, null, null];
       } else {
         this.mastermindDraft = [null, null, null, null];
       }
+      this.hooks.onPlayMastermindPegClick?.(-2);
       this.openMastermind();
     });
 
-    this.card.querySelector('#mm-lock-secret')?.addEventListener('click', () => {
+    scope.querySelector('#mm-lock-secret')?.addEventListener('click', () => {
       if (this.mastermindSecretDraft.some((v) => v === null)) return;
       const secret = this.mastermindSecretDraft as number[];
       this.mastermindSecretDraft = [null, null, null, null];
       this.mastermindDraft = [null, null, null, null];
+      this.hooks.onPlayMastermindPegClick?.(3);
+      lounge.flashSpotlight('gold', 600);
       this.hooks.onMastermindSetSecret(secret);
       this.openMastermind();
     });
 
-    this.card.querySelector('#mm-submit-guess')?.addEventListener('click', () => {
+    scope.querySelector('#mm-submit-guess')?.addEventListener('click', () => {
       if (this.mastermindDraft.some((v) => v === null)) return;
       const guess = this.mastermindDraft as number[];
       this.mastermindDraft = [null, null, null, null];
+      this.hooks.onPlayMastermindPegClick?.(2);
       this.hooks.onMastermindSubmitGuess(guess);
+      const nextSt = this.hooks.getMastermindState().state;
+      if (nextSt.phase === 'won') {
+        lounge.flashSpotlight('gold', 900);
+        lounge.spawnBurst('gold', 24);
+      }
       this.openMastermind();
     });
 
-    this.card.querySelector('#mm-new-round')?.addEventListener('click', () => {
+    const onNewRound = () => {
       this.mastermindDraft = [null, null, null, null];
       this.mastermindSecretDraft = [null, null, null, null];
+      this.hooks.onPlayMastermindPegClick?.(0);
       this.hooks.onMastermindNewRound();
       this.openMastermind();
-    });
+    };
+    scope.querySelector('#mm-new-round')?.addEventListener('click', onNewRound);
+    scope.querySelector('#mm-new-round-top')?.addEventListener('click', onNewRound);
   }
 
   // === A1i. 1F Mini Pet Piglet Care, Dress-up & Outdoor Treasure Encyclopedia ===

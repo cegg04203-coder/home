@@ -1277,6 +1277,49 @@ export class CozyAudioEngine {
     osc.stop(now + 0.58);
   }
 
+  /** Mastermind Lounge: crisp wooden-board metallic peg "click-clack" */
+  public playMastermindPegClick(pitchShift = 0): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    // Crisp transient click
+    const len = Math.floor(ctx.sampleRate * 0.028);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400 + pitchShift * 140, now);
+    bp.Q.value = 2.8;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.24, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(now);
+
+    // Warm walnut resonance body
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const f0 = 720 + pitchShift * 45;
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 0.42, now + 0.055);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(0.18, now + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
   /** Pillow Duel: special move swirl fanfare */
   public playPillowSpecial(): void {
     const ctx = this.ensureContext();

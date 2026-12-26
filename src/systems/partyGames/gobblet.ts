@@ -1,4 +1,5 @@
 import { PARTY_TEXT, tx } from '../../i18n';
+import { TabletopLounge } from '../../ui/tabletopLounge';
 import type { GobbletPiece, GobbletSize, PartyGameHooks, PartyGameMsg, PartySlot } from './types';
 
 const WIN_LINES = [
@@ -57,7 +58,7 @@ function sizeLabel(size: GobbletSize): string {
 
 export class GobbletGame {
   private hooks: PartyGameHooks;
-  private overlay: HTMLDivElement;
+  private lounge: TabletopLounge;
   private cardEl: HTMLDivElement;
   private isOpen = false;
 
@@ -75,18 +76,17 @@ export class GobbletGame {
 
   constructor(hooks: PartyGameHooks) {
     this.hooks = hooks;
-    this.overlay = document.createElement('div');
-    this.overlay.className = 'modal-overlay hidden';
-    this.overlay.id = 'party-gobblet-modal';
-
-    this.cardEl = document.createElement('div');
-    this.cardEl.className = 'modal-card pg-card';
-    this.overlay.appendChild(this.cardEl);
-
-    this.overlay.addEventListener('click', (e) => {
-      if (e.target === this.overlay) this.close();
+    this.lounge = new TabletopLounge({
+      id: 'party-gobblet-modal',
+      title: PARTY_TEXT.gobbletTitle(),
+      perspective: 'board',
+      extraClass: 'tl-gobblet',
+      onExit: () => this.close(this.phase === 'playing'),
+      onEmote: (em) => this.hooks.onEmote?.(em),
     });
-    document.body.appendChild(this.overlay);
+    this.cardEl = document.createElement('div');
+    this.cardEl.className = 'tl-lounge-panel';
+    this.lounge.boardSlotEl.appendChild(this.cardEl);
   }
 
   public get openState(): boolean {
@@ -121,7 +121,7 @@ export class GobbletGame {
 
   public open(): void {
     this.isOpen = true;
-    this.overlay.classList.remove('hidden');
+    this.lounge.open();
     this.render();
   }
 
@@ -136,7 +136,7 @@ export class GobbletGame {
     }
     this.clearAiTimer();
     this.isOpen = false;
-    this.overlay.classList.add('hidden');
+    this.lounge.close();
   }
 
   public refreshConnectionState(): void {
@@ -144,6 +144,8 @@ export class GobbletGame {
   }
 
   public refreshLanguage(): void {
+    this.lounge.setTitle(PARTY_TEXT.gobbletTitle());
+    this.lounge.refreshLabels();
     if (this.isOpen) this.render();
   }
 
@@ -435,30 +437,44 @@ export class GobbletGame {
   private render(): void {
     const mySlot = this.getMySlot();
     const oppSlot: PartySlot = mySlot === 'host' ? 'guest' : 'host';
+    const oppName = this.getSlotName(oppSlot);
     const isMyTurn = this.phase === 'playing' && this.turn === mySlot;
     const selPiece = isMyTurn ? this.getSelectedPiece() : null;
     const selFromCell = this.selected?.kind === 'cell' ? this.selected.index : undefined;
 
+    this.lounge.topCenterEl.innerHTML = this.renderStatusTag();
+    if (this.phase === 'finished') {
+      this.lounge.setOpponent(
+        oppName,
+        this.winner === mySlot ? 'shock' : 'happy',
+        this.winner === mySlot ? tx('👏 棋高一着！', '👏 Hebat!') : tx('🏆 三连达成！', '🏆 Menang!')
+      );
+    } else if (this.phase === 'playing') {
+      this.lounge.setOpponent(
+        oppName,
+        isMyTurn ? 'idle' : 'thinking',
+        isMyTurn ? tx('👀 等你落子…', '👀 Giliranmu…') : PARTY_TEXT.partnerThinking()
+      );
+    } else {
+      this.lounge.setOpponent(oppName, 'idle', PARTY_TEXT.loungeReady());
+    }
+
     if (this.phase === 'lobby') {
+      this.lounge.bottomStatusEl.innerHTML = '';
       this.cardEl.innerHTML = `
-        <div class="modal-header">
-          <h3>${PARTY_TEXT.gobbletTitle()}</h3>
-          <button type="button" class="icon-close-btn" data-gb-close>✕</button>
-        </div>
-        <div class="pg-sub-row">${this.renderStatusTag()}</div>
         <p class="modal-desc">${PARTY_TEXT.gobbletSub()}</p>
         <div class="pg-lobby-box">
           <div class="gb-preview-row">
             <span class="gb-disc host sz-3">${PARTY_TEXT.gobbletLarge()}</span>
             <span class="gb-disc host sz-2">${PARTY_TEXT.gobbletMid()}</span>
             <span class="gb-disc host sz-1">${PARTY_TEXT.gobbletSmall()}</span>
-            <span style="font-weight:800; color:#7c5234;">VS</span>
+            <span style="font-weight:800; color:#e5c07b;">VS</span>
             <span class="gb-disc guest sz-1">${PARTY_TEXT.gobbletSmall()}</span>
             <span class="gb-disc guest sz-2">${PARTY_TEXT.gobbletMid()}</span>
             <span class="gb-disc guest sz-3">${PARTY_TEXT.gobbletLarge()}</span>
           </div>
           <div class="pg-rule-note">${PARTY_TEXT.gobbletRule()}</div>
-          <button type="button" class="btn-primary full-w" id="gb-start-btn">${PARTY_TEXT.startMatch()}</button>
+          <button type="button" class="tl-glass-btn primary full-w" id="gb-start-btn">${PARTY_TEXT.startMatch()}</button>
         </div>
       `;
     } else {
@@ -496,26 +512,21 @@ export class GobbletGame {
                 }
               </div>
               <div class="pg-result-actions">
-                <button type="button" class="btn-primary" id="gb-rematch">${PARTY_TEXT.playAgain()}</button>
-                <button type="button" class="btn-secondary" data-gb-exit>${PARTY_TEXT.exitGame()}</button>
+                <button type="button" class="tl-glass-btn primary" id="gb-rematch">${PARTY_TEXT.playAgain()}</button>
+                <button type="button" class="tl-glass-btn" data-gb-exit>${PARTY_TEXT.exitTabletop()}</button>
               </div>
             </div>
           `
           : '';
 
+      this.lounge.bottomStatusEl.innerHTML =
+        this.phase === 'playing'
+          ? `<span>${isMyTurn ? PARTY_TEXT.yourTurn() : PARTY_TEXT.waitingPartner()}</span>`
+          : '';
+
       this.cardEl.innerHTML = `
-        <div class="modal-header">
-          <h3>${PARTY_TEXT.gobbletTitle()}</h3>
-          <button type="button" class="icon-close-btn" data-gb-exit>✕</button>
-        </div>
-        <div class="pg-sub-row">${this.renderStatusTag()}</div>
-
-        <div class="gb-turn-strip ${isMyTurn ? 'mine' : ''}">
-          ${this.phase === 'playing' ? (isMyTurn ? PARTY_TEXT.yourTurn() : PARTY_TEXT.waitingPartner()) : ''}
-        </div>
-
         <div class="gb-tray-section">
-          <div class="gb-tray-label">${oppSlot === 'host' ? '🔴' : '🟢'} ${this.esc(this.getSlotName(oppSlot))} (${this.trays[oppSlot].length})</div>
+          <div class="gb-tray-label">${oppSlot === 'host' ? '🔴' : '🟢'} ${this.esc(oppName)} (${this.trays[oppSlot].length})</div>
           <div class="gb-tray-row">${this.renderTrayHtml(oppSlot, false)}</div>
         </div>
 
@@ -526,7 +537,7 @@ export class GobbletGame {
           <div class="gb-tray-row">${this.renderTrayHtml(mySlot, isMyTurn)}</div>
         </div>
 
-        ${this.phase === 'playing' ? `<div class="pg-rule-note" style="margin-top:6px;">${PARTY_TEXT.gobbletRule()}</div>` : resultHtml}
+        ${this.phase === 'playing' ? `<div class="pg-rule-note" style="margin-top:4px;">${PARTY_TEXT.gobbletRule()}</div>` : resultHtml}
       `;
     }
 

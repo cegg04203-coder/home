@@ -1,4 +1,5 @@
-import { getAppLang, tx } from '../i18n';
+import { getAppLang, PARTY_TEXT, tx } from '../i18n';
+import { TabletopLounge } from '../ui/tabletopLounge';
 
 export type WordSyncSlot = 'host' | 'guest';
 export type WordSyncPhase = 'lobby' | 'playing' | 'revealed' | 'matched';
@@ -153,7 +154,7 @@ interface ActiveSyncState {
 
 export class WordSyncManager {
   private hooks: WordSyncHooks;
-  private overlay: HTMLDivElement;
+  private lounge: TabletopLounge;
   private cardEl: HTMLDivElement;
   private confettiEl: HTMLDivElement;
   private isOpen = false;
@@ -166,22 +167,21 @@ export class WordSyncManager {
     this.hooks = hooks;
     this.state = this.createEmptyState();
 
-    this.overlay = document.createElement('div');
-    this.overlay.className = 'modal-overlay hidden';
-    this.overlay.id = 'word-sync-modal';
+    this.lounge = new TabletopLounge({
+      id: 'word-sync-modal',
+      title: `🧠 ${tx('心电感应 · 词频同频', 'Word Sync · Sinkron Pikiran')}`,
+      perspective: 'flat',
+      extraClass: 'tl-wordsync',
+      onExit: () => this.close(),
+    });
 
     this.confettiEl = document.createElement('div');
     this.confettiEl.className = 'ws-confetti-layer';
-    this.overlay.appendChild(this.confettiEl);
+    this.lounge.overlay.appendChild(this.confettiEl);
 
     this.cardEl = document.createElement('div');
-    this.cardEl.className = 'modal-card ws-modal-card';
-    this.overlay.appendChild(this.cardEl);
-
-    this.overlay.addEventListener('click', (e) => {
-      if (e.target === this.overlay) this.close();
-    });
-    document.body.appendChild(this.overlay);
+    this.cardEl.className = 'tl-lounge-panel';
+    this.lounge.boardSlotEl.appendChild(this.cardEl);
   }
 
   private createEmptyState(): ActiveSyncState {
@@ -244,7 +244,7 @@ export class WordSyncManager {
   /** 外部网络状态变化时刷新顶部连接状态徽章（不打断用户输入） */
   public refreshConnectionState(): void {
     if (!this.isOpen) return;
-    const subEl = this.cardEl.querySelector<HTMLElement>('.ws-subtitle');
+    const subEl = this.lounge.topCenterEl.querySelector<HTMLElement>('.ws-subtitle');
     if (subEl) {
       subEl.innerHTML = this.renderSubtitleHtml();
     }
@@ -313,16 +313,20 @@ export class WordSyncManager {
 
   public open(): void {
     this.isOpen = true;
-    this.overlay.classList.remove('hidden');
+    this.lounge.open();
     this.render();
   }
 
   public close(): void {
     this.isOpen = false;
-    this.overlay.classList.add('hidden');
+    this.clearTimers();
+    this.confettiEl.innerHTML = '';
+    this.lounge.close();
   }
 
   public refreshLanguage(): void {
+    this.lounge.setTitle(`🧠 ${tx('心电感应 · 词频同频', 'Word Sync · Sinkron Pikiran')}`);
+    this.lounge.refreshLabels();
     if (this.isOpen) this.render();
   }
 
@@ -898,16 +902,27 @@ export class WordSyncManager {
     const s = this.state;
     const partnerName = this.hooks.getPartnerName() || tx('伙伴', 'Pasangan');
 
-    this.cardEl.innerHTML = `
-      <div class="modal-header ws-header">
-        <div>
-          <h3>🧠 ${tx('心电感应 · 词频同频', 'Word Sync · Sinkron Pikiran')}</h3>
-          <div class="ws-subtitle">${this.renderSubtitleHtml()}</div>
-        </div>
-        <button type="button" class="icon-close-btn" id="ws-close">✕</button>
-      </div>
+    this.lounge.setTitle(`🧠 ${tx('心电感应 · 词频同频', 'Word Sync · Sinkron Pikiran')}`);
+    this.lounge.topCenterEl.innerHTML = `<span class="pg-status-pill ws-subtitle">${this.renderSubtitleHtml()}</span>`;
 
-      <div class="ws-body">
+    if (s.phase === 'matched') {
+      this.lounge.setOpponent(partnerName, 'happy', `💞 ${tx('灵魂同频！', 'Sinkron!')}`);
+      this.lounge.flashSpotlight('gold', 900);
+      this.lounge.spawnBurst('gold', 24);
+    } else if (s.phase === 'playing') {
+      this.lounge.setOpponent(
+        partnerName,
+        s.partnerLocked ? 'locked' : 'thinking',
+        s.partnerLocked ? PARTY_TEXT.loungeLocked() : PARTY_TEXT.partnerThinking()
+      );
+    } else if (s.phase === 'revealed') {
+      this.lounge.setOpponent(partnerName, 'smirk', tx('✨ 已亮词！', '✨ Terbuka!'));
+    } else {
+      this.lounge.setOpponent(partnerName, 'idle', PARTY_TEXT.loungeReady());
+    }
+
+    this.cardEl.innerHTML = `
+      <div class="ws-body" style="width:100%;">
         ${s.phase === 'lobby' ? this.renderLobby() : ''}
         ${s.phase === 'playing' ? this.renderPlaying(partnerName) : ''}
         ${s.phase === 'revealed' ? this.renderRevealed(partnerName) : ''}

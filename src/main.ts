@@ -1680,6 +1680,7 @@ class VillaApp {
         this.audio.playPop(600);
         this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
       },
+      onPlayMastermindPegClick: (pitchShift) => this.audio.playMastermindPegClick(pitchShift),
       getPigletState: () => this.world.piglet,
       onPigletRename: (name) => {
         const clean = name.trim().slice(0, 12);

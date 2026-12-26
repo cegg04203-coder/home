@@ -1,4 +1,5 @@
 import { PARTY_TEXT, tx } from '../../i18n';
+import { TabletopLounge } from '../../ui/tabletopLounge';
 import type { PartyGameHooks, PartyGameMsg, PartySlot, SnakesBoardSize } from './types';
 
 interface JumpEdge {
@@ -126,7 +127,7 @@ function renderJumpsSvg(size: SnakesBoardSize): string {
 
 export class SnakesLaddersGame {
   private hooks: PartyGameHooks;
-  private overlay: HTMLDivElement;
+  private lounge: TabletopLounge;
   private cardEl: HTMLDivElement;
   private isOpen = false;
 
@@ -146,18 +147,17 @@ export class SnakesLaddersGame {
 
   constructor(hooks: PartyGameHooks) {
     this.hooks = hooks;
-    this.overlay = document.createElement('div');
-    this.overlay.className = 'modal-overlay hidden';
-    this.overlay.id = 'party-snakes-modal';
-
-    this.cardEl = document.createElement('div');
-    this.cardEl.className = 'modal-card pg-card';
-    this.overlay.appendChild(this.cardEl);
-
-    this.overlay.addEventListener('click', (e) => {
-      if (e.target === this.overlay) this.close();
+    this.lounge = new TabletopLounge({
+      id: 'party-snakes-modal',
+      title: PARTY_TEXT.snakesTitle(),
+      perspective: 'board',
+      extraClass: 'tl-snakes',
+      onExit: () => this.close(this.phase === 'playing'),
+      onEmote: (em) => this.hooks.onEmote?.(em),
     });
-    document.body.appendChild(this.overlay);
+    this.cardEl = document.createElement('div');
+    this.cardEl.className = 'tl-lounge-panel';
+    this.lounge.boardSlotEl.appendChild(this.cardEl);
   }
 
   public get openState(): boolean {
@@ -198,7 +198,7 @@ export class SnakesLaddersGame {
 
   public open(): void {
     this.isOpen = true;
-    this.overlay.classList.remove('hidden');
+    this.lounge.open();
     this.render();
   }
 
@@ -214,7 +214,7 @@ export class SnakesLaddersGame {
     this.clearTimers();
     this.animating = false;
     this.isOpen = false;
-    this.overlay.classList.add('hidden');
+    this.lounge.close();
   }
 
   public refreshConnectionState(): void {
@@ -222,6 +222,8 @@ export class SnakesLaddersGame {
   }
 
   public refreshLanguage(): void {
+    this.lounge.setTitle(PARTY_TEXT.snakesTitle());
+    this.lounge.refreshLabels();
     if (this.isOpen) this.render();
   }
 
@@ -532,18 +534,39 @@ export class SnakesLaddersGame {
 
   private render(): void {
     const mySlot = this.getMySlot();
+    const oppSlot: PartySlot = mySlot === 'host' ? 'guest' : 'host';
+    const oppName = this.getSlotName(oppSlot);
     const goal = this.boardSize * this.boardSize;
     const isMyTurn = this.phase === 'playing' && this.turn === mySlot && !this.animating;
     const diceNum = this.rollingDiceDisplay ?? this.lastDice;
     const diceFace = diceNum ? DICE_FACES[diceNum - 1] : '🎲';
 
+    this.lounge.setTitle(
+      this.phase === 'lobby'
+        ? PARTY_TEXT.snakesTitle()
+        : `${PARTY_TEXT.snakesTitle()} (${this.boardSize}×${this.boardSize})`
+    );
+    this.lounge.topCenterEl.innerHTML = this.renderStatusTag();
+
+    if (this.phase === 'finished' && this.winner) {
+      this.lounge.setOpponent(
+        oppName,
+        this.winner === mySlot ? 'shock' : 'happy',
+        this.winner === mySlot ? tx('👏 你赢啦！', '👏 Kamu menang!') : tx('🏆 我先登顶啦！', '🏆 Aku menang!')
+      );
+    } else if (this.phase === 'playing') {
+      this.lounge.setOpponent(
+        oppName,
+        this.turn === oppSlot ? 'thinking' : 'idle',
+        this.turn === oppSlot ? PARTY_TEXT.partnerThinking() : tx(`第 #${this.positions[oppSlot]} 格`, `Kotak #${this.positions[oppSlot]}`)
+      );
+    } else {
+      this.lounge.setOpponent(oppName, 'idle', PARTY_TEXT.loungeReady());
+    }
+
     if (this.phase === 'lobby') {
+      this.lounge.bottomStatusEl.innerHTML = '';
       this.cardEl.innerHTML = `
-        <div class="modal-header">
-          <h3>${PARTY_TEXT.snakesTitle()}</h3>
-          <button type="button" class="icon-close-btn" data-sl-close>✕</button>
-        </div>
-        <div class="pg-sub-row">${this.renderStatusTag()}</div>
         <p class="modal-desc">${PARTY_TEXT.snakesSub()}</p>
         <div class="pg-lobby-box">
           <div class="pg-option-row">
@@ -555,7 +578,7 @@ export class SnakesLaddersGame {
             <span>🐍 ${tx('小蛇滑落', 'Ular Turun')}</span>
             <span>🏁 ${tx(`终点 ${goal}`, `Finis ${goal}`)}</span>
           </div>
-          <button type="button" class="btn-primary full-w" id="sl-start-btn">${PARTY_TEXT.startMatch()}</button>
+          <button type="button" class="tl-glass-btn primary full-w" id="sl-start-btn">${PARTY_TEXT.startMatch()}</button>
         </div>
       `;
     } else {
@@ -598,20 +621,16 @@ export class SnakesLaddersGame {
             <div class="pg-result-banner">
               <div class="pg-result-title">${this.winner === mySlot ? PARTY_TEXT.youWin() : PARTY_TEXT.partnerWin(this.getSlotName(this.winner))}</div>
               <div class="pg-result-actions">
-                <button type="button" class="btn-primary" id="sl-rematch">${PARTY_TEXT.playAgain()}</button>
-                <button type="button" class="btn-secondary" data-sl-exit>${PARTY_TEXT.exitGame()}</button>
+                <button type="button" class="tl-glass-btn primary" id="sl-rematch">${PARTY_TEXT.playAgain()}</button>
+                <button type="button" class="tl-glass-btn" data-sl-exit>${PARTY_TEXT.exitTabletop()}</button>
               </div>
             </div>
           `
           : '';
 
-      this.cardEl.innerHTML = `
-        <div class="modal-header">
-          <h3>${PARTY_TEXT.snakesTitle()} (${this.boardSize}×${this.boardSize})</h3>
-          <button type="button" class="icon-close-btn" data-sl-exit>✕</button>
-        </div>
-        <div class="pg-sub-row">${this.renderStatusTag()}</div>
+      this.lounge.bottomStatusEl.innerHTML = `<span>${this.esc(this.lastNote || (isMyTurn ? PARTY_TEXT.yourTurn() : PARTY_TEXT.waitingPartner()))}</span>`;
 
+      this.cardEl.innerHTML = `
         <div class="sl-players-bar">
           <div class="sl-player-chip host ${this.turn === 'host' && this.phase === 'playing' ? 'active' : ''}">
             🔴 ${this.esc(this.getSlotName('host'))} <strong>#${this.positions.host}/${goal}</strong>
@@ -626,14 +645,12 @@ export class SnakesLaddersGame {
           ${renderJumpsSvg(this.boardSize)}
         </div>
 
-        <div class="sl-note-line">${this.esc(this.lastNote)}</div>
-
         ${
           this.phase === 'playing'
             ? `
           <div class="sl-control-row">
             <div class="sl-dice-box ${this.rollingDiceDisplay ? 'rolling' : ''}">${diceFace}</div>
-            <button type="button" class="btn-primary sl-roll-btn" id="sl-roll-btn" ${!isMyTurn ? 'disabled' : ''}>
+            <button type="button" class="tl-glass-btn primary sl-roll-btn" id="sl-roll-btn" ${!isMyTurn ? 'disabled' : ''}>
               ${this.rollingDiceDisplay ? PARTY_TEXT.snakesRolling() : isMyTurn ? PARTY_TEXT.snakesRoll() : PARTY_TEXT.waitingPartner()}
             </button>
           </div>

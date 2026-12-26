@@ -11,7 +11,7 @@ import type {
   PlayerState,
   WorldSyncState,
 } from '../types';
-import { TabletopBackdropCanvas } from './tabletopBackdrop';
+import { TabletopLounge } from './tabletopLounge';
 
 export interface MemoryTabletopHooks {
   getRole: () => 'solo' | 'host' | 'guest';
@@ -46,12 +46,8 @@ export class MemoryTabletopView {
   private static readonly REMOTE_FLIP_REVIEW_MS = 900;
 
   private hooks: MemoryTabletopHooks;
-  private overlay: HTMLDivElement;
-  private backdropCanvas: HTMLCanvasElement;
-  private backdrop: TabletopBackdropCanvas;
+  private lounge: TabletopLounge;
 
-  private titleEl: HTMLDivElement;
-  private exitBtn: HTMLButtonElement;
   private themeSelect: HTMLSelectElement;
   private gridSelect: HTMLSelectElement;
   private modeSelect: HTMLSelectElement;
@@ -76,82 +72,50 @@ export class MemoryTabletopView {
   constructor(hooks: MemoryTabletopHooks) {
     this.hooks = hooks;
 
-    this.overlay = document.createElement('div');
-    this.overlay.id = 'memory-tabletop-overlay';
-    this.overlay.className = 'tabletop-fp-overlay hidden';
-    this.overlay.innerHTML = `
-      <div class="tabletop-fp-top">
-        <div class="tabletop-fp-title" id="mem-tt-title">${PARTY_TEXT.memTabletopTitle()}</div>
-        <div class="tabletop-fp-controls">
-          <select id="mem-tt-theme" class="tabletop-select" title="主题卡组">
-            <option value="chinese_culture">🏮 中国文化（10对）</option>
-            <option value="indonesian_culture">🌺 印尼文化（10对）</option>
-            <option value="bakery">🍰 烘焙下午茶</option>
-            <option value="pets">🐱 萌宠小动物</option>
-            <option value="botanical">🌿 森系植物</option>
-            <option value="villa">🛋️ 别墅日常</option>
-            <option value="camping">🌌 星空露营</option>
-            <option value="gym">💪 健身房</option>
-          </select>
-          <select id="mem-tt-grid" class="tabletop-select" title="棋盘规格">
-            <option value="4x6">4×6</option>
-            <option value="5x6" selected>5×6</option>
-            <option value="6x6">6×6</option>
-          </select>
-          <select id="mem-tt-mode" class="tabletop-select" title="回合规则">
-            <option value="bonus_turn">✨ 连翻</option>
-            <option value="alternate">🔄 轮流</option>
-          </select>
-          <button type="button" class="btn-warm tabletop-btn" id="mem-tt-new">🃏 ${PARTY_TEXT.memNewGame()}</button>
-          <button type="button" class="btn-primary tabletop-btn" id="mem-tt-exit">${PARTY_TEXT.exitTabletop()}</button>
-        </div>
-      </div>
-
-      <div class="tabletop-partner-stage">
-        <canvas id="mem-tt-backdrop"></canvas>
-      </div>
-
-      <div class="tabletop-velvet-stage">
-        <div class="tabletop-velvet-mat memory-velvet-mat" id="mem-tt-wrap">
-          <div class="tabletop-perspective-plane">
-            <div class="memory-board-grid grid-5x6 tabletop-3d-grid" id="mem-tt-board"></div>
-          </div>
-          <div class="tabletop-win-banner hidden" id="mem-tt-win"></div>
-        </div>
-      </div>
-
-      <div class="tabletop-fp-bottom">
-        <div class="tabletop-emotes">
-          <button type="button" class="emote-btn" data-mem-emote="heart" title="爱心">❤️</button>
-          <button type="button" class="emote-btn" data-mem-emote="happy" title="开心">😊</button>
-          <button type="button" class="emote-btn" data-mem-emote="coffee" title="干杯">☕</button>
-          <button type="button" class="emote-btn" data-mem-emote="music" title="哼歌">🎵</button>
-          <button type="button" class="emote-btn" data-mem-emote="sleepy" title="犯困">💤</button>
-        </div>
-        <div class="tabletop-bottom-status" id="mem-tt-status"></div>
-      </div>
-    `;
-
-    this.backdropCanvas = this.overlay.querySelector('#mem-tt-backdrop') as HTMLCanvasElement;
-    this.titleEl = this.overlay.querySelector('#mem-tt-title') as HTMLDivElement;
-    this.exitBtn = this.overlay.querySelector('#mem-tt-exit') as HTMLButtonElement;
-    this.themeSelect = this.overlay.querySelector('#mem-tt-theme') as HTMLSelectElement;
-    this.gridSelect = this.overlay.querySelector('#mem-tt-grid') as HTMLSelectElement;
-    this.modeSelect = this.overlay.querySelector('#mem-tt-mode') as HTMLSelectElement;
-    this.newGameBtn = this.overlay.querySelector('#mem-tt-new') as HTMLButtonElement;
-    this.tableWrap = this.overlay.querySelector('#mem-tt-wrap') as HTMLDivElement;
-    this.boardEl = this.overlay.querySelector('#mem-tt-board') as HTMLDivElement;
-    this.winBannerEl = this.overlay.querySelector('#mem-tt-win') as HTMLDivElement;
-    this.bottomStatusEl = this.overlay.querySelector('#mem-tt-status') as HTMLDivElement;
-
-    this.backdrop = new TabletopBackdropCanvas(this.backdropCanvas, {
-      getLocalPlayer: () => this.hooks.getLocalPlayer(),
-      getRemotePlayer: () => this.hooks.getRemotePlayer(),
-      getWorld: () => this.hooks.getWorld(),
-      getPreviewSpriteCanvas: (c, cs, p) => this.hooks.getPreviewSpriteCanvas(c, cs, p),
+    this.lounge = new TabletopLounge({
+      id: 'memory-tabletop-overlay',
+      title: PARTY_TEXT.memTabletopTitle(),
+      perspective: 'board',
+      extraClass: 'tl-memory',
+      onExit: () => this.close(),
+      onEmote: (em) => this.hooks.onEmote(em),
     });
 
-    this.exitBtn.addEventListener('click', () => this.close());
+    this.lounge.topActionsEl.innerHTML = `
+      <select id="mem-tt-theme" class="tl-glass-select" title="主题卡组">
+        <option value="chinese_culture">🏮 中国文化（10对）</option>
+        <option value="indonesian_culture">🌺 印尼文化（10对）</option>
+        <option value="bakery">🍰 烘焙下午茶</option>
+        <option value="pets">🐱 萌宠小动物</option>
+        <option value="botanical">🌿 森系植物</option>
+        <option value="villa">🛋️ 别墅日常</option>
+        <option value="camping">🌌 星空露营</option>
+        <option value="gym">💪 健身房</option>
+      </select>
+      <select id="mem-tt-grid" class="tl-glass-select" title="棋盘规格">
+        <option value="4x6">4×6</option>
+        <option value="5x6" selected>5×6</option>
+        <option value="6x6">6×6</option>
+      </select>
+      <select id="mem-tt-mode" class="tl-glass-select" title="回合规则">
+        <option value="bonus_turn">✨ 连翻</option>
+        <option value="alternate">🔄 轮流</option>
+      </select>
+      <button type="button" class="tl-glass-btn primary" id="mem-tt-new">🃏 ${PARTY_TEXT.memNewGame()}</button>
+    `;
+
+    this.boardEl = document.createElement('div');
+    this.boardEl.id = 'mem-tt-board';
+    this.boardEl.className = 'memory-board-grid grid-5x6 tabletop-3d-grid';
+    this.lounge.boardSlotEl.appendChild(this.boardEl);
+
+    this.themeSelect = this.lounge.topActionsEl.querySelector('#mem-tt-theme') as HTMLSelectElement;
+    this.gridSelect = this.lounge.topActionsEl.querySelector('#mem-tt-grid') as HTMLSelectElement;
+    this.modeSelect = this.lounge.topActionsEl.querySelector('#mem-tt-mode') as HTMLSelectElement;
+    this.newGameBtn = this.lounge.topActionsEl.querySelector('#mem-tt-new') as HTMLButtonElement;
+    this.tableWrap = this.lounge.tableWrapEl;
+    this.winBannerEl = this.lounge.winBannerEl;
+    this.bottomStatusEl = this.lounge.bottomStatusEl;
 
     const startNewGame = () => {
       const role = this.hooks.getRole();
@@ -186,16 +150,6 @@ export class MemoryTabletopView {
         turnMode: this.modeSelect.value as 'bonus_turn' | 'alternate',
       });
     });
-
-    this.overlay.querySelectorAll<HTMLButtonElement>('[data-mem-emote]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const em = btn.dataset.memEmote as EmoteId;
-        this.hooks.onEmote(em);
-        this.backdrop.spawnEmoteHeart();
-      });
-    });
-
-    document.body.appendChild(this.overlay);
   }
 
   public get openState(): boolean {
@@ -205,8 +159,7 @@ export class MemoryTabletopView {
   public open(): void {
     if (!this.isOpen) {
       this.isOpen = true;
-      this.overlay.classList.remove('hidden');
-      this.backdrop.start();
+      this.lounge.open();
     }
     this.refreshLanguageLabels();
     this.render();
@@ -231,16 +184,15 @@ export class MemoryTabletopView {
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
-    this.overlay.classList.add('hidden');
-    this.backdrop.stop();
+    this.lounge.close();
     this.clearTimers();
     this.hooks.onClose?.();
   }
 
   public refreshLanguageLabels(): void {
-    this.titleEl.textContent = PARTY_TEXT.memTabletopTitle();
+    this.lounge.setTitle(PARTY_TEXT.memTabletopTitle());
+    this.lounge.refreshLabels();
     this.newGameBtn.textContent = `🃏 ${PARTY_TEXT.memNewGame()}`;
-    this.exitBtn.textContent = PARTY_TEXT.exitTabletop();
   }
 
   private clearReviewState(): void {
@@ -581,16 +533,18 @@ export class MemoryTabletopView {
     if (this.gridSelect.value !== m.gridSize) this.gridSelect.value = m.gridSize;
     if (this.modeSelect.value !== m.turnMode) this.modeSelect.value = m.turnMode;
 
-    // Update opposite partner base status bubble
+    // Update opposite partner presence capsule
+    const remoteP = this.hooks.getRemotePlayer();
+    const oppName = remoteP?.name || PARTY_TEXT.memPracticePartner();
     const isPartnerTurn = role !== 'solo' && m.phase === 'playing' && m.turnRole !== role;
     if (m.phase === 'finished') {
-      this.backdrop.setBaseStatus('happy', tx('🎉 玩得真开心！', '🎉 Seru banget!'));
+      this.lounge.setOpponent(oppName, 'happy', tx('🎉 玩得真开心！', '🎉 Seru banget!'));
     } else if (isPartnerTurn) {
-      this.backdrop.setBaseStatus('thinking', PARTY_TEXT.partnerThinking());
+      this.lounge.setOpponent(oppName, 'thinking', PARTY_TEXT.partnerThinking());
     } else if (role === 'solo') {
-      this.backdrop.setBaseStatus('idle', tx('✨ 加油翻牌哦～', '✨ Semangat ya~'));
+      this.lounge.setOpponent(oppName, 'idle', tx('✨ 加油翻牌哦～', '✨ Semangat ya~'));
     } else {
-      this.backdrop.setBaseStatus('idle', '');
+      this.lounge.setOpponent(oppName, 'idle', PARTY_TEXT.loungeReady());
     }
 
     const sig = `${m.round}:${m.theme}:${m.gridSize}:${m.cards.map((c) => c.uid).join(',')}`;
@@ -676,6 +630,8 @@ export class MemoryTabletopView {
     if (m.lastMatchedAt > this.seenMatchAt && (m.lastMatchedIcon || m.lastMatchedName)) {
       this.seenMatchAt = m.lastMatchedAt;
       this.spawnGoldDust(m.lastMatchedIcon || '✨', m.combo);
+      this.lounge.spawnBurst('gold', m.combo >= 2 ? 22 : 14);
+      if (m.combo >= 2) this.lounge.flashSpotlight('gold', 720);
 
       const latestMatchedCard = m.cards.find((c) => c.matchedAt === m.lastMatchedAt);
       const matchedByPartner =
@@ -685,11 +641,11 @@ export class MemoryTabletopView {
           m.combo >= 2
             ? tx(`🔥 连击 x${m.combo}！太顺手啦！`, `🔥 Combo x${m.combo}! Keren!`)
             : tx(`😊 翻中一对啦！`, `😊 Cocok satu pasang!`);
-        this.backdrop.triggerReaction('happy', msg, 2400);
+        this.lounge.triggerReaction('happy', msg, 2400);
       } else if (m.combo >= 2) {
-        this.backdrop.triggerReaction('happy', tx(`👏 厉害！Combo x${m.combo}！`, `👏 Hebat! Combo x${m.combo}!`), 2000);
+        this.lounge.triggerReaction('happy', tx(`👏 厉害！Combo x${m.combo}！`, `👏 Hebat! Combo x${m.combo}!`), 2000);
       } else if (role === 'solo') {
-        this.backdrop.triggerReaction('happy', tx('😊 翻得真准！', '😊 Tepat sekali!'), 1600);
+        this.lounge.triggerReaction('happy', tx('😊 翻得真准！', '😊 Tepat sekali!'), 1600);
       }
     }
 

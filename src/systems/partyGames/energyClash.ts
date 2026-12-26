@@ -1,6 +1,5 @@
 import { PARTY_TEXT, tx } from '../../i18n';
-import type { EmoteId } from '../../types';
-import { TabletopBackdropCanvas, type PartnerMood } from '../../ui/tabletopBackdrop';
+import { TabletopLounge, type LoungeOpponentMood } from '../../ui/tabletopLounge';
 import type { EnergyClashAction, PartyGameHooks, PartyGameMsg, PartySlot } from './types';
 
 type ClashPhase = 'choosing' | 'revealing' | 'finished';
@@ -123,17 +122,12 @@ function resolveEnergyClashRound(
 
 export class EnergyClashGame {
   private hooks: PartyGameHooks;
-  private overlay: HTMLDivElement;
-  private backdropCanvas: HTMLCanvasElement;
-  private backdrop: TabletopBackdropCanvas | null = null;
+  private lounge: TabletopLounge;
 
-  private titleEl: HTMLDivElement;
   private hudSelfEl: HTMLDivElement;
   private hudOppEl: HTMLDivElement;
-  private exitBtn: HTMLButtonElement;
 
   private roundBannerEl: HTMLDivElement;
-  private tableWrap: HTMLDivElement;
   private duelStageEl: HTMLDivElement;
   private winBannerEl: HTMLDivElement;
   private actionBarEl: HTMLDivElement;
@@ -169,83 +163,41 @@ export class EnergyClashGame {
   constructor(hooks: PartyGameHooks) {
     this.hooks = hooks;
 
-    this.overlay = document.createElement('div');
-    this.overlay.id = 'energyclash-tabletop-overlay';
-    this.overlay.className = 'tabletop-fp-overlay hidden';
-    this.overlay.innerHTML = `
-      <div class="tabletop-fp-top ec-top-bar">
-        <div class="tabletop-fp-title" id="ec-tt-title">${PARTY_TEXT.ecTitle()}</div>
-        <div class="ec-hud-strip">
-          <div class="ec-stat-pill self" id="ec-hud-self"></div>
-          <span class="bg-hp-vs">VS</span>
-          <div class="ec-stat-pill opp" id="ec-hud-opp"></div>
-        </div>
-        <div class="tabletop-fp-controls">
-          <button type="button" class="btn-primary tabletop-btn" id="ec-exit-btn">${PARTY_TEXT.exitTabletop()}</button>
-        </div>
-      </div>
-
-      <div class="tabletop-partner-stage ec-partner-stage">
-        <canvas id="ec-tt-backdrop"></canvas>
-      </div>
-
-      <div class="tabletop-velvet-stage ec-velvet-stage">
-        <div class="bg-phase-banner ec-round-banner" id="ec-round-banner"></div>
-        <div class="tabletop-velvet-mat ec-velvet-mat" id="ec-tt-wrap">
-          <div class="ec-duel-stage" id="ec-duel-stage"></div>
-          <div class="tabletop-win-banner hidden" id="ec-win-banner"></div>
-        </div>
-        <div class="ec-action-bar" id="ec-action-bar"></div>
-      </div>
-
-      <div class="tabletop-fp-bottom ec-bottom-bar">
-        <div class="tabletop-emotes">
-          <button type="button" class="emote-btn" data-ec-emote="heart" title="爱心">❤️</button>
-          <button type="button" class="emote-btn" data-ec-emote="happy" title="开心">😊</button>
-          <button type="button" class="emote-btn" data-ec-emote="coffee" title="干杯">☕</button>
-          <button type="button" class="emote-btn" data-ec-emote="music" title="哼歌">🎵</button>
-        </div>
-        <div class="tabletop-bottom-status" id="ec-bottom-status"></div>
-      </div>
-    `;
-
-    this.backdropCanvas = this.overlay.querySelector('#ec-tt-backdrop') as HTMLCanvasElement;
-    this.titleEl = this.overlay.querySelector('#ec-tt-title') as HTMLDivElement;
-    this.hudSelfEl = this.overlay.querySelector('#ec-hud-self') as HTMLDivElement;
-    this.hudOppEl = this.overlay.querySelector('#ec-hud-opp') as HTMLDivElement;
-    this.exitBtn = this.overlay.querySelector('#ec-exit-btn') as HTMLButtonElement;
-    this.roundBannerEl = this.overlay.querySelector('#ec-round-banner') as HTMLDivElement;
-    this.tableWrap = this.overlay.querySelector('#ec-tt-wrap') as HTMLDivElement;
-    this.duelStageEl = this.overlay.querySelector('#ec-duel-stage') as HTMLDivElement;
-    this.winBannerEl = this.overlay.querySelector('#ec-win-banner') as HTMLDivElement;
-    this.actionBarEl = this.overlay.querySelector('#ec-action-bar') as HTMLDivElement;
-    this.bottomStatusEl = this.overlay.querySelector('#ec-bottom-status') as HTMLDivElement;
-
-    if (
-      hooks.getLocalPlayer &&
-      hooks.getRemotePlayer &&
-      hooks.getWorld &&
-      hooks.getPreviewSpriteCanvas
-    ) {
-      this.backdrop = new TabletopBackdropCanvas(this.backdropCanvas, {
-        getLocalPlayer: () => hooks.getLocalPlayer!(),
-        getRemotePlayer: () => hooks.getRemotePlayer!(),
-        getWorld: () => hooks.getWorld!(),
-        getPreviewSpriteCanvas: (c, cs, p) => hooks.getPreviewSpriteCanvas!(c, cs, p),
-      });
-    }
-
-    this.exitBtn.addEventListener('click', () => this.close());
-
-    this.overlay.querySelectorAll<HTMLButtonElement>('[data-ec-emote]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const em = btn.dataset.ecEmote as EmoteId;
-        this.hooks.onEmote?.(em);
-        this.backdrop?.spawnEmoteHeart();
-      });
+    this.lounge = new TabletopLounge({
+      id: 'energyclash-tabletop-overlay',
+      title: PARTY_TEXT.ecTitle(),
+      perspective: 'board',
+      extraClass: 'tl-energyclash',
+      onExit: () => this.close(),
+      onEmote: (em) => this.hooks.onEmote?.(em),
     });
 
-    document.body.appendChild(this.overlay);
+    this.lounge.topCenterEl.innerHTML = `
+      <div class="ec-hud-strip">
+        <div class="ec-stat-pill self" id="ec-hud-self"></div>
+        <span class="bg-hp-vs">VS</span>
+        <div class="ec-stat-pill opp" id="ec-hud-opp"></div>
+      </div>
+    `;
+    this.roundBannerEl = document.createElement('div');
+    this.roundBannerEl.className = 'tl-banner-pill';
+    this.roundBannerEl.id = 'ec-round-banner';
+    this.lounge.bannerSlotEl.appendChild(this.roundBannerEl);
+
+    this.duelStageEl = document.createElement('div');
+    this.duelStageEl.className = 'ec-duel-stage';
+    this.duelStageEl.id = 'ec-duel-stage';
+    this.lounge.boardSlotEl.appendChild(this.duelStageEl);
+
+    this.actionBarEl = document.createElement('div');
+    this.actionBarEl.className = 'ec-action-bar';
+    this.actionBarEl.id = 'ec-action-bar';
+    this.lounge.underTableSlotEl.appendChild(this.actionBarEl);
+
+    this.hudSelfEl = this.lounge.topCenterEl.querySelector('#ec-hud-self') as HTMLDivElement;
+    this.hudOppEl = this.lounge.topCenterEl.querySelector('#ec-hud-opp') as HTMLDivElement;
+    this.winBannerEl = this.lounge.winBannerEl;
+    this.bottomStatusEl = this.lounge.bottomStatusEl;
   }
 
   public get openState(): boolean {
@@ -284,15 +236,13 @@ export class EnergyClashGame {
   }
 
   private clearTransientFx(): void {
-    this.tableWrap.classList.remove('ec-shake-hard', 'ec-glow-charge', 'ec-glow-block', 'ec-glow-clash');
-    this.tableWrap.querySelectorAll('.ec-fx-particle, .ec-fx-ring').forEach((el) => el.remove());
+    this.lounge.clearTransientFx();
   }
 
   public open(): void {
     const firstOpen = !this.isOpen;
     this.isOpen = true;
-    this.overlay.classList.remove('hidden');
-    this.backdrop?.start();
+    this.lounge.open();
     if (firstOpen && !this.gameId) {
       this.startNewMatch(true);
     } else {
@@ -303,8 +253,7 @@ export class EnergyClashGame {
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
-    this.overlay.classList.add('hidden');
-    this.backdrop?.stop();
+    this.lounge.close();
     this.clearTimers();
     this.clearTransientFx();
     if (this.isOnline() && this.gameId) {
@@ -323,8 +272,8 @@ export class EnergyClashGame {
   }
 
   public refreshLanguage(): void {
-    this.titleEl.textContent = PARTY_TEXT.ecTitle();
-    this.exitBtn.textContent = PARTY_TEXT.exitTabletop();
+    this.lounge.setTitle(PARTY_TEXT.ecTitle());
+    this.lounge.refreshLabels();
     if (this.isOpen) this.render();
   }
 
@@ -386,7 +335,7 @@ export class EnergyClashGame {
     }
 
     this.hooks.onPlayPop(620);
-    this.backdrop?.triggerReaction('happy', tx('⚡ 蓄力对波开战！', '⚡ Adu Energi dimulai!'), 1800);
+    this.lounge.triggerReaction('happy', tx('⚡ 蓄力对波开战！', '⚡ Adu Energi dimulai!'), 1800);
     this.render();
   }
 
@@ -531,7 +480,7 @@ export class EnergyClashGame {
 
     // Trigger partner pixel avatar reaction bubble
     const { mood, bubble } = this.getPartnerReaction(oppAct, oppSlot, res);
-    this.backdrop?.triggerReaction(mood, bubble, 2200);
+    this.lounge.triggerReaction(mood, bubble, 2200);
 
     this.render();
     this.spawnOutcomeParticles(res.outcome);
@@ -587,7 +536,7 @@ export class EnergyClashGame {
     oppAct: EnergyClashAction,
     oppSlot: PartySlot,
     res: RoundResolution
-  ): { mood: PartnerMood; bubble: string } {
+  ): { mood: LoungeOpponentMood; bubble: string } {
     if (res.damagedSlot === oppSlot) {
       return {
         mood: 'shock',
@@ -617,60 +566,22 @@ export class EnergyClashGame {
 
   private spawnOutcomeParticles(outcome: ClashOutcomeKind): void {
     this.clearTransientFx();
-    const wrapRect = this.tableWrap.getBoundingClientRect();
-    const cx = wrapRect.width * 0.5;
-    const cy = wrapRect.height * 0.5;
-
     if (outcome === 'guard_break' || outcome === 'overwhelm' || outcome === 'interrupt') {
-      this.tableWrap.classList.add('ec-shake-hard');
-      window.setTimeout(() => this.tableWrap.classList.remove('ec-shake-hard'), 460);
-    } else if (outcome === 'peace_charge') {
-      this.tableWrap.classList.add('ec-glow-charge');
-      window.setTimeout(() => this.tableWrap.classList.remove('ec-glow-charge'), 900);
+      this.lounge.flashSpotlight('red', 780);
+      this.lounge.shakeTable(480);
+      this.lounge.spawnBurst('boom', 22);
     } else if (outcome === 'block') {
-      this.tableWrap.classList.add('ec-glow-block');
-      window.setTimeout(() => this.tableWrap.classList.remove('ec-glow-block'), 850);
+      this.lounge.flashSpotlight('cyan', 760);
+      this.lounge.spawnBurst('cyan', 18);
     } else if (outcome === 'clash') {
-      this.tableWrap.classList.add('ec-glow-clash');
-      window.setTimeout(() => this.tableWrap.classList.remove('ec-glow-clash'), 900);
-    }
-
-    // Shockwave ring
-    if (outcome === 'clash' || outcome === 'block' || outcome === 'guard_break' || outcome === 'overwhelm') {
-      const ring = document.createElement('span');
-      ring.className = `ec-fx-ring ec-ring-${outcome}`;
-      ring.style.left = `${cx}px`;
-      ring.style.top = `${cy}px`;
-      this.tableWrap.appendChild(ring);
-      window.setTimeout(() => ring.remove(), 680);
-    }
-
-    const paletteByOutcome: Record<ClashOutcomeKind, string[]> = {
-      peace_charge: ['#ffe27a', '#7ef29a', '#fff4b8'],
-      peace_defend: ['#a8d8ff', '#e0f4ff'],
-      block: ['#66e0ff', '#ffe27a', '#ffffff'],
-      clash: ['#ffbe3d', '#6be8ff', '#ffffff', '#ff7b54'],
-      interrupt: ['#ff8b4d', '#ffd166', '#ff595e'],
-      guard_break: ['#ff3b30', '#ff9500', '#ffe066', '#ff6b6b'],
-      overwhelm: ['#ff4d4f', '#ffa940', '#fff066'],
-    };
-
-    const colors = paletteByOutcome[outcome];
-    const count = outcome === 'peace_defend' ? 8 : outcome === 'peace_charge' ? 14 : 22;
-    for (let i = 0; i < count; i++) {
-      const p = document.createElement('span');
-      p.className = `ec-fx-particle${outcome === 'peace_charge' ? ' rise' : ''}`;
-      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.28;
-      const dist = outcome === 'peace_charge' ? 32 + Math.random() * 44 : 44 + Math.random() * 76;
-      const dx = outcome === 'peace_charge' ? (Math.random() - 0.5) * 90 : Math.cos(angle) * dist;
-      const dy = outcome === 'peace_charge' ? -(36 + Math.random() * 54) : Math.sin(angle) * dist;
-      p.style.left = `${cx}px`;
-      p.style.top = `${cy}px`;
-      p.style.setProperty('--dx', `${Math.round(dx)}px`);
-      p.style.setProperty('--dy', `${Math.round(dy)}px`);
-      p.style.background = colors[i % colors.length];
-      this.tableWrap.appendChild(p);
-      window.setTimeout(() => p.remove(), 760);
+      this.lounge.flashSpotlight('gold', 820);
+      this.lounge.shakeTable(320);
+      this.lounge.spawnBurst('gold', 22);
+    } else if (outcome === 'peace_charge') {
+      this.lounge.flashSpotlight('gold', 640);
+      this.lounge.spawnBurst('gold', 14);
+    } else {
+      this.lounge.spawnBurst('cyan', 10);
     }
   }
 
@@ -689,14 +600,16 @@ export class EnergyClashGame {
     if (this.winner === mySlot) {
       this.hooks.onPlayCelebration();
       this.hooks.onCelebrationBurst();
-      this.backdrop?.triggerReaction('shock', tx('😵 太强了！再来一局！', '😵 Hebat banget! Main lagi!'), 4200);
+      this.lounge.triggerReaction('shock', tx('😵 太强了！再来一局！', '😵 Hebat banget! Main lagi!'), 4200);
+      this.lounge.flashSpotlight('gold', 900);
+      this.lounge.spawnBurst('gold', 24);
       this.hooks.onSystemChat(`⚡ ${this.hooks.getLocalName()} 在「蓄力对波」中赢得心理博弈胜利！`, true);
     } else if (this.winner === 'draw') {
       this.hooks.onPlayPop(640);
-      this.backdrop?.triggerReaction('happy', tx('🤝 势均力敌！', '🤝 Seri! Sama kuat!'), 4200);
+      this.lounge.triggerReaction('happy', tx('🤝 势均力敌！', '🤝 Seri! Sama kuat!'), 4200);
     } else {
       this.hooks.onPlayLowThud();
-      this.backdrop?.triggerReaction('smirk', tx('🏆 哈哈猜透你啦！', '🏆 Haha, ketebak deh!'), 4200);
+      this.lounge.triggerReaction('smirk', tx('🏆 哈哈猜透你啦！', '🏆 Haha, ketebak deh!'), 4200);
     }
 
     this.render();
@@ -722,8 +635,7 @@ export class EnergyClashGame {
 
         if (!this.isOpen) {
           this.isOpen = true;
-          this.overlay.classList.remove('hidden');
-          this.backdrop?.start();
+          this.lounge.open();
         }
         this.hooks.onPlayPop(660);
         this.hooks.onToast(
@@ -740,7 +652,7 @@ export class EnergyClashGame {
         this.readyState[msg.slot] = true;
         if (msg.slot !== mySlot) {
           this.hooks.onPlayPop(620);
-          this.backdrop?.triggerReaction('happy', PARTY_TEXT.ecBubbleReady(), 1800);
+          this.lounge.triggerReaction('happy', PARTY_TEXT.ecBubbleReady(), 1800);
         }
         if (this.readyState.host && this.readyState.guest) {
           this.broadcastRevealIfReady();
@@ -843,13 +755,15 @@ export class EnergyClashGame {
       <span class="ec-stat-energy">${this.formatEnergy(this.energy[oppSlot])}</span>
     `;
 
-    // Partner backdrop base status
+    // Opponent lounge presence status
     if (this.phase === 'choosing') {
       if (this.readyState[oppSlot]) {
-        this.backdrop?.setBaseStatus('happy', PARTY_TEXT.ecBubbleReady());
+        this.lounge.setOpponent(oppName, 'locked', PARTY_TEXT.ecBubbleReady());
       } else {
-        this.backdrop?.setBaseStatus('thinking', PARTY_TEXT.ecBubbleThink());
+        this.lounge.setOpponent(oppName, 'thinking', PARTY_TEXT.ecBubbleThink());
       }
+    } else {
+      this.lounge.setOpponent(oppName, 'idle', PARTY_TEXT.ecRound(this.round));
     }
 
     // Round banner
