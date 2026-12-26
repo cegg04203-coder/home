@@ -17,6 +17,7 @@ import { MEMORY_DECKS } from '../data/memoryDecks';
 import type { MemoryThemeId } from '../types';
 import { MemoryTabletopView } from './memoryTabletopView';
 import { getSynonymsForWord } from '../systems/pictionaryJudge';
+import { tx } from '../i18n';
 
 export const PIXEL_PALETTE = [
   '#3a241b', // Warm dark outline
@@ -212,6 +213,7 @@ export interface MiniGamesModalHooks {
   onOpenPartyHub?: () => void;
   onOpenBombGrid?: () => void;
   onOpenEnergyClash?: () => void;
+  onOpenPillowDuel?: () => void;
 }
 
 export class MiniGamesModal {
@@ -288,6 +290,7 @@ export class MiniGamesModal {
             <button type="button" class="tab-btn active" data-tab="gomoku">⚫ 五子棋</button>
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
             <button type="button" class="tab-btn" data-tab="memory">🃏 面对面翻牌记忆</button>
+            <button type="button" class="tab-btn" id="mg-open-pillowduel">🥊 ${tx('枕头大乱斗', 'Perang Bantal')}</button>
             <button type="button" class="tab-btn" id="mg-open-energyclash">⚡ 蓄力对波</button>
             <button type="button" class="tab-btn" id="mg-open-bombgrid">💣 九宫格盲埋雷</button>
             <button type="button" class="tab-btn ws-tab-launch" id="mg-open-wordsync">🧠 心电感应</button>
@@ -395,6 +398,10 @@ export class MiniGamesModal {
         const tab = btn.dataset.tab as 'gomoku' | 'pictionary' | 'memory';
         this.switchTab(tab);
       });
+    });
+    this.overlay.querySelector('#mg-open-pillowduel')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenPillowDuel?.();
     });
     this.overlay.querySelector('#mg-open-energyclash')?.addEventListener('click', () => {
       this.close();

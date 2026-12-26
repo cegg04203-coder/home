@@ -147,6 +147,7 @@ export const HUD_TEXT = {
   roadBtn: () => tx('竞速大道', 'Jalan Pantai'),
   scooterRaceBtn: () => tx('小摩托冲刺', 'Balap Motor'),
   scooterPaintBtn: () => tx('更换涂装', 'Ganti Warna'),
+  pillowDuelBtn: () => tx('枕头大乱斗', 'Perang Bantal'),
 };
 
 export const PARTY_TEXT = {
@@ -298,6 +299,46 @@ export const PARTY_TEXT = {
   ecBubbleReady: () => tx('✅ 我选好了！', '✅ Aku sudah siap!'),
   ecBubbleThink: () => tx('🤔 猜猜我出什么…', '🤔 Tebak jurusku…'),
   ecNeedEnergy: (need: number) => tx(`需要至少 ${need} 点能量才能释放哦！`, `Butuh minimal ${need} energi untuk jurus ini!`),
+
+  // 9. Pillow Duel (枕头大乱斗 / Perang Bantal)
+  pdTitle: () => tx('🥊 枕头大乱斗', '🥊 Perang Bantal'),
+  pdSub: () => tx('温馨横屏 1v1 软绵绵对决！轻击快打、重击破防、防御弹反、满气必杀！', 'Duel bantal 1v1 lanskap! Ringan, Kuat tembus, Tahan tangkis, & Spesial!'),
+  pdLight: () => tx('轻击', 'Ringan'),
+  pdHeavy: () => tx('重击', 'Kuat'),
+  pdGuard: () => tx('防御', 'Tahan'),
+  pdSpecial: () => tx('必杀', 'Spesial'),
+  pdJump: () => tx('跳', 'Lompat'),
+  pdThrowSlipper: () => tx('丢拖鞋', 'Lempar'),
+  pdVitality: () => tx('活力值', 'Vitalitas'),
+  pdEnergy: () => tx('气槽', 'Energi'),
+  pdReturnVilla: () => tx('↩ 返回别墅', '↩ Kembali ke Vila'),
+  pdRotateLandscape: () => tx('🔄 旋转横屏', '🔄 Putar Lanskap'),
+  pdRestorePortrait: () => tx('🔄 还原方向', '🔄 Normal'),
+  pdLandscapeTip: () => tx('📱 横握手机或点「旋转横屏」体验更佳', '📱 Putar HP mendatar atau ketuk Putar Lanskap'),
+  pdStageLiving: () => tx('🏠 1F 暖木客厅', '🏠 1F Ruang Tamu'),
+  pdStageTerrace: () => tx('🌅 4F 夕阳露台', '🌅 4F Balkon Senja'),
+  pdStageBeach: () => tx('🌴 椰林海滨', '🌴 Jalan Pantai'),
+  pdStartOnline: () => tx('🥊 开始 1v1 枕头大战', '🥊 Mulai Duel 1v1'),
+  pdStartAi: () => tx('🤖 单人 AI 陪练', '🤖 Latihan AI Solo'),
+  pdNetP2p: (ms: number | null) =>
+    tx(`🟢 P2P 丝滑推荐${ms !== null ? ` (${ms}ms)` : ''}`, `🟢 P2P Lancar${ms !== null ? ` (${ms}ms)` : ''}`),
+  pdNetMqtt: (ms: number | null) =>
+    tx(`🟡 MQTT 延迟略高${ms !== null ? ` (${ms}ms)` : ''}`, `🟡 MQTT Agak Latensi${ms !== null ? ` (${ms}ms)` : ''}`),
+  pdNetSolo: () => tx('🏡 单人 AI 陪练就绪', '🏡 Mode Latihan AI Siap'),
+  pdRoundLabel: (n: number) => tx(`第 ${n} 局 · 三局两胜`, `Ronde ${n} · BO3`),
+  pdFightGo: () => tx('开打！POOF!', 'MULAI! POOF!'),
+  pdParryPop: () => tx('✨ 完美弹反!', '✨ TANGKIS!'),
+  pdGuardBreakPop: () => tx('💥 破防!', '💥 JEBOL!'),
+  pdSurrenderBubble: () => tx('😵 投降啦！', '😵 Menyerah!'),
+  pdItemGiant: () => tx('☁️ 超级大抱枕 (×2破防)', '☁️ Bantal Raksasa (×2)'),
+  pdItemSlipper: () => tx('🩴 毛绒拖鞋 (可弹反)', '🩴 Sandal Empuk'),
+  pdSpecialTornado: () => tx('🌪️ 羽毛龙卷风！', '🌪️ Tornado Bulu!'),
+  pdSpecialCannon: () => tx('☁️ 巨型抱枕炮！', '☁️ Meriam Bantal!'),
+  pdRoundWin: (name: string) => tx(`🌟 ${name} 拿下本局！`, `🌟 ${name} Menang Ronde Ini!`),
+  pdRoundDraw: () => tx('🤝 本局平手！', '🤝 Ronde Seri!'),
+  pdMatchWinYou: () => tx('🏆 枕头大战冠军！软绵绵全胜！', '🏆 Juara Perang Bantal!'),
+  pdMatchWinOther: (name: string) => tx(`🎉 ${name} 赢得枕头大战冠军！`, `🎉 ${name} Juara Perang Bantal!`),
+  pdControlsHint: () => tx('键盘：A/D移动(双击滑步) · W跳 · J轻击 · K重击 · L防御 · U必杀', 'Keyboard: A/D gerak (2× dash) · W lompat · J ringan · K kuat · L tahan · U spesial'),
 };
 
 export const HS_TEXT = {

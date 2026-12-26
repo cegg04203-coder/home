@@ -596,7 +596,8 @@ export type InteractionKind =
   | 'gym_treadmill'
   | 'gym_kettlebell'
   | 'gym_yoga'
-  | 'gym_hydrate';
+  | 'gym_hydrate'
+  | 'pillow_duel';
 
 export interface SeatSlot {
   id: string;

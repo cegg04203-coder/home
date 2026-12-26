@@ -2,6 +2,7 @@ import type {
   CharacterId,
   CostumeId,
   EmoteId,
+  NetworkDiagnostics,
   OutfitParts,
   PlayerState,
   ScooterLiveryId,
@@ -16,9 +17,28 @@ export type PartyGameId =
   | 'wordchain'
   | 'bombgrid'
   | 'scooter'
-  | 'energyclash';
+  | 'energyclash'
+  | 'pillowduel';
 export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
+export type PillowDuelStage = 'living' | 'terrace' | 'beach';
+export type PillowDuelItemKind = 'giant_pillow' | 'slipper';
+export type PillowDuelMoveKind = 'light' | 'heavy' | 'giant' | 'slipper' | 'special';
+export type PillowDuelFighterState =
+  | 'idle'
+  | 'walk'
+  | 'dash'
+  | 'jump'
+  | 'light'
+  | 'heavy'
+  | 'guard'
+  | 'parry'
+  | 'special'
+  | 'throw'
+  | 'hurt'
+  | 'guard_break'
+  | 'ko'
+  | 'win';
 
 export type SnakesBoardSize = 6 | 8;
 export type GobbletSize = 1 | 2 | 3; // 1 = Small, 2 = Medium, 3 = Large
@@ -317,7 +337,124 @@ export type PartyGameMsg =
       senderName: string;
     }
   | { game: 'energyclash'; k: 'sync_req'; gameId: string; round: number; slot: PartySlot }
-  | { game: 'energyclash'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'energyclash'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 9. Pillow Duel (1v1 Landscape Cozy Fighting Game) ===
+  | {
+      game: 'pillowduel';
+      k: 'start';
+      gameId: string;
+      stage: PillowDuelStage;
+      starterName: string;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'stage';
+      gameId: string;
+      stage: PillowDuelStage;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'round_start';
+      gameId: string;
+      round: number;
+      winsHost: number;
+      winsGuest: number;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'hit';
+      gameId: string;
+      round: number;
+      hitId: string;
+      attackerSlot: PartySlot;
+      moveKind: PillowDuelMoveKind;
+      damage: number;
+      knockbackX: number;
+      knockbackY: number;
+      guardBreak: boolean;
+      hitX: number;
+      hitY: number;
+      projId?: string;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'parry';
+      gameId: string;
+      round: number;
+      hitId: string;
+      defenderSlot: PartySlot;
+      reflectedProj?: { id: string; x: number; y: number; vx: number; vy: number };
+    }
+  | {
+      game: 'pillowduel';
+      k: 'blocked';
+      gameId: string;
+      round: number;
+      hitId: string;
+      defenderSlot: PartySlot;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'projectile';
+      gameId: string;
+      round: number;
+      projId: string;
+      ownerSlot: PartySlot;
+      kind: 'slipper' | 'tornado' | 'cannon';
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'item_spawn';
+      gameId: string;
+      round: number;
+      itemId: number;
+      kind: PillowDuelItemKind;
+      x: number;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'item_pick';
+      gameId: string;
+      round: number;
+      itemId: number;
+      slot: PartySlot;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'round_end';
+      gameId: string;
+      round: number;
+      winnerSlot: PartySlot | 'draw';
+      winsHost: number;
+      winsGuest: number;
+      matchWinner: PartySlot | 'draw' | null;
+      reason: 'ko' | 'timeout';
+    }
+  | { game: 'pillowduel'; k: 'sync_req'; gameId: string; slot: PartySlot }
+  | { game: 'pillowduel'; k: 'exit'; gameId: string | null; byName: string };
+
+export interface PillowStatePacket {
+  gameId: string;
+  slot: PartySlot;
+  round: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  state: PillowDuelFighterState;
+  stateTime: number;
+  hp: number;
+  energy: number;
+  item: PillowDuelItemKind | null;
+  itemCharges: number;
+  seq: number;
+}
 
 export interface ScooterProgressPacket {
   gameId: string;
@@ -338,10 +475,12 @@ export interface PartyGameHooks {
   getLocalPlayer?: () => PlayerState;
   getRemotePlayer?: () => PlayerState | null;
   getWorld?: () => WorldSyncState;
+  getNetworkDiagnostics?: () => NetworkDiagnostics;
   getPreviewSpriteCanvas?: (character: CharacterId, costume: CostumeId, parts?: OutfitParts) => HTMLCanvasElement;
   onEmote?: (emote: EmoteId) => void;
   sendPacket: (msg: PartyGameMsg) => void;
   sendScooterProgress?: (pkt: ScooterProgressPacket) => void;
+  sendPillowState?: (pkt: PillowStatePacket) => void;
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
   onPlayComboChord: (combo: number) => void;
@@ -355,6 +494,13 @@ export interface PartyGameHooks {
   onPlayEnergyPunch?: () => void;
   onPlayEnergyBlock?: () => void;
   onPlayEnergyBreak?: () => void;
+  onPlayPillowWhoosh?: (heavy?: boolean) => void;
+  onPlayPillowHit?: (kind: 'light' | 'heavy' | 'giant' | 'special') => void;
+  onPlayPillowParry?: () => void;
+  onPlayPillowJump?: () => void;
+  onPlayPillowPickup?: () => void;
+  onPlayPillowKo?: () => void;
+  onPlayPillowSpecial?: () => void;
   onSetScooterEngine?: (active: boolean, speedRatio?: number, boosting?: boolean) => void;
   onPlayCelebration: () => void;
   onCelebrationBurst: () => void;

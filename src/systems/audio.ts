@@ -1094,6 +1094,209 @@ export class CozyAudioEngine {
     noise.start(now);
   }
 
+  /** Pillow Duel: soft fluffy fabric whoosh */
+  public playPillowWhoosh(heavy = false): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const dur = heavy ? 0.24 : 0.13;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (1 - t * 0.35);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 680 : 1250, now);
+    bp.frequency.exponentialRampToValueAtTime(heavy ? 240 : 480, now + dur);
+    bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.22 : 0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    noise.start(now);
+  }
+
+  /** Pillow Duel: layered zero-violence soft thump + fluffy feather poof + cute pop */
+  public playPillowHit(kind: 'light' | 'heavy' | 'giant' | 'special'): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const isBig = kind === 'heavy' || kind === 'giant' || kind === 'special';
+
+    // Layer 1: warm muffled pillow thump
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(isBig ? 175 : 230, now);
+    thump.frequency.exponentialRampToValueAtTime(isBig ? 52 : 84, now + (isBig ? 0.19 : 0.11));
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.001, now);
+    tg.gain.linearRampToValueAtTime(isBig ? 0.32 : 0.22, now + 0.008);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + (isBig ? 0.21 : 0.13));
+    thump.connect(tg);
+    tg.connect(this.masterGain);
+    thump.start(now);
+    thump.stop(now + 0.23);
+
+    // Layer 2: fluffy air/feather poof noise
+    const dur = isBig ? 0.22 : 0.12;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(isBig ? 1900 : 2400, now);
+    lp.frequency.exponentialRampToValueAtTime(420, now + dur);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(isBig ? 0.24 : 0.15, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(now);
+
+    // Layer 3: cute comic bonk/sparkle overtone
+    const bonk = ctx.createOscillator();
+    bonk.type = 'triangle';
+    const startF = kind === 'special' ? 660 : kind === 'giant' ? 520 : kind === 'heavy' ? 420 : 540;
+    bonk.frequency.setValueAtTime(startF, now);
+    bonk.frequency.exponentialRampToValueAtTime(startF * 0.62, now + 0.09);
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.001, now);
+    bg.gain.linearRampToValueAtTime(0.11, now + 0.006);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    bonk.connect(bg);
+    bg.connect(this.masterGain);
+    bonk.start(now);
+    bonk.stop(now + 0.12);
+  }
+
+  /** Pillow Duel: sparkling perfect parry chime + elastic boing */
+  public playPillowParry(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const freqs = [784, 1174.66, 1567.98];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + idx * 0.025);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + idx * 0.025);
+      g.gain.linearRampToValueAtTime(0.14 - idx * 0.025, now + idx * 0.025 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.025 + 0.28);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + idx * 0.025);
+      osc.stop(now + idx * 0.025 + 0.3);
+    });
+    // elastic bounce underneath
+    const boing = ctx.createOscillator();
+    boing.type = 'triangle';
+    boing.frequency.setValueAtTime(220, now);
+    boing.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.001, now);
+    bg.gain.linearRampToValueAtTime(0.14, now + 0.01);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    boing.connect(bg);
+    bg.connect(this.masterGain);
+    boing.start(now);
+    boing.stop(now + 0.18);
+  }
+
+  /** Pillow Duel: light bouncy jump */
+  public playPillowJump(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(260, now);
+    osc.frequency.exponentialRampToValueAtTime(540, now + 0.12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
+  /** Pillow Duel: balloon pop + cozy item pickup chime */
+  public playPillowPickup(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + idx * 0.045);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + idx * 0.045);
+      g.gain.linearRampToValueAtTime(0.12, now + idx * 0.045 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.18);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + idx * 0.045);
+      osc.stop(now + idx * 0.045 + 0.2);
+    });
+  }
+
+  /** Pillow Duel: comical dizzy KO whistle */
+  public playPillowKo(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(320, now + 0.22);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.34);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.54);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.15, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.58);
+  }
+
+  /** Pillow Duel: special move swirl fanfare */
+  public playPillowSpecial(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [392, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + idx * 0.04);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + idx * 0.04);
+      g.gain.linearRampToValueAtTime(0.14, now + idx * 0.04 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.04 + 0.34);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + idx * 0.04);
+      osc.stop(now + idx * 0.04 + 0.36);
+    });
+  }
+
   public setScooterEngineActive(active: boolean, speedRatio = 0.5, boosting = false): void {
     if (!active || this.state.masterMute) {
       if (this.scooterGain && this.ctx) {

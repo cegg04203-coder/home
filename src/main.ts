@@ -951,6 +951,10 @@ class VillaApp {
         this.partyGames?.handleScooterProgress(packet.progress);
         break;
       }
+      case 'PILLOW_STATE': {
+        this.partyGames?.handlePillowState(packet.state);
+        break;
+      }
     }
   }
 
@@ -996,6 +1000,7 @@ class VillaApp {
       },
       onOpenScooterRace: () => this.partyGames?.openGame('scooter'),
       onOpenScooterLivery: () => this.featureModals.openScooterLivery(),
+      onOpenPillowDuel: () => this.partyGames?.openGame('pillowduel'),
       onCapturePhoto: () => {
         this.audio.playCameraShutter();
         const loc = detectPolaroidSceneName(this.localPlayer.floor, null);
@@ -1178,6 +1183,7 @@ class VillaApp {
       onOpenPartyHub: () => this.partyGames?.openHub(),
       onOpenBombGrid: () => this.partyGames?.openGame('bombgrid'),
       onOpenEnergyClash: () => this.partyGames?.openGame('energyclash'),
+      onOpenPillowDuel: () => this.partyGames?.openGame('pillowduel'),
     });
 
     this.featureModals = new VillaFeatureModals({
@@ -2081,6 +2087,7 @@ class VillaApp {
       getLocalPlayer: () => this.localPlayer,
       getRemotePlayer: () => (this.hideSeek?.shouldMaskRemote() ? null : this.remotePlayer),
       getWorld: () => this.world,
+      getNetworkDiagnostics: () => this.network.getDiagnostics(),
       getPreviewSpriteCanvas: (character, costume, parts) =>
         this.renderer.getPreviewSpriteCanvas(character, costume, parts),
       onEmote: (emote) => this.triggerEmote(emote),
@@ -2090,6 +2097,9 @@ class VillaApp {
       },
       sendScooterProgress: (progress) => {
         this.network.send({ type: 'SCOOTER_PROGRESS', progress }, { reliable: false, qos: 0 });
+      },
+      sendPillowState: (state) => {
+        this.network.send({ type: 'PILLOW_STATE', state }, { reliable: false, qos: 0 });
       },
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
@@ -2104,6 +2114,13 @@ class VillaApp {
       onPlayEnergyPunch: () => this.audio.playEnergyPunch(),
       onPlayEnergyBlock: () => this.audio.playEnergyBlock(),
       onPlayEnergyBreak: () => this.audio.playEnergyBreak(),
+      onPlayPillowWhoosh: (heavy) => this.audio.playPillowWhoosh(heavy),
+      onPlayPillowHit: (kind) => this.audio.playPillowHit(kind),
+      onPlayPillowParry: () => this.audio.playPillowParry(),
+      onPlayPillowJump: () => this.audio.playPillowJump(),
+      onPlayPillowPickup: () => this.audio.playPillowPickup(),
+      onPlayPillowKo: () => this.audio.playPillowKo(),
+      onPlayPillowSpecial: () => this.audio.playPillowSpecial(),
       onSetScooterEngine: (active, speedRatio, boosting) =>
         this.audio.setScooterEngineActive(active, speedRatio, boosting),
       onPlayCelebration: () => this.audio.playCelebration(),
@@ -2917,6 +2934,9 @@ class VillaApp {
         break;
       case 'sate_grill':
         this.partyGames.openGame('sate');
+        break;
+      case 'pillow_duel':
+        this.partyGames.openGame('pillowduel', furn.floor === 4 ? 'terrace' : 'living');
         break;
       case 'garden_plot':
         this.featureModals.openGardenPlot(furn.plotIndex ?? 0);
@@ -4048,6 +4068,9 @@ class VillaApp {
         (nearest?.interaction === 'gym_hydrate' || nearest?.interaction === 'gym_yoga'),
       inYardSate: !this.hideSeek?.isActive() && this.localPlayer.floor === 'yard',
       inRoadZone: !this.hideSeek?.isActive() && this.localPlayer.floor === 'road',
+      canPillowDuel:
+        !this.hideSeek?.isActive() &&
+        (this.localPlayer.floor === 1 || this.localPlayer.floor === 4),
     };
 
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;

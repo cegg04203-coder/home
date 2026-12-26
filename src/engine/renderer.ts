@@ -293,6 +293,103 @@ export class VillaRenderer {
     };
   }
 
+  private drawPillowBasket(
+    ctx: CanvasRenderingContext2D,
+    iso: Vec2,
+    highlighted: boolean,
+    timeSec: number
+  ): ScreenBox {
+    const x = Math.round(iso.x);
+    const y = Math.round(iso.y);
+    ctx.save();
+    // Soft ground shadow
+    ctx.fillStyle = 'rgba(46,28,16,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 4, 24, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (highlighted) {
+      ctx.strokeStyle = 'rgba(255,222,128,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 3, 27, 13, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Woven rattan basket body
+    ctx.fillStyle = '#c48f56';
+    ctx.strokeStyle = '#734a26';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 18, y - 14);
+    ctx.lineTo(x + 18, y - 14);
+    ctx.lineTo(x + 14, y + 4);
+    ctx.quadraticCurveTo(x, y + 9, x - 14, y + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Basket weave lines
+    ctx.strokeStyle = 'rgba(115,74,38,0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x - 16, y - 8);
+    ctx.lineTo(x + 16, y - 8);
+    ctx.moveTo(x - 15, y - 2);
+    ctx.lineTo(x + 15, y - 2);
+    ctx.stroke();
+
+    // Piled pastel fluffy pillows poking out of basket!
+    const bob = Math.sin(timeSec * 2.6) * 0.8;
+    // Left blush pillow
+    ctx.save();
+    ctx.translate(x - 9, y - 21 + bob);
+    ctx.rotate(-0.28);
+    ctx.fillStyle = '#ffe1eb';
+    ctx.strokeStyle = '#d48ca6';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-11, -8, 22, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Right sky-cream pillow
+    ctx.save();
+    ctx.translate(x + 9, y - 22 - bob);
+    ctx.rotate(0.24);
+    ctx.fillStyle = '#e6f5ff';
+    ctx.strokeStyle = '#82b6d9';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-11, -8, 22, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Front warm cream pillow
+    ctx.save();
+    ctx.translate(x, y - 17);
+    ctx.fillStyle = '#fff9eb';
+    ctx.strokeStyle = '#d9a468';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-12, -7, 24, 15, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Gentle floating feather sparkle above basket
+    const fy = y - 35 + Math.sin(timeSec * 3.4) * 3;
+    ctx.fillStyle = highlighted ? '#fff6a8' : 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.ellipse(x + Math.cos(timeSec * 2.2) * 5, fy, 4.5, 2, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    return { x: x - 24, y: y - 36, w: 48, h: 46, footY: y + 6 };
+  }
+
   public getPreviewSpriteCanvas(
     character: CharacterId,
     costume: CostumeId,
@@ -812,6 +909,8 @@ export class VillaRenderer {
             box = drawVintageGreenBookshelf(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'study_reading_lamp') {
             box = drawStudyReadingLamp(ctx, iso, timeSec);
+          } else if (furn.spriteKey === 'pillow_basket') {
+            box = this.drawPillowBasket(ctx, iso, isHighlighted, timeSec);
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
             // Subtle festive pine garland on 1F living room fireplace mantel when Christmas is active!
