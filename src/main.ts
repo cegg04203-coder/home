@@ -1177,6 +1177,7 @@ class VillaApp {
       onOpenWordSync: () => this.wordSync?.open(),
       onOpenPartyHub: () => this.partyGames?.openHub(),
       onOpenBombGrid: () => this.partyGames?.openGame('bombgrid'),
+      onOpenEnergyClash: () => this.partyGames?.openGame('energyclash'),
     });
 
     this.featureModals = new VillaFeatureModals({
@@ -2099,6 +2100,10 @@ class VillaApp {
       onPlaySatePickup: () => this.audio.playSatePickup(),
       onPlayNitroBoost: () => this.audio.playNitroBoost(),
       onPlayScooterCrash: (kind) => this.audio.playScooterCrash(kind),
+      onPlayEnergyCharge: () => this.audio.playEnergyCharge(),
+      onPlayEnergyPunch: () => this.audio.playEnergyPunch(),
+      onPlayEnergyBlock: () => this.audio.playEnergyBlock(),
+      onPlayEnergyBreak: () => this.audio.playEnergyBreak(),
       onSetScooterEngine: (active, speedRatio, boosting) =>
         this.audio.setScooterEngineActive(active, speedRatio, boosting),
       onPlayCelebration: () => this.audio.playCelebration(),

@@ -178,7 +178,7 @@ export class VillaHud {
           </div>
           <button type="button" class="hud-btn follow-btn hidden" id="hud-follow-btn" title="一键跟随联机伙伴（支持跨楼层）">🚶 跟随</button>
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
-          <button type="button" class="hud-btn pg-hub-entry-btn" id="hud-games-hub-btn" title="双人联机小游戏大厅（蛇梯棋 / 套娃井字棋 / 默契二选一 / 烤沙爹 / 尾字接龙）">🎮 ${HUD_TEXT.gamesHubBtn()}</button>
+          <button type="button" class="hud-btn pg-hub-entry-btn" id="hud-games-hub-btn" title="双人联机小游戏大厅（蓄力对波 / 九宫格盲埋雷 / 蛇梯棋 / 套娃井字棋 / 默契二选一 / 烤沙爹 / 尾字接龙）">🎮 ${HUD_TEXT.gamesHubBtn()}</button>
           <button type="button" class="hud-btn hs-entry-btn" id="hud-hideseek-btn" title="双人联机 · 别墅捉迷藏（Hide & Seek）">🙈 捉迷藏</button>
           <button type="button" class="hud-btn ws-entry-btn" id="hud-wordsync-btn" title="心电感应 · 词频同频（Word Sync / Mind Meld）">🧠 ${tx('同频', 'Sinkron')}</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>

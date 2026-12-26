@@ -211,6 +211,7 @@ export interface MiniGamesModalHooks {
   onOpenWordSync?: () => void;
   onOpenPartyHub?: () => void;
   onOpenBombGrid?: () => void;
+  onOpenEnergyClash?: () => void;
 }
 
 export class MiniGamesModal {
@@ -287,6 +288,7 @@ export class MiniGamesModal {
             <button type="button" class="tab-btn active" data-tab="gomoku">⚫ 五子棋</button>
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
             <button type="button" class="tab-btn" data-tab="memory">🃏 面对面翻牌记忆</button>
+            <button type="button" class="tab-btn" id="mg-open-energyclash">⚡ 蓄力对波</button>
             <button type="button" class="tab-btn" id="mg-open-bombgrid">💣 九宫格盲埋雷</button>
             <button type="button" class="tab-btn ws-tab-launch" id="mg-open-wordsync">🧠 心电感应</button>
             <button type="button" class="tab-btn pg-tab-launch" id="mg-open-party-hub">🎮 更多 1v1</button>
@@ -393,6 +395,10 @@ export class MiniGamesModal {
         const tab = btn.dataset.tab as 'gomoku' | 'pictionary' | 'memory';
         this.switchTab(tab);
       });
+    });
+    this.overlay.querySelector('#mg-open-energyclash')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenEnergyClash?.();
     });
     this.overlay.querySelector('#mg-open-bombgrid')?.addEventListener('click', () => {
       this.close();

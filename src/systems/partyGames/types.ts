@@ -8,8 +8,17 @@ import type {
   WorldSyncState,
 } from '../../types';
 
-export type PartyGameId = 'snakes' | 'gobblet' | 'wyr' | 'sate' | 'wordchain' | 'bombgrid' | 'scooter';
+export type PartyGameId =
+  | 'snakes'
+  | 'gobblet'
+  | 'wyr'
+  | 'sate'
+  | 'wordchain'
+  | 'bombgrid'
+  | 'scooter'
+  | 'energyclash';
 export type PartySlot = 'host' | 'guest';
+export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 
 export type SnakesBoardSize = 6 | 8;
 export type GobbletSize = 1 | 2 | 3; // 1 = Small, 2 = Medium, 3 = Large
@@ -281,7 +290,34 @@ export type PartyGameMsg =
       livery: ScooterLiveryId;
     }
   | { game: 'scooter'; k: 'sync_req'; gameId: string }
-  | { game: 'scooter'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'scooter'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 8. Energy Clash (1v1 Double-Blind Psychological Duel, anti-cheat isolated) ===
+  | {
+      game: 'energyclash';
+      k: 'start';
+      gameId: string;
+      starterName: string;
+    }
+  | {
+      game: 'energyclash';
+      k: 'ready';
+      gameId: string;
+      round: number;
+      slot: PartySlot;
+      senderName: string;
+    }
+  | {
+      game: 'energyclash';
+      k: 'reveal';
+      gameId: string;
+      round: number;
+      slot: PartySlot;
+      action: EnergyClashAction;
+      senderName: string;
+    }
+  | { game: 'energyclash'; k: 'sync_req'; gameId: string; round: number; slot: PartySlot }
+  | { game: 'energyclash'; k: 'exit'; gameId: string | null; byName: string };
 
 export interface ScooterProgressPacket {
   gameId: string;
@@ -315,6 +351,10 @@ export interface PartyGameHooks {
   onPlaySatePickup?: () => void;
   onPlayNitroBoost?: () => void;
   onPlayScooterCrash?: (kind: 'puddle' | 'hard') => void;
+  onPlayEnergyCharge?: () => void;
+  onPlayEnergyPunch?: () => void;
+  onPlayEnergyBlock?: () => void;
+  onPlayEnergyBreak?: () => void;
   onSetScooterEngine?: (active: boolean, speedRatio?: number, boosting?: boolean) => void;
   onPlayCelebration: () => void;
   onCelebrationBurst: () => void;

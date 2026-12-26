@@ -949,6 +949,151 @@ export class CozyAudioEngine {
     osc.stop(now + 0.26);
   }
 
+  /** Energy Clash: rising warm harmonic charge hum */
+  public playEnergyCharge(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(240, now);
+    osc1.frequency.exponentialRampToValueAtTime(560, now + 0.28);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(360, now);
+    osc2.frequency.exponentialRampToValueAtTime(840, now + 0.28);
+
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.linearRampToValueAtTime(0.16, now + 0.06);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.001, now);
+    g2.gain.linearRampToValueAtTime(0.08, now + 0.08);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(this.masterGain);
+    g2.connect(this.masterGain);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.36);
+    osc2.stop(now + 0.36);
+  }
+
+  /** Energy Clash: punch whoosh + crisp impact snap */
+  public playEnergyPunch(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const dur = 0.16;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 1.5);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + dur);
+    bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.22, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(now);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(290, now);
+    osc.frequency.exponentialRampToValueAtTime(88, now + 0.13);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(0.24, now + 0.01);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
+  /** Energy Clash: metallic shield block clang */
+  public playEnergyBlock(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const partials = [
+      { f: 980, g: 0.14, d: 0.24 },
+      { f: 1475, g: 0.1, d: 0.2 },
+      { f: 2210, g: 0.06, d: 0.14 },
+    ];
+    for (const p of partials) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(p.f, now);
+      osc.frequency.exponentialRampToValueAtTime(p.f * 0.94, now + p.d);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(p.g, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + p.d);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + p.d + 0.02);
+    }
+  }
+
+  /** Energy Clash: guard-break heavy shatter + sub-bass boom */
+  public playEnergyBreak(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.34);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(0.3, now + 0.012);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.4);
+
+    const dur = 0.28;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 1.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1600, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.22, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(now);
+  }
+
   public setScooterEngineActive(active: boolean, speedRatio = 0.5, boosting = false): void {
     if (!active || this.state.masterMute) {
       if (this.scooterGain && this.ctx) {

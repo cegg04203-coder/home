@@ -1,5 +1,6 @@
 import { PARTY_TEXT, tx } from '../../i18n';
 import { BombGridGame } from './bombGrid';
+import { EnergyClashGame } from './energyClash';
 import { GobbletGame } from './gobblet';
 import { SateGrillGame } from './sateGrill';
 import { ScooterDashGame } from './scooterDash';
@@ -25,6 +26,7 @@ export class PartyGamesHub {
   private wordChain: WordChainGame;
   private bombGrid: BombGridGame;
   private scooterDash: ScooterDashGame;
+  private energyClash: EnergyClashGame;
 
   private hubOverlay: HTMLDivElement;
   private hubCard: HTMLDivElement;
@@ -39,6 +41,7 @@ export class PartyGamesHub {
     this.wordChain = new WordChainGame(hooks);
     this.bombGrid = new BombGridGame(hooks);
     this.scooterDash = new ScooterDashGame(hooks);
+    this.energyClash = new EnergyClashGame(hooks);
 
     this.hubOverlay = document.createElement('div');
     this.hubOverlay.className = 'modal-overlay hidden';
@@ -63,7 +66,8 @@ export class PartyGamesHub {
       this.sate.openState ||
       this.wordChain.openState ||
       this.bombGrid.openState ||
-      this.scooterDash.openState
+      this.scooterDash.openState ||
+      this.energyClash.openState
     );
   }
 
@@ -75,7 +79,8 @@ export class PartyGamesHub {
       this.sate.isActiveMatch() ||
       this.wordChain.isActiveMatch() ||
       this.bombGrid.isActiveMatch() ||
-      this.scooterDash.isActiveMatch()
+      this.scooterDash.isActiveMatch() ||
+      this.energyClash.isActiveMatch()
     );
   }
 
@@ -102,6 +107,7 @@ export class PartyGamesHub {
     else if (this.wordChain.openState) this.wordChain.close();
     else if (this.bombGrid.openState) this.bombGrid.close();
     else if (this.scooterDash.openState) this.scooterDash.close();
+    else if (this.energyClash.openState) this.energyClash.close();
   }
 
   public openGame(id: PartyGameId): void {
@@ -127,6 +133,9 @@ export class PartyGamesHub {
         break;
       case 'scooter':
         this.scooterDash.open();
+        break;
+      case 'energyclash':
+        this.energyClash.open();
         break;
     }
   }
@@ -154,6 +163,9 @@ export class PartyGamesHub {
       case 'scooter':
         this.scooterDash.handleMessage(msg);
         break;
+      case 'energyclash':
+        this.energyClash.handleMessage(msg);
+        break;
     }
   }
 
@@ -170,6 +182,7 @@ export class PartyGamesHub {
     this.wordChain.refreshConnectionState();
     this.bombGrid.refreshConnectionState();
     this.scooterDash.refreshConnectionState();
+    this.energyClash.refreshConnectionState();
   }
 
   public refreshLanguage(): void {
@@ -181,6 +194,7 @@ export class PartyGamesHub {
     this.wordChain.refreshLanguage();
     this.bombGrid.refreshLanguage();
     this.scooterDash.refreshLanguage();
+    this.energyClash.refreshLanguage();
   }
 
   public resyncOnReconnect(): void {
@@ -191,6 +205,7 @@ export class PartyGamesHub {
     this.wordChain.resyncOnReconnect();
     this.bombGrid.resyncOnReconnect();
     this.scooterDash.resyncOnReconnect();
+    this.energyClash.resyncOnReconnect();
   }
 
   private renderHub(): void {
@@ -213,6 +228,11 @@ export class PartyGamesHub {
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catBoard()}</div>
           <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new" data-launch="energyclash">
+              <span class="pg-tile-ico">⚡</span>
+              <span class="pg-tile-name">${tx('蓄力对波', 'Adu Energi')}</span>
+              <span class="pg-tile-sub">${tx('面对面心理博弈', '双盲蓄力破防')}</span>
+            </button>
             <button type="button" class="pg-hub-tile new" data-launch="bombgrid">
               <span class="pg-tile-ico">💣</span>
               <span class="pg-tile-name">${tx('九宫格盲埋雷', 'Tebak Bom')}</span>
@@ -303,7 +323,8 @@ export class PartyGamesHub {
           target === 'sate' ||
           target === 'wordchain' ||
           target === 'bombgrid' ||
-          target === 'scooter'
+          target === 'scooter' ||
+          target === 'energyclash'
         ) {
           this.openGame(target);
         } else if (target === 'gomoku' || target === 'pictionary' || target === 'memory') {
