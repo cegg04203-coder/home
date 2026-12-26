@@ -187,8 +187,10 @@ export async function callDeepSeekChat(
 
 function describeEnv(ctx: VillaEnvContext): string {
   const floorName =
-    ctx.floor === 'lake'
-      ? '户外湖畔栈桥与萤火虫林地'
+    ctx.floor === 'road'
+      ? '户外椰林海滨大道与暖木车库'
+      : ctx.floor === 'lake'
+        ? '户外湖畔栈桥与萤火虫林地'
       : ctx.floor === 'yard'
         ? '户外庭院与玻璃温室花房'
         : ctx.floor === 0

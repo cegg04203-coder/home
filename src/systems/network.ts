@@ -31,7 +31,7 @@ import type {
 } from '../types';
 import type { HideSeekMsg } from './hideSeek';
 import type { WordSyncMsg } from './wordSync';
-import type { PartyGameMsg } from './partyGames/types';
+import type { PartyGameMsg, ScooterProgressPacket } from './partyGames/types';
 
 /** Global mqtt.js UMD bundle loaded via https://unpkg.com/mqtt/dist/mqtt.min.js */
 interface MqttClientLike {
@@ -170,6 +170,7 @@ const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
   'ACK',
   'EMOTE',
   'PICTIONARY_PIXEL',
+  'SCOOTER_PROGRESS',
 ]);
 
 function getPacketQos(packet: NetPacket): 0 | 1 {
@@ -264,6 +265,7 @@ export type NetPacket =
   | { type: 'HIDE_SEEK'; msg: HideSeekMsg }
   | { type: 'WORD_SYNC'; msg: WordSyncMsg }
   | { type: 'PARTY_GAME'; msg: PartyGameMsg }
+  | { type: 'SCOOTER_PROGRESS'; progress: ScooterProgressPacket }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
   | { type: 'ACK'; seq: number; msgId?: string };

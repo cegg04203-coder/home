@@ -34,6 +34,7 @@ export interface DiningHudContext {
   nearXmasTree?: boolean;
   nearGymMemory?: boolean;
   inYardSate?: boolean;
+  inRoadZone?: boolean;
 }
 
 export interface HudCallbacks {
@@ -60,6 +61,9 @@ export interface HudCallbacks {
   onOpenWordSync?: () => void;
   onOpenGamesHub?: () => void;
   onOpenSateGrill?: () => void;
+  onOpenRoadZone?: () => void;
+  onOpenScooterRace?: () => void;
+  onOpenScooterLivery?: () => void;
   onCapturePhoto?: () => void;
   onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
@@ -109,6 +113,8 @@ export class VillaHud {
   private treeDesignDockBtnEl!: HTMLButtonElement;
   private gymMemoryDockBtnEl!: HTMLButtonElement;
   private sateYardDockBtnEl!: HTMLButtonElement;
+  private roadRaceDockBtnEl!: HTMLButtonElement;
+  private roadLiveryDockBtnEl!: HTMLButtonElement;
   private heldBadgeEl!: HTMLDivElement;
   private eatHeldBtnEl!: HTMLButtonElement;
   private restoreHudBtn!: HTMLButtonElement;
@@ -159,7 +165,8 @@ export class VillaHud {
     this.root.innerHTML = `
       <div class="hud-top">
         <div class="hud-group hud-row-1">
-          <button type="button" class="hud-pill hud-floor-btn" id="hud-floor-pill" title="点击切换楼层或前往户外庭院">🏠 1F · 客厅与开放厨房</button>
+          <button type="button" class="hud-pill hud-floor-btn" id="hud-floor-pill" title="点击切换楼层或前往户外区域">🏠 1F · 客厅与开放厨房</button>
+          <button type="button" class="hud-btn hud-road-entry-btn" id="hud-road-btn" title="前往椰林海滨竞速大道与车库">🛵 ${HUD_TEXT.roadBtn()}</button>
           <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
           <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历与双人约定">📅 日历</button>
         </div>
@@ -237,6 +244,8 @@ export class VillaHud {
         <button type="button" class="dining-action-btn tree-design hidden" id="tree-design-dock-btn"></button>
         <button type="button" class="dining-action-btn gym-memory hidden" id="gym-memory-dock-btn">🃏 ${HUD_TEXT.gymMemoryBtn()}</button>
         <button type="button" class="dining-action-btn sate-yard hidden" id="sate-yard-dock-btn">🔥 ${HUD_TEXT.sateYardBtn()}</button>
+        <button type="button" class="dining-action-btn road-race hidden" id="road-race-dock-btn">🛵 ${HUD_TEXT.scooterRaceBtn()}</button>
+        <button type="button" class="dining-action-btn road-livery hidden" id="road-livery-dock-btn">🎨 ${HUD_TEXT.scooterPaintBtn()}</button>
         <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
         <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
       </div>
@@ -261,6 +270,8 @@ export class VillaHud {
     this.treeDesignDockBtnEl = this.root.querySelector('#tree-design-dock-btn')!;
     this.gymMemoryDockBtnEl = this.root.querySelector('#gym-memory-dock-btn')!;
     this.sateYardDockBtnEl = this.root.querySelector('#sate-yard-dock-btn')!;
+    this.roadRaceDockBtnEl = this.root.querySelector('#road-race-dock-btn')!;
+    this.roadLiveryDockBtnEl = this.root.querySelector('#road-livery-dock-btn')!;
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
     this.eatHeldBtnEl = this.root.querySelector('#eat-held-btn')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
@@ -273,6 +284,7 @@ export class VillaHud {
     this.joyKnob = this.root.querySelector('#joystick-knob')!;
 
     this.floorPillEl.addEventListener('click', () => this.cb.onOpenFloorSwitcher());
+    this.root.querySelector('#hud-road-btn')?.addEventListener('click', () => this.cb.onOpenRoadZone?.());
     this.root.querySelector('#hud-time-btn')!.addEventListener('click', () => this.cb.onOpenEnvControl());
     this.root.querySelector('#hud-cal-btn')!.addEventListener('click', () => this.cb.onOpenCalendar());
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
@@ -300,6 +312,8 @@ export class VillaHud {
     this.treeDesignDockBtnEl.addEventListener('click', () => this.cb.onOpenTreeDesigner());
     this.gymMemoryDockBtnEl.addEventListener('click', () => this.cb.onOpenGymMemory?.());
     this.sateYardDockBtnEl.addEventListener('click', () => this.cb.onOpenSateGrill?.());
+    this.roadRaceDockBtnEl.addEventListener('click', () => this.cb.onOpenScooterRace?.());
+    this.roadLiveryDockBtnEl.addEventListener('click', () => this.cb.onOpenScooterLivery?.());
     this.xmasUnlockBubbleEl.addEventListener('click', () => this.cb.onUnlockXmasMusic());
     this.netDiagToggleBtn.addEventListener('click', () => {
       this.netDiagExpanded = !this.netDiagExpanded;
@@ -488,19 +502,21 @@ export class VillaHud {
     const compact = window.innerWidth < 768;
     if (compact) {
       const shortName =
-        floor === 'lake'
-          ? '🌊 湖畔林地'
-          : floor === 'yard'
-            ? '🌿 庭院花房'
-            : floor === 0
-              ? '🍷 B1 酒窖'
-              : floor === 1
-                ? '🏠 1F 客厅'
-                : floor === 2
-                  ? '🌿 2F 主卧'
-                  : floor === 3
-                    ? '🌌 3F 阁楼'
-                    : `🏋️ ${tx('4F 健身泳池', '4F Gym & Kolam')}`;
+        floor === 'road'
+          ? `🛵 ${HUD_TEXT.roadBtn()}`
+          : floor === 'lake'
+            ? '🌊 湖畔林地'
+            : floor === 'yard'
+              ? '🌿 庭院花房'
+              : floor === 0
+                ? '🍷 B1 酒窖'
+                : floor === 1
+                  ? '🏠 1F 客厅'
+                  : floor === 2
+                    ? '🌿 2F 主卧'
+                    : floor === 3
+                      ? '🌌 3F 阁楼'
+                      : `🏋️ ${tx('4F 健身泳池', '4F Gym & Kolam')}`;
       const partnerTag =
         status.phase === 'connected'
           ? this.hideSeekMaskFloor
@@ -511,19 +527,21 @@ export class VillaHud {
       return;
     }
     const label =
-      floor === 'lake'
-        ? '🌊 户外 · 湖畔栈桥与萤火虫林地'
-        : floor === 'yard'
-          ? '🌿 户外 · 庭院与玻璃花房'
-          : floor === 0
-            ? '🍷 B1 · 复古红砖酒窖与秘密工坊'
-            : floor === 1
-              ? '🏠 1F · 奶油暖木客厅与开放厨房'
-              : floor === 2
-                ? '🌿 2F · 森系胡桃木主卧与书房'
-                : floor === 3
-                  ? '🌌 3F · 波西米亚星空艺术阁楼'
-                  : `🏋️ ${tx('4F · 现代健身房与悬挑阳台泳池', '4F · Gym Modern & Kolam Balkon')}`;
+      floor === 'road'
+        ? `🛵 ${tx('户外 · 椰林海滨竞速大道与车库', 'Outdoor · Jalan Pantai & Garasi')}`
+        : floor === 'lake'
+          ? '🌊 户外 · 湖畔栈桥与萤火虫林地'
+          : floor === 'yard'
+            ? '🌿 户外 · 庭院与玻璃花房'
+            : floor === 0
+              ? '🍷 B1 · 复古红砖酒窖与秘密工坊'
+              : floor === 1
+                ? '🏠 1F · 奶油暖木客厅与开放厨房'
+                : floor === 2
+                  ? '🌿 2F · 森系胡桃木主卧与书房'
+                  : floor === 3
+                    ? '🌌 3F · 波西米亚星空艺术阁楼'
+                    : `🏋️ ${tx('4F · 现代健身房与悬挑阳台泳池', '4F · Gym Modern & Kolam Balkon')}`;
     const partnerTag =
       status.phase === 'connected'
         ? this.hideSeekMaskFloor
@@ -645,6 +663,8 @@ export class VillaHud {
     this.treeDesignDockBtnEl.classList.add('hidden');
     this.gymMemoryDockBtnEl.classList.toggle('hidden', !dining?.nearGymMemory);
     this.sateYardDockBtnEl.classList.toggle('hidden', !dining?.inYardSate);
+    this.roadRaceDockBtnEl.classList.toggle('hidden', !dining?.inRoadZone);
+    this.roadLiveryDockBtnEl.classList.toggle('hidden', !dining?.inRoadZone);
   }
 
   public appendChatMessage(msg: ChatMessage): void {
@@ -693,6 +713,16 @@ export class VillaHud {
     }
     if (this.sateYardDockBtnEl) {
       this.sateYardDockBtnEl.textContent = `🔥 ${HUD_TEXT.sateYardBtn()}`;
+    }
+    if (this.roadRaceDockBtnEl) {
+      this.roadRaceDockBtnEl.textContent = `🛵 ${HUD_TEXT.scooterRaceBtn()}`;
+    }
+    if (this.roadLiveryDockBtnEl) {
+      this.roadLiveryDockBtnEl.textContent = `🎨 ${HUD_TEXT.scooterPaintBtn()}`;
+    }
+    const roadTopBtn = this.root.querySelector<HTMLButtonElement>('#hud-road-btn');
+    if (roadTopBtn) {
+      roadTopBtn.textContent = `🛵 ${HUD_TEXT.roadBtn()}`;
     }
     const hubBtn = this.root.querySelector<HTMLButtonElement>('#hud-games-hub-btn');
     if (hubBtn) {

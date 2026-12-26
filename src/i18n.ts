@@ -59,6 +59,7 @@ export function formatFloorName(floor: FloorId): string {
     4: ['4F 健身房与阳台泳池', '4F Gym & Kolam Balkon'],
     yard: ['庭院花房', 'Taman & Kaca'],
     lake: ['湖畔林地', 'Danau & Hutan'],
+    road: ['竞速大道', 'Jalan Pantai'],
   };
   const [zh, id] = map[floor] ?? map[1];
   return tx(zh, id, ' / ');
@@ -143,6 +144,9 @@ export const HUD_TEXT = {
   hideSeekBtn: () => tx('捉迷藏', 'Petak Umpet'),
   gamesHubBtn: () => tx('小游戏', 'Mini Game'),
   sateYardBtn: () => tx('烤沙爹战', 'Bakar Sate'),
+  roadBtn: () => tx('竞速大道', 'Jalan Pantai'),
+  scooterRaceBtn: () => tx('小摩托冲刺', 'Balap Motor'),
+  scooterPaintBtn: () => tx('更换涂装', 'Ganti Warna'),
 };
 
 export const PARTY_TEXT = {
@@ -215,6 +219,50 @@ export const PARTY_TEXT = {
   wcDupErr: () => tx('⚠️ 这个词本局已经用过啦！', '⚠️ Kata ini sudah dipakai!'),
   wcWrongStart: (ch: string) => tx(`❌ 必须以「${ch}」开头！`, `❌ Harus diawali "${ch}"!`),
   wcTimeout: (name: string) => tx(`⏰ ${name} 超时未接龙，扣除 1 颗心！`, `⏰ ${name} kehabisan waktu, -1 ❤️!`),
+
+  // Tabletop shared
+  exitTabletop: () => tx('↩ 退出牌桌', '↩ Keluar Meja'),
+  partnerThinking: () => tx('💭 思考中…', '💭 Berpikir…'),
+  memTabletopTitle: () => tx('🃏 面对面翻牌记忆', '🃏 Kartu Memori Tatap Muka'),
+  memNewGame: () => tx('洗牌开新局', 'Acak Baru'),
+  memPracticePartner: () => tx('练习伙伴', 'Partner Latihan'),
+
+  // 6. Bomb Grid (3x3 Blind Minefield)
+  bombTitle: () => tx('💣 九宫格盲埋雷', '💣 Tebak Bom'),
+  bombSub: () => tx('双盲秘密埋下 3 颗雷，轮流翻牌避开炸弹！', 'Tanam 3 bom diam-diam, buka kartu bergantian!'),
+  bombPhasePlant: () => tx('🕵️ 阶段一：暗中埋雷', '🕵️ Fase 1: Tanam Bom'),
+  bombPhaseFlip: () => tx('🃏 阶段二：轮流翻牌博弈', '🃏 Fase 2: Buka Kartu'),
+  bombPhaseEnd: () => tx('🏁 对局结算', '🏁 Hasil Akhir'),
+  bombConfirmBtn: () => tx('✅ 确认布置', '✅ Siap'),
+  bombConfirmedBtn: () => tx('⏳ 已就绪 · 等对方…', '⏳ Siap · Menunggu…'),
+  bombPickHint: (count: number) =>
+    tx(`请秘密点击 3 张牌埋下炸弹（已埋 ${count}/3 · 对方不可见）`, `Pilih 3 kartu untuk bom rahasia (${count}/3 · Tersembunyi)`),
+  bombModeOppOnly: () => tx('🛡️ 仅踩对方雷扣血', '🛡️ Hanya Bom Lawan'),
+  bombModeAllHurt: () => tx('💥 无差别：自雷也扣血', '💥 Semua Bom Meledak'),
+  bombOwnSafeToast: () => tx('😅 呼～这是你自己埋的雷，安全避开！', '😅 Hampir! Itu bommu sendiri, aman!'),
+  bombHitBoom: (name: string) => tx(`💥 轰！${name} 踩到炸弹，扣除 1 颗心！`, `💥 BOOM! ${name} kena bom, -1 ❤️!`),
+  bombSafePick: (name: string) => tx(`✨ ${name} 翻到安全好物！`, `✨ ${name} buka kartu aman!`),
+  bombSmirk: () => tx('😏 嘿嘿，踩中啦！', '😏 Hehe, kena deh!'),
+  bombShock: () => tx('😱 糟了！踩雷了！', '😱 Waduh! Kena bom!'),
+  bombNice: () => tx('😊 好险好险～', '😊 Aman banget~'),
+
+  // 7. Jalan Pantai & Scooter Dash
+  roadZoneTitle: () => tx('🛵 椰林海滨大道与车库', '🛵 Jalan Pantai & Garasi'),
+  roadZoneShort: () => tx('🛵 竞速大道', '🛵 Jalan Pantai'),
+  scooterTitle: () => tx('🛵 小摩托冲刺', '🛵 Balap Motor'),
+  scooterSub: () => tx('500m 椰林海滨 3 车道避障冲刺，吃沙爹攒氮气！', 'Balapan 500m di Jalan Pantai, kumpulkan Sate untuk Nitro!'),
+  scooterNitroBtn: () => tx('⚡ 氮气冲刺', '⚡ Nitro'),
+  scooterNitroCharging: (pct: number) => tx(`⚡ 氮气 ${pct}%`, `⚡ Nitro ${pct}%`),
+  scooterStartSolo: () => tx('🏁 单人冲刺出发', '🏁 Mulai Solo'),
+  scooterStart1v1: () => tx('🏁 发起 1v1 竞速', '🏁 Mulai Balap 1v1'),
+  scooterBackRoad: () => tx('↩ 返回大道', '↩ Kembali ke Jalan Pantai'),
+  scooterHintControls: () => tx('←/→ 或点击/滑动左右半屏换道 · 空格/按钮释放氮气', '←/→ atau ketuk/geser kiri-kanan · Spasi/Tombol untuk Nitro'),
+  scooterLiveryTitle: () => tx('🎨 车库小摩托涂装', '🎨 Warna Skuter Garasi'),
+  scooterLiveryCream: () => tx('奶油白', 'Putih Krim'),
+  scooterLiveryMint: () => tx('薄荷绿', 'Hijau Mint'),
+  scooterLiveryRed: () => tx('复古红', 'Merah Retro'),
+  scooterLiveryYellow: () => tx('活力黄', 'Kuning Cerah'),
+  scooterLiveryBlue: () => tx('海风蓝', 'Biru Pantai'),
 };
 
 export const HS_TEXT = {

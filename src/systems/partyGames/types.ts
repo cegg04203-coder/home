@@ -1,4 +1,14 @@
-export type PartyGameId = 'snakes' | 'gobblet' | 'wyr' | 'sate' | 'wordchain';
+import type {
+  CharacterId,
+  CostumeId,
+  EmoteId,
+  OutfitParts,
+  PlayerState,
+  ScooterLiveryId,
+  WorldSyncState,
+} from '../../types';
+
+export type PartyGameId = 'snakes' | 'gobblet' | 'wyr' | 'sate' | 'wordchain' | 'bombgrid' | 'scooter';
 export type PartySlot = 'host' | 'guest';
 
 export type SnakesBoardSize = 6 | 8;
@@ -195,7 +205,92 @@ export type PartyGameMsg =
       winner: PartySlot | null;
     }
   | { game: 'wordchain'; k: 'sync_req'; gameId: string }
-  | { game: 'wordchain'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'wordchain'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 6. Bomb Grid (3x3 Blind Minefield, anti-cheat isolated) ===
+  | {
+      game: 'bombgrid';
+      k: 'start';
+      gameId: string;
+      firstTurn: PartySlot;
+      friendlyFire: boolean;
+      starterName: string;
+    }
+  | {
+      game: 'bombgrid';
+      k: 'mode';
+      gameId: string;
+      friendlyFire: boolean;
+    }
+  | {
+      game: 'bombgrid';
+      k: 'ready';
+      gameId: string;
+      slot: PartySlot;
+      ready: boolean;
+      senderName: string;
+    }
+  | {
+      game: 'bombgrid';
+      k: 'flip_req';
+      gameId: string;
+      seq: number;
+      slot: PartySlot;
+      cell: number;
+      actorHasBomb: boolean;
+      senderName: string;
+    }
+  | {
+      game: 'bombgrid';
+      k: 'flip_res';
+      gameId: string;
+      seq: number;
+      actorSlot: PartySlot;
+      cell: number;
+      hitOpponentBomb: boolean;
+      hitOwnBomb: boolean;
+      responderSlot: PartySlot;
+    }
+  | {
+      game: 'bombgrid';
+      k: 'reveal_all';
+      gameId: string;
+      slot: PartySlot;
+      bombs: number[];
+    }
+  | { game: 'bombgrid'; k: 'sync_req'; gameId: string; slot: PartySlot }
+  | { game: 'bombgrid'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 7. Scooter Dash (3-Lane 500m Coastal Race) ===
+  | {
+      game: 'scooter';
+      k: 'start';
+      gameId: string;
+      seed: number;
+      startedAt: number;
+      starterName: string;
+      livery: ScooterLiveryId;
+    }
+  | {
+      game: 'scooter';
+      k: 'finish';
+      gameId: string;
+      slot: PartySlot;
+      elapsedMs: number;
+      senderName: string;
+      livery: ScooterLiveryId;
+    }
+  | { game: 'scooter'; k: 'sync_req'; gameId: string }
+  | { game: 'scooter'; k: 'exit'; gameId: string | null; byName: string };
+
+export interface ScooterProgressPacket {
+  gameId: string;
+  slot: PartySlot;
+  distance: number;
+  lane: number;
+  boosting: boolean;
+  livery: ScooterLiveryId;
+}
 
 export interface PartyGameHooks {
   getRole: () => 'solo' | 'host' | 'guest';
@@ -204,12 +299,25 @@ export interface PartyGameHooks {
   isSessionLive: () => boolean;
   getLocalName: () => string;
   getPartnerName: () => string;
+  getLocalPlayer?: () => PlayerState;
+  getRemotePlayer?: () => PlayerState | null;
+  getWorld?: () => WorldSyncState;
+  getPreviewSpriteCanvas?: (character: CharacterId, costume: CostumeId, parts?: OutfitParts) => HTMLCanvasElement;
+  onEmote?: (emote: EmoteId) => void;
   sendPacket: (msg: PartyGameMsg) => void;
+  sendScooterProgress?: (pkt: ScooterProgressPacket) => void;
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
   onPlayComboChord: (combo: number) => void;
   onPlayLowThud: () => void;
+  onPlayBombExplosion?: () => void;
+  onPlayScooterLaneWhoosh?: () => void;
+  onPlaySatePickup?: () => void;
+  onPlayNitroBoost?: () => void;
+  onPlayScooterCrash?: (kind: 'puddle' | 'hard') => void;
+  onSetScooterEngine?: (active: boolean, speedRatio?: number, boosting?: boolean) => void;
   onPlayCelebration: () => void;
   onCelebrationBurst: () => void;
   onSystemChat: (text: string, celebration?: boolean) => void;
+  onExitToRoad?: () => void;
 }

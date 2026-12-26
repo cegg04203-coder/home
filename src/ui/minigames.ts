@@ -1,14 +1,21 @@
 import type {
+  CharacterId,
+  CostumeId,
+  EmoteId,
   GomokuState,
   MemoryCardItem,
   MemoryGameState,
   MemoryGridSize,
+  OutfitParts,
   Painting,
   PictionaryState,
+  PlayerState,
+  WorldSyncState,
 } from '../types';
 import { PICTIONARY_WORDS } from '../data/pictionaryWords';
-import { MEMORY_DECKS, renderMemoryCardIconHtml } from '../data/memoryDecks';
+import { MEMORY_DECKS } from '../data/memoryDecks';
 import type { MemoryThemeId } from '../types';
+import { MemoryTabletopView } from './memoryTabletopView';
 import { getSynonymsForWord } from '../systems/pictionaryJudge';
 
 export const PIXEL_PALETTE = [
@@ -179,6 +186,10 @@ export function floodFill32(pixels: string[], startX: number, startY: number, ne
 export interface MiniGamesModalHooks {
   getRole: () => 'solo' | 'host' | 'guest';
   getLocalName: () => string;
+  getLocalPlayer: () => PlayerState;
+  getRemotePlayer: () => PlayerState | null;
+  getWorld: () => WorldSyncState;
+  getPreviewSpriteCanvas: (character: CharacterId, costume: CostumeId, parts?: OutfitParts) => HTMLCanvasElement;
   isChristmasActive: () => boolean;
   getGomoku: () => GomokuState;
   getPictionary: () => PictionaryState;
@@ -189,6 +200,7 @@ export interface MiniGamesModalHooks {
   onMemoryChange: (next: MemoryGameState) => void;
   onMemoryFlip?: (index: number, seq: number, round: number, role: 'host' | 'guest') => void;
   onMemoryLocalSync?: (next: MemoryGameState) => void;
+  onEmote: (emote: EmoteId) => void;
   onSendChatGuess: (text: string) => void;
   onBroadcastSystemHint: (hintText: string) => void;
   onCollectPainting: (painting: Painting) => void;
@@ -198,6 +210,7 @@ export interface MiniGamesModalHooks {
   onPlayCelebration: () => void;
   onOpenWordSync?: () => void;
   onOpenPartyHub?: () => void;
+  onOpenBombGrid?: () => void;
 }
 
 export class MiniGamesModal {
@@ -235,23 +248,8 @@ export class MiniGamesModal {
   private lastCell: { x: number; y: number } | null = null;
   private timerInterval: number | null = null;
 
-  // Memory Cards elements & smooth 3D DOM reconciliation state
-  private memHudEl!: HTMLDivElement;
-  private memTableWrap!: HTMLDivElement;
-  private memBoardEl!: HTMLDivElement;
-  private memWinBannerEl!: HTMLDivElement;
-  private memThemeSelect!: HTMLSelectElement;
-  private memGridSelect!: HTMLSelectElement;
-  private memModeSelect!: HTMLSelectElement;
-  private memBoardSignature = '';
-  private memMismatchTimer: number | null = null;
-  private memReviewTimer: number | null = null;
-  private memRemoteFlipPair: { round: number; indices: number[]; shownAt: number } | null = null;
-  private memPendingTurnChange: MemoryGameState | null = null;
-  private memLastRemoteFlipSeq = 0;
-  private seenMatchAt = 0;
-  private vanishedUids = new Set<number>();
-  private vanishingUids = new Set<number>();
+  // 1st-Person Face-to-Face Memory Tabletop View
+  private memoryTabletop!: MemoryTabletopView;
 
   constructor(hooks: MiniGamesModalHooks) {
     this.hooks = hooks;
@@ -260,6 +258,25 @@ export class MiniGamesModal {
     this.overlay.id = 'minigames-modal';
     this.buildDom();
     document.body.appendChild(this.overlay);
+
+    this.memoryTabletop = new MemoryTabletopView({
+      getRole: () => this.hooks.getRole(),
+      getLocalPlayer: () => this.hooks.getLocalPlayer(),
+      getRemotePlayer: () => this.hooks.getRemotePlayer(),
+      getWorld: () => this.hooks.getWorld(),
+      getPreviewSpriteCanvas: (c, cs, p) => this.hooks.getPreviewSpriteCanvas(c, cs, p),
+      getMemory: () => this.hooks.getMemory(),
+      createFreshGame: (theme, gridSize, turnMode, round) =>
+        createMemoryGame(theme, gridSize, turnMode, round),
+      onMemoryChange: (next) => this.hooks.onMemoryChange(next),
+      onMemoryFlip: (idx, seq, round, role) => this.hooks.onMemoryFlip?.(idx, seq, round, role),
+      onMemoryLocalSync: (next) => this.hooks.onMemoryLocalSync?.(next),
+      onEmote: (em) => this.hooks.onEmote(em),
+      onToast: (msg) => this.hooks.onToast(msg),
+      onPlayPop: (pitch) => this.hooks.onPlayPop(pitch),
+      onPlayComboChord: (combo) => this.hooks.onPlayComboChord?.(combo),
+      onPlayCelebration: () => this.hooks.onPlayCelebration(),
+    });
   }
 
   private buildDom(): void {
@@ -269,7 +286,8 @@ export class MiniGamesModal {
           <div class="modal-tabs" style="flex-wrap:wrap;">
             <button type="button" class="tab-btn active" data-tab="gomoku">⚫ 五子棋</button>
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
-            <button type="button" class="tab-btn" data-tab="memory">🃏 翻牌记忆卡片</button>
+            <button type="button" class="tab-btn" data-tab="memory">🃏 面对面翻牌记忆</button>
+            <button type="button" class="tab-btn" id="mg-open-bombgrid">💣 九宫格盲埋雷</button>
             <button type="button" class="tab-btn ws-tab-launch" id="mg-open-wordsync">🧠 心电感应</button>
             <button type="button" class="tab-btn pg-tab-launch" id="mg-open-party-hub">🎮 更多 1v1</button>
           </div>
@@ -354,40 +372,12 @@ export class MiniGamesModal {
           </div>
         </div>
 
-        <!-- === TAB 3: COZY 3D MEMORY CARDS === -->
+        <!-- === TAB 3: COZY 3D MEMORY CARDS (launches full-screen face-to-face tabletop view) === -->
         <div class="tab-panel hidden" data-panel="memory">
-          <div class="memory-controls-bar">
-            <div class="memory-ctrl-group">
-              <select id="mem-theme-select" class="cal-select" title="主题卡组">
-                <option value="chinese_culture">🏮 中国文化主题（10对）</option>
-                <option value="indonesian_culture">🌺 印尼文化主题（10对）</option>
-                <option value="bakery">🍰 暖木烘焙与下午茶</option>
-                <option value="pets">🐱 萌宠与治愈小动物</option>
-                <option value="botanical">🌿 玻璃花房与森系植物</option>
-                <option value="villa">🛋️ 暖木别墅日常好物</option>
-                <option value="camping">🌌 星空露营与森林探险</option>
-                <option value="gym">💪 健身房（Gym Theme）</option>
-              </select>
-              <select id="mem-grid-select" class="cal-select" title="棋盘规格">
-                <option value="4x6">4×6（24张 · 12对）</option>
-                <option value="5x6" selected>5×6（30张 · 15对 · 默认）</option>
-                <option value="6x6">6×6（36张 · 18对 · 挑战）</option>
-              </select>
-              <select id="mem-mode-select" class="cal-select" title="回合规则">
-                <option value="bonus_turn">✨ 配对奖励连翻</option>
-                <option value="alternate">🔄 固定轮流翻牌</option>
-              </select>
-            </div>
-            <button type="button" class="btn-primary" id="mem-new-game" style="padding:6px 12px; font-size:12.5px;">🃏 洗牌开新局</button>
+          <div style="text-align:center; padding:24px 12px;">
+            <p style="margin-bottom:14px; font-weight:700; color:#4b2e1e;">🃏 翻牌记忆已升级为第一人称面对面复古绒布牌桌视角！</p>
+            <button type="button" class="btn-primary" id="mem-launch-tabletop">🃏 入座牌桌开始翻牌</button>
           </div>
-
-          <div class="memory-hud-strip" id="mem-hud-strip"></div>
-
-          <div class="memory-table-wrap" id="mem-table-wrap">
-            <div class="memory-board-grid grid-5x6" id="mem-board-grid"></div>
-          </div>
-
-          <div class="memory-win-banner hidden" id="mem-win-banner"></div>
         </div>
       </div>
     `;
@@ -403,6 +393,10 @@ export class MiniGamesModal {
         const tab = btn.dataset.tab as 'gomoku' | 'pictionary' | 'memory';
         this.switchTab(tab);
       });
+    });
+    this.overlay.querySelector('#mg-open-bombgrid')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenBombGrid?.();
     });
     this.overlay.querySelector('#mg-open-wordsync')?.addEventListener('click', () => {
       this.close();
@@ -624,51 +618,9 @@ export class MiniGamesModal {
       this.hooks.onPictionaryChange({ ...pic, lastSavedId: painting.id });
     });
 
-    // === Memory Cards wiring ===
-    this.memHudEl = this.overlay.querySelector('#mem-hud-strip') as HTMLDivElement;
-    this.memTableWrap = this.overlay.querySelector('#mem-table-wrap') as HTMLDivElement;
-    this.memBoardEl = this.overlay.querySelector('#mem-board-grid') as HTMLDivElement;
-    this.memWinBannerEl = this.overlay.querySelector('#mem-win-banner') as HTMLDivElement;
-    this.memThemeSelect = this.overlay.querySelector('#mem-theme-select') as HTMLSelectElement;
-    this.memGridSelect = this.overlay.querySelector('#mem-grid-select') as HTMLSelectElement;
-    this.memModeSelect = this.overlay.querySelector('#mem-mode-select') as HTMLSelectElement;
-
-    const startNewMemory = () => {
-      const role = this.hooks.getRole();
-      if (role === 'guest') {
-        this.hooks.onToast('联机模式下由房主洗牌发牌，同步保证双方牌面完全一致～');
-        this.renderMemory();
-        return;
-      }
-      if (this.memMismatchTimer !== null) {
-        clearTimeout(this.memMismatchTimer);
-        this.memMismatchTimer = null;
-      }
-      this.clearMemoryReviewState();
-      const prev = this.hooks.getMemory();
-      const theme = this.memThemeSelect.value as MemoryThemeId;
-      const gridSize = this.memGridSelect.value as MemoryGridSize;
-      const turnMode = this.memModeSelect.value as 'bonus_turn' | 'alternate';
-      const next = createMemoryGame(theme, gridSize, turnMode, prev.round + 1);
-      this.hooks.onPlayPop(640);
-      this.hooks.onMemoryChange(next);
-    };
-
-    this.overlay.querySelector('#mem-new-game')!.addEventListener('click', startNewMemory);
-    this.memThemeSelect.addEventListener('change', startNewMemory);
-    this.memGridSelect.addEventListener('change', startNewMemory);
-    this.memModeSelect.addEventListener('change', () => {
-      const role = this.hooks.getRole();
-      if (role === 'guest') {
-        this.hooks.onToast('由房主切换回合模式～');
-        this.renderMemory();
-        return;
-      }
-      const cur = this.hooks.getMemory();
-      this.hooks.onMemoryChange({
-        ...cur,
-        turnMode: this.memModeSelect.value as 'bonus_turn' | 'alternate',
-      });
+    // === Memory Cards tabletop launch wiring ===
+    this.overlay.querySelector('#mem-launch-tabletop')?.addEventListener('click', () => {
+      this.open('memory');
     });
   }
 
@@ -755,6 +707,11 @@ export class MiniGamesModal {
   }
 
   public switchTab(tab: 'gomoku' | 'pictionary' | 'memory'): void {
+    if (tab === 'memory') {
+      this.closeModalOnly();
+      this.memoryTabletop.open();
+      return;
+    }
     this.activeTab = tab;
     this.overlay.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
@@ -766,7 +723,13 @@ export class MiniGamesModal {
   }
 
   public open(tab?: 'gomoku' | 'pictionary' | 'memory'): void {
+    if (tab === 'memory' || (!tab && this.activeTab === 'memory')) {
+      this.closeModalOnly();
+      this.memoryTabletop.open();
+      return;
+    }
     if (tab) this.activeTab = tab;
+    this.memoryTabletop.close();
     this.isOpen = true;
     this.overlay.classList.remove('hidden');
     this.switchTab(this.activeTab);
@@ -776,26 +739,11 @@ export class MiniGamesModal {
 
   /** Directly launch Memory Cards with a specific theme (e.g., 4F Gym Theme shortcut) */
   public openMemoryWithTheme(theme: MemoryThemeId): void {
-    const cur = this.hooks.getMemory();
-    const role = this.hooks.getRole();
-    if (cur.theme !== theme || cur.phase === 'finished') {
-      if (role !== 'guest') {
-        if (this.memMismatchTimer !== null) {
-          clearTimeout(this.memMismatchTimer);
-          this.memMismatchTimer = null;
-        }
-        this.clearMemoryReviewState();
-        const next = createMemoryGame(theme, cur.gridSize, cur.turnMode, cur.round + 1);
-        this.hooks.onPlayPop(680);
-        this.hooks.onMemoryChange(next);
-      } else {
-        this.hooks.onToast('💪 已打开翻牌记忆游戏，联机时由房主切换「健身房主题」牌组～');
-      }
-    }
-    this.open('memory');
+    this.closeModalOnly();
+    this.memoryTabletop.openWithTheme(theme);
   }
 
-  public close(): void {
+  private closeModalOnly(): void {
     this.isOpen = false;
     this.overlay.classList.add('hidden');
     if (this.timerInterval) {
@@ -804,15 +752,23 @@ export class MiniGamesModal {
     }
   }
 
+  public close(): void {
+    this.closeModalOnly();
+    this.memoryTabletop.close();
+  }
+
   public get openState(): boolean {
-    return this.isOpen;
+    return this.isOpen || this.memoryTabletop.openState;
   }
 
   public refresh(): void {
+    if (this.memoryTabletop.openState) {
+      this.memoryTabletop.refreshLanguageLabels();
+      this.memoryTabletop.render();
+    }
     if (!this.isOpen) return;
     this.renderGomoku();
     this.renderPictionary();
-    this.renderMemory();
   }
 
   // ==================== GOMOKU ====================
@@ -1112,475 +1068,14 @@ export class MiniGamesModal {
       : '🖼️ 一键收藏挂上二楼相框墙';
   }
 
-  // ==================== COZY 3D MEMORY CARDS ====================
+  // ==================== COZY 3D MEMORY CARDS (DELEGATED TO FACE-TO-FACE TABLETOP) ====================
 
-  private static readonly REMOTE_FLIP_REVIEW_MS = 900;
-
-  private clearMemoryReviewState(): void {
-    if (this.memReviewTimer !== null) {
-      clearTimeout(this.memReviewTimer);
-      this.memReviewTimer = null;
-    }
-    this.memRemoteFlipPair = null;
-    this.memPendingTurnChange = null;
-  }
-
-  /** 对端每次翻牌事件（QoS 1）：即时在本端翻开对应卡片并记录展示时间，确保可见翻牌过程 */
   public handleRemoteMemoryFlip(index: number, seq: number, round: number, fromRole: 'host' | 'guest'): void {
-    const m = this.hooks.getMemory();
-    if (m.round !== round || m.phase !== 'playing') return;
-    if (fromRole === this.hooks.getRole()) return;
-    if (seq <= this.memLastRemoteFlipSeq) return;
-    const card = m.cards[index];
-    if (!card || card.matched) return;
-
-    this.memLastRemoteFlipSeq = seq;
-    const nextCards = m.cards.map((c, i) => (i === index ? { ...c, flipped: true } : c));
-    const nextRevealed = m.revealedIndices.includes(index) ? m.revealedIndices : [...m.revealedIndices, index].slice(-2);
-
-    const prevPair = this.memRemoteFlipPair;
-    if (prevPair && prevPair.round === round && prevPair.indices.length === 1 && prevPair.indices[0] !== index) {
-      this.memRemoteFlipPair = { round, indices: [prevPair.indices[0], index], shownAt: Date.now() };
-    } else {
-      this.memRemoteFlipPair = { round, indices: [index], shownAt: Date.now() };
-    }
-
-    this.hooks.onPlayPop(540 + nextRevealed.length * 80);
-    this.hooks.onMemoryLocalSync?.({
-      ...m,
-      cards: nextCards,
-      revealedIndices: nextRevealed,
-      flipSeq: Math.max(m.flipSeq ?? 0, seq),
-    });
-    this.renderMemory();
+    this.memoryTabletop.handleRemoteFlip(index, seq, round, fromRole);
   }
 
-  /** 对端状态同步：在切换回己方回合（turnChange）前，强制保留对方翻开的两张牌展示至少 900ms */
   public handleRemoteMemoryUpdate(incoming: MemoryGameState): void {
-    const current = this.hooks.getMemory();
-    const localRole = this.hooks.getRole();
-
-    if (incoming.round !== current.round) {
-      this.clearMemoryReviewState();
-      this.memLastRemoteFlipSeq = incoming.flipSeq ?? 0;
-      this.hooks.onMemoryLocalSync?.(incoming);
-      this.renderMemory();
-      return;
-    }
-
-    if (typeof incoming.flipSeq === 'number') {
-      this.memLastRemoteFlipSeq = Math.max(this.memLastRemoteFlipSeq, incoming.flipSeq);
-    }
-
-    // 对方翻开第 2 张且未配对：记录双牌完整可见的时间戳
-    if (incoming.revealedIndices.length === 2 && localRole !== 'solo' && incoming.turnRole !== localRole) {
-      if (this.memReviewTimer !== null) {
-        clearTimeout(this.memReviewTimer);
-        this.memReviewTimer = null;
-      }
-      this.memPendingTurnChange = null;
-      const prev = this.memRemoteFlipPair;
-      const samePair =
-        prev &&
-        prev.round === incoming.round &&
-        prev.indices.length === 2 &&
-        prev.indices.every((idx) => incoming.revealedIndices.includes(idx));
-      this.memRemoteFlipPair = {
-        round: incoming.round,
-        indices: [...incoming.revealedIndices],
-        shownAt: samePair ? prev.shownAt : Date.now(),
-      };
-      this.hooks.onMemoryLocalSync?.(incoming);
-      this.renderMemory();
-      return;
-    }
-
-    // 检测到对方未配对后切换回己方回合（turnChange）
-    const isMismatchTurnChange =
-      localRole !== 'solo' &&
-      incoming.phase === 'playing' &&
-      incoming.turnRole === localRole &&
-      incoming.revealedIndices.length === 0 &&
-      incoming.lastMatchedAt === current.lastMatchedAt &&
-      (current.turnRole !== localRole || this.memRemoteFlipPair !== null || (incoming.lastMismatchIndices?.length ?? 0) === 2);
-
-    if (isMismatchTurnChange) {
-      const pairFromTracked =
-        this.memRemoteFlipPair && this.memRemoteFlipPair.round === incoming.round && this.memRemoteFlipPair.indices.length === 2
-          ? this.memRemoteFlipPair
-          : null;
-      const fallbackIndices =
-        current.revealedIndices.length === 2
-          ? current.revealedIndices
-          : incoming.lastMismatchIndices && incoming.lastMismatchIndices.length === 2
-            ? incoming.lastMismatchIndices
-            : null;
-      const reviewIndices = pairFromTracked?.indices ?? fallbackIndices;
-
-      if (reviewIndices && reviewIndices.length === 2) {
-        const shownAt = pairFromTracked ? pairFromTracked.shownAt : Date.now();
-        const elapsed = Date.now() - shownAt;
-        const waitMs = MiniGamesModal.REMOTE_FLIP_REVIEW_MS - elapsed;
-        if (waitMs > 40) {
-          this.memRemoteFlipPair = { round: incoming.round, indices: [...reviewIndices], shownAt };
-          this.memPendingTurnChange = incoming;
-          const [a, b] = reviewIndices;
-          const previewCards = incoming.cards.map((c, i) =>
-            i === a || i === b ? { ...c, flipped: true } : c
-          );
-          const opponentRole: 'host' | 'guest' = localRole === 'host' ? 'guest' : 'host';
-          this.hooks.onMemoryLocalSync?.({
-            ...incoming,
-            cards: previewCards,
-            revealedIndices: [a, b],
-            turnRole: opponentRole,
-            lockUntil: Date.now() + waitMs,
-          });
-          this.renderMemory();
-          if (this.memReviewTimer !== null) clearTimeout(this.memReviewTimer);
-          this.memReviewTimer = window.setTimeout(() => {
-            this.memReviewTimer = null;
-            const pending = this.memPendingTurnChange;
-            this.memPendingTurnChange = null;
-            this.memRemoteFlipPair = null;
-            if (pending && this.hooks.getMemory().round === pending.round) {
-              this.hooks.onMemoryLocalSync?.(pending);
-              this.renderMemory();
-            }
-          }, waitMs);
-          return;
-        }
-      }
-      this.clearMemoryReviewState();
-    } else if (incoming.revealedIndices.length === 1 && localRole !== 'solo' && incoming.turnRole !== localRole) {
-      this.memRemoteFlipPair = { round: incoming.round, indices: [...incoming.revealedIndices], shownAt: Date.now() };
-    } else if (incoming.lastMatchedAt > current.lastMatchedAt || incoming.phase === 'finished') {
-      this.clearMemoryReviewState();
-    }
-
-    this.hooks.onMemoryLocalSync?.(incoming);
-    this.renderMemory();
-  }
-
-  private canFlipMemoryCard(): boolean {
-    if (this.memPendingTurnChange !== null) return false;
-    const m = this.hooks.getMemory();
-    if (m.phase !== 'playing') return false;
-    if (Date.now() < m.lockUntil) return false;
-    if (m.revealedIndices.length >= 2) return false;
-    const role = this.hooks.getRole();
-    if (role === 'solo') return true;
-    return m.turnRole === role;
-  }
-
-  private handleMemoryCardClick(index: number): void {
-    const m = this.hooks.getMemory();
-    if (!this.canFlipMemoryCard()) {
-      const role = this.hooks.getRole();
-      if (role !== 'solo' && m.turnRole !== role && m.phase === 'playing') {
-        this.hooks.onToast('现在是伙伴的翻牌回合，稍等一下哦～');
-      }
-      return;
-    }
-    const card = m.cards[index];
-    if (!card || card.flipped || card.matched) return;
-
-    const nextSeq = (m.flipSeq ?? 0) + 1;
-    const role = this.hooks.getRole();
-    if (role === 'host' || role === 'guest') {
-      this.hooks.onMemoryFlip?.(index, nextSeq, m.round, role);
-    }
-
-    const nextCards = m.cards.map((c, i) => (i === index ? { ...c, flipped: true } : c));
-    const nextRevealed = [...m.revealedIndices, index];
-    this.hooks.onPlayPop(540 + nextRevealed.length * 80);
-
-    if (nextRevealed.length < 2) {
-      this.hooks.onMemoryChange({
-        ...m,
-        cards: nextCards,
-        revealedIndices: nextRevealed,
-        flipSeq: nextSeq,
-        lastMismatchIndices: undefined,
-      });
-      return;
-    }
-
-    // Two cards flipped -> evaluate match!
-    const [idxA, idxB] = nextRevealed;
-    const cardA = nextCards[idxA];
-    const cardB = nextCards[idxB];
-    const scorerRole: 'host' | 'guest' = role === 'guest' ? 'guest' : 'host';
-    const nextMoves = m.moves + 1;
-
-    if (cardA.pairKey === cardB.pairKey) {
-      const nowMatched = Date.now();
-      const matchedCards = nextCards.map((c, i) =>
-        i === idxA || i === idxB
-          ? { ...c, flipped: true, matched: true, matchedAt: nowMatched, matchedBy: role }
-          : c
-      );
-      const nextCombo = m.combo + 1;
-      const nextMaxCombo = Math.max(m.maxCombo, nextCombo);
-      const nextScores = {
-        host: m.scores.host + (scorerRole === 'host' ? 1 : 0),
-        guest: m.scores.guest + (scorerRole === 'guest' ? 1 : 0),
-      };
-      const allMatched = matchedCards.every((c) => c.matched);
-      const nextTurn: 'host' | 'guest' =
-        m.turnMode === 'bonus_turn'
-          ? m.turnRole
-          : m.turnRole === 'host'
-            ? 'guest'
-            : 'host';
-
-      if (this.hooks.onPlayComboChord) {
-        this.hooks.onPlayComboChord(nextCombo);
-      } else {
-        this.hooks.onPlayPop(680 + Math.min(4, nextCombo) * 70);
-      }
-      if (allMatched) {
-        this.hooks.onPlayCelebration();
-      }
-
-      this.hooks.onMemoryChange({
-        ...m,
-        cards: matchedCards,
-        revealedIndices: [],
-        turnRole: nextTurn,
-        scores: nextScores,
-        combo: nextCombo,
-        maxCombo: nextMaxCombo,
-        moves: nextMoves,
-        lastMatchedName: '',
-        lastMatchedIcon: cardA.icon,
-        lastMatchedAt: nowMatched,
-        phase: allMatched ? 'finished' : 'playing',
-        flipSeq: nextSeq,
-        lastMismatchIndices: undefined,
-      });
-    } else {
-      // Mismatch -> show both for 950ms so both peers see what was flipped, then flip back!
-      const lockUntil = Date.now() + 950;
-      this.hooks.onMemoryChange({
-        ...m,
-        cards: nextCards,
-        revealedIndices: nextRevealed,
-        moves: nextMoves,
-        combo: 0,
-        lockUntil,
-        flipSeq: nextSeq,
-        lastMismatchIndices: undefined,
-      });
-
-      if (this.memMismatchTimer !== null) clearTimeout(this.memMismatchTimer);
-      this.memMismatchTimer = window.setTimeout(() => {
-        this.memMismatchTimer = null;
-        const latest = this.hooks.getMemory();
-        if (latest.revealedIndices.length !== 2) return;
-        const [a, b] = latest.revealedIndices;
-        const resetCards = latest.cards.map((c, i) =>
-          i === a || i === b ? { ...c, flipped: false } : c
-        );
-        const nextTurn: 'host' | 'guest' = latest.turnRole === 'host' ? 'guest' : 'host';
-        this.hooks.onMemoryChange({
-          ...latest,
-          cards: resetCards,
-          revealedIndices: [],
-          turnRole: nextTurn,
-          lockUntil: 0,
-          flipSeq: (latest.flipSeq ?? nextSeq) + 1,
-          lastMismatchIndices: [a, b],
-        });
-      }, 950);
-    }
-  }
-
-  private spawnGoldDust(cardIcon: string, combo: number): void {
-    // Escalating combo floating text (Combo x2! / x3!! / x4 MAX!)
-    const toast = document.createElement('div');
-    toast.className = `mem-gold-toast${combo >= 3 ? ' combo-high' : combo >= 2 ? ' combo-mid' : ''}`;
-    if (combo >= 4) {
-      toast.textContent = `🔥 ${cardIcon} Combo x${combo} MAX! ✨`;
-    } else if (combo === 3) {
-      toast.textContent = `🔥 ${cardIcon} Combo x3!!`;
-    } else if (combo === 2) {
-      toast.textContent = `✨ ${cardIcon} Combo x2!`;
-    } else {
-      toast.textContent = `✨ ${cardIcon} 配对成功!`;
-    }
-    this.memTableWrap.appendChild(toast);
-    window.setTimeout(() => toast.remove(), 1150);
-
-    // Warm golden border glow flash when combo >= 3
-    if (combo >= 3) {
-      this.memTableWrap.classList.remove('combo-glow');
-      void this.memTableWrap.offsetWidth;
-      this.memTableWrap.classList.add('combo-glow');
-      window.setTimeout(() => this.memTableWrap.classList.remove('combo-glow'), 920);
-    }
-
-    // Warm gold + colorful confetti sparks scaling with combo!
-    const rect = this.memTableWrap.getBoundingClientRect();
-    const cx = rect.width * 0.5;
-    const cy = rect.height * 0.5;
-    const sparkCount = Math.min(28, 12 + combo * 4);
-    const palette = ['#ffd86b', '#ff9e64', '#f76b8a', '#7bd389', '#70c1ff', '#ffeaa7'];
-    for (let i = 0; i < sparkCount; i++) {
-      const spark = document.createElement('span');
-      spark.className = `mem-gold-spark${combo >= 2 ? ' confetti' : ''}`;
-      const angle = (Math.PI * 2 * i) / sparkCount + Math.random() * 0.35;
-      const dist = 46 + Math.random() * (68 + combo * 14);
-      spark.style.left = `${cx}px`;
-      spark.style.top = `${cy}px`;
-      spark.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
-      spark.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
-      if (combo >= 2) {
-        spark.style.background = palette[i % palette.length];
-      }
-      this.memTableWrap.appendChild(spark);
-      window.setTimeout(() => spark.remove(), 920);
-    }
-  }
-
-  private renderMemory(): void {
-    const m = this.hooks.getMemory();
-    const role = this.hooks.getRole();
-    const deck = MEMORY_DECKS[m.theme] ?? MEMORY_DECKS.villa;
-
-    // Sync select values without triggering events
-    if (this.memThemeSelect.value !== m.theme) this.memThemeSelect.value = m.theme;
-    if (this.memGridSelect.value !== m.gridSize) this.memGridSelect.value = m.gridSize;
-    if (this.memModeSelect.value !== m.turnMode) this.memModeSelect.value = m.turnMode;
-
-    // Only rebuild card DOM when a fresh deck / layout / round starts -> preserves smooth 3D rotateY & vanish transitions!
-    const sig = `${m.round}:${m.theme}:${m.gridSize}:${m.cards.map((c) => c.uid).join(',')}`;
-    if (sig !== this.memBoardSignature) {
-      this.memBoardSignature = sig;
-      this.vanishedUids.clear();
-      this.vanishingUids.clear();
-      const gridCls = m.cards.length === 20 ? 'grid-4x5' : `grid-${m.gridSize}`;
-      this.memBoardEl.className = `memory-board-grid ${gridCls}`;
-      this.memBoardEl.innerHTML = '';
-
-      m.cards.forEach((card, idx) => {
-        const slot = document.createElement('button');
-        slot.type = 'button';
-        slot.className = 'mem-card-slot';
-        slot.dataset.idx = String(idx);
-        const visualHtml = renderMemoryCardIconHtml(card.pairKey, card.icon);
-        const backEmblem =
-          deck.id === 'chinese_culture'
-            ? '🏮'
-            : deck.id === 'indonesian_culture'
-              ? '🌺'
-              : deck.id === 'gym'
-                ? '💪'
-                : '✦';
-        slot.innerHTML = `
-          <div class="mem-card-inner">
-            <div class="mem-card-face mem-card-back" style="background:${deck.backBg};">
-              <span class="mem-back-emblem">${backEmblem}</span>
-            </div>
-            <div class="mem-card-face mem-card-front pure-icon" style="border-color:${card.accent};">
-              <span class="mem-card-icon">${visualHtml}</span>
-            </div>
-          </div>
-        `;
-        slot.addEventListener('click', () => this.handleMemoryCardClick(idx));
-        this.memBoardEl.appendChild(slot);
-
-        // Pre-matched cards loaded from snapshot immediately stay empty placeholders
-        if (card.matched) {
-          this.vanishedUids.add(card.uid);
-        }
-      });
-    }
-
-    // Reconcile flipped / matched / vanishing / vanished (empty slot placeholder!) cleanly in-place
-    const canAct = this.canFlipMemoryCard();
-    const slots = this.memBoardEl.querySelectorAll<HTMLButtonElement>('.mem-card-slot');
-    m.cards.forEach((card, idx) => {
-      const slot = slots[idx];
-      if (!slot) return;
-      slot.classList.toggle('flipped', card.flipped);
-      slot.classList.toggle('matched', card.matched);
-      slot.classList.toggle('locked', !canAct && !card.flipped && !card.matched);
-
-      if (card.matched) {
-        if (!this.vanishedUids.has(card.uid) && !this.vanishingUids.has(card.uid)) {
-          this.vanishingUids.add(card.uid);
-          slot.classList.add('combo-pop', 'vanishing');
-          slot.disabled = true;
-          const capturedSig = this.memBoardSignature;
-          const uid = card.uid;
-          window.setTimeout(() => {
-            if (this.memBoardSignature !== capturedSig) return;
-            this.vanishingUids.delete(uid);
-            this.vanishedUids.add(uid);
-            slot.classList.remove('combo-pop', 'vanishing');
-            slot.classList.add('vanished');
-            slot.setAttribute('aria-hidden', 'true');
-          }, 520);
-        } else if (this.vanishedUids.has(card.uid)) {
-          slot.classList.remove('combo-pop', 'vanishing');
-          slot.classList.add('vanished');
-          slot.disabled = true;
-          slot.setAttribute('aria-hidden', 'true');
-        }
-      } else {
-        slot.classList.remove('combo-pop', 'vanishing', 'vanished');
-        slot.disabled = false;
-        slot.removeAttribute('aria-hidden');
-      }
-    });
-
-    // Trigger gold-dust + combo celebration once per new matched pair
-    if (m.lastMatchedAt > this.seenMatchAt && (m.lastMatchedIcon || m.lastMatchedName)) {
-      this.seenMatchAt = m.lastMatchedAt;
-      this.spawnGoldDust(m.lastMatchedIcon || '✨', m.combo);
-    }
-
-    // HUD strip
-    const matchedPairs = m.cards.filter((c) => c.matched).length / 2;
-    const totalPairs = m.cards.length / 2;
-    const turnLabel =
-      this.memPendingTurnChange !== null
-        ? `👀 对方刚翻开两张牌，回看中…`
-        : role === 'solo'
-          ? `🃏 单人练习 · 已配对 ${matchedPairs}/${totalPairs} · 步数 ${m.moves}`
-          : m.turnRole === role
-            ? `✨ 轮到你翻牌！`
-            : `⏳ 等待${m.turnRole === 'host' ? '房主' : '访客'}翻牌...`;
-    const scoreHtml =
-      role === 'solo'
-        ? `最高连击 ${m.maxCombo}`
-        : `房主 <strong>${m.scores.host}</strong> : <strong>${m.scores.guest}</strong> 访客`;
-    const comboHtml =
-      m.combo >= 2 ? `<span class="memory-combo-pill">🔥 ${m.combo} 连击!</span>` : '';
-
-    this.memHudEl.innerHTML = `
-      <span>${turnLabel}</span>
-      <span class="inline-row" style="gap:8px;">${comboHtml}<span>${scoreHtml}</span></span>
-    `;
-
-    // Completion banner
-    if (m.phase === 'finished') {
-      this.memWinBannerEl.classList.remove('hidden');
-      if (role === 'solo') {
-        this.memWinBannerEl.textContent = `🎉 全部 ${totalPairs} 对卡片配对完成！共翻牌 ${m.moves} 步，最高连击 ${m.maxCombo} 次 ✨`;
-      } else {
-        const winnerText =
-          m.scores.host > m.scores.guest
-            ? '🏆 房主获胜！'
-            : m.scores.guest > m.scores.host
-              ? '🏆 访客获胜！'
-              : '🤝 平分秋色！';
-        this.memWinBannerEl.textContent = `${winnerText} 最终比分 房主 ${m.scores.host} : ${m.scores.guest} 访客（点击「洗牌开新局」再玩一轮）`;
-      }
-    } else {
-      this.memWinBannerEl.classList.add('hidden');
-    }
+    this.memoryTabletop.handleRemoteUpdate(incoming);
   }
 
   private escapeHtml(s: string): string {

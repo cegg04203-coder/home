@@ -197,6 +197,7 @@ class VillaApp {
       outfitParts: resolveOutfitParts(save.costume, save.outfitParts),
       festiveHat: false,
       headAccessory: 'none',
+      scooterLivery: save.scooterLivery ?? 'cream',
       floor: 1,
       x: f1.spawnPos.x,
       y: f1.spawnPos.y,
@@ -476,6 +477,7 @@ class VillaApp {
     this.localPlayer.outfitParts = resolveOutfitParts(imported.costume, imported.outfitParts);
     this.localPlayer.festiveHat = false;
     this.localPlayer.headAccessory = 'none';
+    this.localPlayer.scooterLivery = imported.scooterLivery ?? 'cream';
     this.unlockedChristmasGift = Boolean(imported.unlockedChristmasGift);
     this.world.autoTimeOfDay = imported.autoTimeOfDay;
     this.world.timeOfDay = imported.autoTimeOfDay ? getSystemTimeOfDay() : imported.timeOfDay;
@@ -945,6 +947,10 @@ class VillaApp {
         this.partyGames?.handleMessage(packet.msg);
         break;
       }
+      case 'SCOOTER_PROGRESS': {
+        this.partyGames?.handleScooterProgress(packet.progress);
+        break;
+      }
     }
   }
 
@@ -981,6 +987,15 @@ class VillaApp {
       onOpenWordSync: () => this.wordSync?.open(),
       onOpenGamesHub: () => this.partyGames?.openHub(),
       onOpenSateGrill: () => this.partyGames?.openGame('sate'),
+      onOpenRoadZone: () => {
+        if (this.localPlayer.floor === 'road') {
+          this.featureModals.openElevator();
+        } else {
+          this.startElevatorTravel('road', true);
+        }
+      },
+      onOpenScooterRace: () => this.partyGames?.openGame('scooter'),
+      onOpenScooterLivery: () => this.featureModals.openScooterLivery(),
       onCapturePhoto: () => {
         this.audio.playCameraShutter();
         const loc = detectPolaroidSceneName(this.localPlayer.floor, null);
@@ -1101,6 +1116,11 @@ class VillaApp {
     this.miniGames = new MiniGamesModal({
       getRole: () => this.network.getRole(),
       getLocalName: () => this.localPlayer.name,
+      getLocalPlayer: () => this.localPlayer,
+      getRemotePlayer: () => (this.hideSeek?.shouldMaskRemote() ? null : this.remotePlayer),
+      getWorld: () => this.world,
+      getPreviewSpriteCanvas: (character, costume, parts) =>
+        this.renderer.getPreviewSpriteCanvas(character, costume, parts),
       isChristmasActive: () => isChristmasActive(this.world.christmasMode),
       getGomoku: () => this.world.gomoku,
       getPictionary: () => this.world.pictionary,
@@ -1146,6 +1166,7 @@ class VillaApp {
       onMemoryLocalSync: (next) => {
         this.world.memory = next;
       },
+      onEmote: (emote) => this.triggerEmote(emote),
       onSendChatGuess: (text) => this.sendChat(text),
       onBroadcastSystemHint: (hintText) => this.broadcastSystemNotice(hintText),
       onCollectPainting: (painting) => this.addPaintingToGallery(painting),
@@ -1155,6 +1176,7 @@ class VillaApp {
       onPlayCelebration: () => this.audio.playCelebration(),
       onOpenWordSync: () => this.wordSync?.open(),
       onOpenPartyHub: () => this.partyGames?.openHub(),
+      onOpenBombGrid: () => this.partyGames?.openGame('bombgrid'),
     });
 
     this.featureModals = new VillaFeatureModals({
@@ -1211,8 +1233,10 @@ class VillaApp {
           floor,
           floor === 'yard' ||
             floor === 'lake' ||
+            floor === 'road' ||
             this.localPlayer.floor === 'yard' ||
-            this.localPlayer.floor === 'lake'
+            this.localPlayer.floor === 'lake' ||
+            this.localPlayer.floor === 'road'
         ),
       onElevatorClose: () => {
         if (this.elevatorAnim.phase === 'idle') {
@@ -1224,6 +1248,16 @@ class VillaApp {
       onGardenHarvest: (plotIndex) => this.harvestGardenPlot(plotIndex),
       onCampfireRoast: (kind) => this.handleCampfireAction(kind),
       onOpenSateGrill: () => this.partyGames?.openGame('sate'),
+      getScooterLivery: () => this.localPlayer.scooterLivery ?? 'cream',
+      onSelectScooterLivery: (livery) => {
+        this.localPlayer.scooterLivery = livery;
+        this.audio.playPop(720);
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 8);
+        this.persistLocalSave();
+        this.syncPlayerNow(true);
+        this.toast(tx('🎨 小摩托涂装已更换并同步展示！', '🎨 Warna skuter diperbarui & tersinkron!'));
+      },
+      onOpenScooterRace: () => this.partyGames?.openGame('scooter'),
       getChristmasCelebrationState: () => ({
         mode: this.world.christmasMode,
         wishCards: this.world.wishCards,
@@ -2043,14 +2077,30 @@ class VillaApp {
       isSessionLive: () => this.network.isSessionLive(),
       getLocalName: () => this.localPlayer.name,
       getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
+      getLocalPlayer: () => this.localPlayer,
+      getRemotePlayer: () => (this.hideSeek?.shouldMaskRemote() ? null : this.remotePlayer),
+      getWorld: () => this.world,
+      getPreviewSpriteCanvas: (character, costume, parts) =>
+        this.renderer.getPreviewSpriteCanvas(character, costume, parts),
+      onEmote: (emote) => this.triggerEmote(emote),
       sendPacket: (msg) => {
         this.network.send({ type: 'PARTY_GAME', msg }, { reliable: true, qos: 1 });
         this.network.publishLiteSnapshot();
+      },
+      sendScooterProgress: (progress) => {
+        this.network.send({ type: 'SCOOTER_PROGRESS', progress }, { reliable: false, qos: 0 });
       },
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
       onPlayComboChord: (combo) => this.audio.playComboChord(combo),
       onPlayLowThud: () => this.audio.playLowThud(),
+      onPlayBombExplosion: () => this.audio.playBombExplosion(),
+      onPlayScooterLaneWhoosh: () => this.audio.playScooterLaneWhoosh(),
+      onPlaySatePickup: () => this.audio.playSatePickup(),
+      onPlayNitroBoost: () => this.audio.playNitroBoost(),
+      onPlayScooterCrash: (kind) => this.audio.playScooterCrash(kind),
+      onSetScooterEngine: (active, speedRatio, boosting) =>
+        this.audio.setScooterEngineActive(active, speedRatio, boosting),
       onPlayCelebration: () => this.audio.playCelebration(),
       onCelebrationBurst: () => {
         this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 28);
@@ -2661,6 +2711,18 @@ class VillaApp {
       case 'portal_to_yard_from_lake':
         this.startElevatorTravel('yard', true);
         break;
+      case 'portal_to_road':
+        this.startElevatorTravel('road', true);
+        break;
+      case 'portal_to_yard_from_road':
+        this.startElevatorTravel('yard', true);
+        break;
+      case 'scooter_race':
+        this.partyGames.openGame('scooter');
+        break;
+      case 'scooter_livery':
+        this.featureModals.openScooterLivery();
+        break;
       case 'fishing_spot':
         this.featureModals.openFishing(true);
         break;
@@ -3228,8 +3290,10 @@ class VillaApp {
       viaYardPortal ||
       targetFloor === 'yard' ||
       targetFloor === 'lake' ||
+      targetFloor === 'road' ||
       this.localPlayer.floor === 'yard' ||
-      this.localPlayer.floor === 'lake';
+      this.localPlayer.floor === 'lake' ||
+      this.localPlayer.floor === 'road';
 
     // When switching indoor floors while doors are closed, smoothly slide the glass doors open (~0.35s) first!
     const needOpenFirst = !isOutdoorTrip && this.renderer.elevatorVis.doorOpen < 0.72;
@@ -3313,7 +3377,9 @@ class VillaApp {
         ev.fromFloor === 'yard' ||
         ev.targetFloor === 'yard' ||
         ev.fromFloor === 'lake' ||
-        ev.targetFloor === 'lake'
+        ev.targetFloor === 'lake' ||
+        ev.fromFloor === 'road' ||
+        ev.targetFloor === 'road'
       ) {
         vis.displayFloor = frac < 0.5 ? ev.fromFloor : ev.targetFloor;
       } else {
@@ -3339,7 +3405,9 @@ class VillaApp {
             ? destMap.yardReturnPos
             : ev.fromFloor === 'lake' && ev.targetFloor === 'yard' && destMap.lakeReturnPos
               ? destMap.lakeReturnPos
-              : destMap.elevatorArrivalPos;
+              : ev.fromFloor === 'road' && ev.targetFloor === 'yard' && destMap.roadReturnPos
+                ? destMap.roadReturnPos
+                : destMap.elevatorArrivalPos;
         this.localPlayer.x = arrival.x;
         this.localPlayer.y = arrival.y;
         this.localPlayer.dir = 'SE';
@@ -3592,6 +3660,7 @@ class VillaApp {
       treeConfig: this.world.treeConfig,
       favoriteBookmarks: this.favoriteBookmarks,
       polaroids: this.world.polaroids,
+      scooterLivery: this.localPlayer.scooterLivery ?? 'cream',
     };
   }
 
@@ -3604,7 +3673,7 @@ class VillaApp {
   private getPlayerSyncSignature(): string {
     const p = this.localPlayer;
     const op = resolveOutfitParts(p.costume, p.outfitParts);
-    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${op.hat},${op.top},${op.bottom},${op.shoes}|${p.name}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}`;
+    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${op.hat},${op.top},${op.bottom},${op.shoes}|${p.name}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}|${p.scooterLivery ?? 'cream'}`;
   }
 
   private syncPlayerNow(reliable = false): void {
@@ -3973,6 +4042,7 @@ class VillaApp {
         this.localPlayer.floor === 4 &&
         (nearest?.interaction === 'gym_hydrate' || nearest?.interaction === 'gym_yoga'),
       inYardSate: !this.hideSeek?.isActive() && this.localPlayer.floor === 'yard',
+      inRoadZone: !this.hideSeek?.isActive() && this.localPlayer.floor === 'road',
     };
 
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;
@@ -4589,6 +4659,7 @@ class VillaApp {
         4: '4F 泳池',
         yard: '🌿 庭院',
         lake: '🌊 湖畔',
+        road: '🛵 大道',
       };
       this.hud.updatePartnerEdgeIndicator({
         visible: true,

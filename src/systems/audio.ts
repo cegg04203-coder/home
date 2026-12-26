@@ -38,6 +38,12 @@ export class CozyAudioEngine {
   private musicBoxStep = 0;
   private treeMusicPlaying = false;
 
+  // Scooter engine gentle synthesized hum
+  private scooterOsc: OscillatorNode | null = null;
+  private scooterSubOsc: OscillatorNode | null = null;
+  private scooterGain: GainNode | null = null;
+  private scooterFilter: BiquadFilterNode | null = null;
+
   private ensureContext(): AudioContext {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -809,6 +815,197 @@ export class CozyAudioEngine {
     });
   }
 
+  public playBombExplosion(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.36);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(0.32, now + 0.015);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.44);
+
+    const dur = 0.42;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 1.8);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1100, now);
+    lp.frequency.exponentialRampToValueAtTime(180, now + dur);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.26, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(now);
+  }
+
+  public playScooterLaneWhoosh(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const dur = 0.14;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(750, now);
+    bp.frequency.exponentialRampToValueAtTime(1950, now + dur);
+    bp.Q.value = 2.2;
+    const g = ctx.createGain();
+    g.gain.value = 0.14;
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playSatePickup(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const notes = [659.25, 880, 1174.66];
+    notes.forEach((f, idx) => {
+      const t0 = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.2);
+    });
+  }
+
+  public playNitroBoost(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.35);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(600, now);
+    lp.frequency.exponentialRampToValueAtTime(3400, now + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.48);
+  }
+
+  public playScooterCrash(kind: 'puddle' | 'hard'): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    if (kind === 'puddle') {
+      this.playWaterSplash(true);
+      return;
+    }
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(62, now + 0.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.2, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public setScooterEngineActive(active: boolean, speedRatio = 0.5, boosting = false): void {
+    if (!active || this.state.masterMute) {
+      if (this.scooterGain && this.ctx) {
+        try {
+          this.scooterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+        } catch {
+          // ignore
+        }
+      }
+      if (!active && this.scooterOsc) {
+        const o1 = this.scooterOsc;
+        const o2 = this.scooterSubOsc;
+        this.scooterOsc = null;
+        this.scooterSubOsc = null;
+        this.scooterGain = null;
+        this.scooterFilter = null;
+        window.setTimeout(() => {
+          try { o1.stop(); o1.disconnect(); } catch { /* ignore */ }
+          try { o2?.stop(); o2?.disconnect(); } catch { /* ignore */ }
+        }, 120);
+      }
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    if (!this.scooterOsc) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 68;
+      const sub = ctx.createOscillator();
+      sub.type = 'triangle';
+      sub.frequency.value = 34;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 260;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+      osc.connect(filter);
+      sub.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start();
+      sub.start();
+      this.scooterOsc = osc;
+      this.scooterSubOsc = sub;
+      this.scooterFilter = filter;
+      this.scooterGain = gain;
+    }
+    const now = ctx.currentTime;
+    const clamped = Math.max(0, Math.min(1.6, speedRatio));
+    const baseHz = 58 + clamped * 54 + (boosting ? 32 : 0);
+    this.scooterOsc.frequency.setTargetAtTime(baseHz, now, 0.07);
+    this.scooterSubOsc?.frequency.setTargetAtTime(baseHz * 0.5, now, 0.07);
+    this.scooterFilter?.frequency.setTargetAtTime(boosting ? 640 : 240 + clamped * 160, now, 0.08);
+    this.scooterGain?.gain.setTargetAtTime(boosting ? 0.065 : 0.036, now, 0.08);
+  }
+
   public isContextRunning(): boolean {
     return this.ctx?.state === 'running';
   }
@@ -1007,6 +1204,7 @@ export class CozyAudioEngine {
   }
 
   public destroy(): void {
+    this.setScooterEngineActive(false);
     if (this.pageTimer) clearInterval(this.pageTimer);
     if (this.crackleTimer) clearInterval(this.crackleTimer);
     if (this.musicBoxTimer) clearInterval(this.musicBoxTimer);

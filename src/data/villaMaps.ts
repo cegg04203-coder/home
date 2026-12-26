@@ -35,6 +35,7 @@ export interface FloorMapConfig {
   elevatorArrivalPos: Vec2;
   yardReturnPos?: Vec2;
   lakeReturnPos?: Vec2;
+  roadReturnPos?: Vec2;
   bounds: { minX: number; maxX: number; minY: number; maxY: number };
   zones: FloorZoneRect[];
   windows: Array<{ wall: 'right' | 'left'; start: number; end: number }>;
@@ -1668,6 +1669,7 @@ export const FLOOR_YARD_MAP: FloorMapConfig = {
   spawnPos: { x: 4.8, y: 5.2 },
   elevatorArrivalPos: { x: 4.8, y: 5.2 },
   lakeReturnPos: { x: 20.4, y: 19.6 },
+  roadReturnPos: { x: 7.4, y: 5.0 },
   bounds: { minX: 1.2, maxX: 22.8, minY: 1.2, maxY: 22.8 },
   zones: [],
   windows: [],
@@ -1684,6 +1686,18 @@ export const FLOOR_YARD_MAP: FloorMapConfig = {
       interaction: 'portal_to_f1',
       interactionRadius: 2.9,
       colliders: [{ x: 3.6, y: 1.4, w: 1.6, h: 1.2 }],
+    },
+    {
+      id: 'yard_scooter_portal',
+      floor: 'yard',
+      spriteKey: 'yard_scooter_portal',
+      label: '🛵 庭院小摩托（快捷前往椰林海滨竞速大道）',
+      x: 7.6,
+      y: 3.1,
+      occluder: false,
+      interaction: 'portal_to_road',
+      interactionRadius: 2.9,
+      colliders: [{ x: 6.9, y: 2.5, w: 1.4, h: 1.1 }],
     },
     {
       id: 'yard_swing',
@@ -2097,8 +2111,219 @@ export const FLOOR_LAKE_MAP: FloorMapConfig = {
   ],
 };
 
+export const FLOOR_ROAD_MAP: FloorMapConfig = {
+  floor: 'road',
+  title: '🛵 竞速大道 · 椰林海滨与暖木车库 (Jalan Pantai)',
+  shortTitle: '🛵 竞速大道',
+  subtitle: '印尼海滨椰林公路、暖木车库小摩托涂装、沙爹夜摊与 500m 小摩托冲刺赛',
+  spawnPos: { x: 7.2, y: 16.4 },
+  elevatorArrivalPos: { x: 7.2, y: 16.4 },
+  bounds: { minX: 1.2, maxX: 22.6, minY: 5.2, maxY: 22.6 },
+  zones: [],
+  windows: [],
+  isOutdoor: true,
+  furniture: [
+    // Return to Courtyard Portal
+    {
+      id: 'road_gate_yard',
+      floor: 'road',
+      spriteKey: 'lake_west_gate',
+      label: '返回庭院与别墅',
+      x: 2.2,
+      y: 16.4,
+      occluder: true,
+      interaction: 'portal_to_yard_from_road',
+      interactionRadius: 3.0,
+      colliders: [{ x: 1.5, y: 15.8, w: 1.4, h: 1.2 }],
+    },
+    // Warm-Wood Garage (Scooter Livery Switcher)
+    {
+      id: 'road_garage',
+      floor: 'road',
+      spriteKey: 'road_garage',
+      label: '🎨 暖木小车库（切换小摩托涂装 · 联机同步展示）',
+      x: 6.3,
+      y: 19.6,
+      occluder: true,
+      lightKey: 'always',
+      interaction: 'scooter_livery',
+      interactionRadius: 3.6,
+      colliders: [{ x: 4.6, y: 18.6, w: 3.4, h: 1.6 }],
+    },
+    // Local Player Parked Scooter Display
+    {
+      id: 'road_scooter_local',
+      floor: 'road',
+      spriteKey: 'road_scooter_local',
+      label: '🛵 你的专属小摩托（点击换涂装或发车）',
+      x: 4.5,
+      y: 20.8,
+      occluder: false,
+      interaction: 'scooter_livery',
+      interactionRadius: 2.6,
+      colliders: [{ x: 3.8, y: 20.2, w: 1.4, h: 1.0 }],
+    },
+    // Remote Partner Parked Scooter Display (rendered when online!)
+    {
+      id: 'road_scooter_remote',
+      floor: 'road',
+      spriteKey: 'road_scooter_remote',
+      label: '🛵 伙伴的小摩托涂装展示',
+      x: 8.1,
+      y: 20.8,
+      occluder: false,
+      interaction: 'scooter_race',
+      interactionRadius: 2.6,
+      colliders: [{ x: 7.4, y: 20.2, w: 1.4, h: 1.0 }],
+    },
+    // Race Starting Line Banner Post
+    {
+      id: 'road_start_line',
+      floor: 'road',
+      spriteKey: 'road_start_post',
+      label: '🏁 起跑线（发起 500m 小摩托避障冲刺）',
+      x: 13.4,
+      y: 15.9,
+      occluder: false,
+      interaction: 'scooter_race',
+      interactionRadius: 3.5,
+      colliders: [{ x: 13.0, y: 15.5, w: 0.9, h: 0.9 }],
+    },
+    // Checkered Road Starting Zone Hotspot (also clickable on asphalt!)
+    {
+      id: 'road_start_asphalt',
+      floor: 'road',
+      spriteKey: 'invisible_hotspot',
+      label: '🛵 竞速起跑线（点击开始 500m 小摩托冲刺）',
+      x: 13.4,
+      y: 11.6,
+      interaction: 'scooter_race',
+      interactionRadius: 3.8,
+    },
+    // Roadside Indonesian Sate Warung Stall with Warm String Lights
+    {
+      id: 'road_sate_warung',
+      floor: 'road',
+      spriteKey: 'road_sate_warung',
+      label: '🔥 路边沙爹小摊（暖光灯串 · 可玩烤沙爹节奏战）',
+      x: 17.8,
+      y: 19.2,
+      occluder: true,
+      lightKey: 'fireplace',
+      interaction: 'sate_grill',
+      interactionRadius: 3.2,
+      colliders: [{ x: 16.4, y: 18.2, w: 2.8, h: 1.8 }],
+    },
+    // Coastal Street Lamps (auto warm glow at dusk/night)
+    {
+      id: 'road_lamp_1',
+      floor: 'road',
+      spriteKey: 'road_street_lamp',
+      label: '海滨公路路灯',
+      x: 5.4,
+      y: 7.2,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 5.0, y: 6.8, w: 0.8, h: 0.8 }],
+    },
+    {
+      id: 'road_lamp_2',
+      floor: 'road',
+      spriteKey: 'road_street_lamp',
+      label: '海滨公路路灯',
+      x: 13.4,
+      y: 7.2,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 13.0, y: 6.8, w: 0.8, h: 0.8 }],
+    },
+    {
+      id: 'road_lamp_3',
+      floor: 'road',
+      spriteKey: 'road_street_lamp',
+      label: '海滨公路路灯',
+      x: 20.6,
+      y: 7.2,
+      occluder: true,
+      lightKey: 'always',
+      colliders: [{ x: 20.2, y: 6.8, w: 0.8, h: 0.8 }],
+    },
+    // Tropical Coconut Palm Trees
+    {
+      id: 'road_palm_1',
+      floor: 'road',
+      spriteKey: 'road_palm',
+      label: '海滨椰子树',
+      x: 2.6,
+      y: 6.2,
+      occluder: true,
+      colliders: [{ x: 2.1, y: 5.7, w: 1.0, h: 1.0 }],
+    },
+    {
+      id: 'road_palm_2',
+      floor: 'road',
+      spriteKey: 'road_palm',
+      label: '海滨椰子树',
+      x: 9.4,
+      y: 6.1,
+      occluder: true,
+      colliders: [{ x: 8.9, y: 5.6, w: 1.0, h: 1.0 }],
+    },
+    {
+      id: 'road_palm_3',
+      floor: 'road',
+      spriteKey: 'road_palm',
+      label: '海滨椰子树',
+      x: 17.0,
+      y: 6.1,
+      occluder: true,
+      colliders: [{ x: 16.5, y: 5.6, w: 1.0, h: 1.0 }],
+    },
+    {
+      id: 'road_palm_4',
+      floor: 'road',
+      spriteKey: 'road_palm',
+      label: '车库旁椰子树',
+      x: 12.2,
+      y: 20.6,
+      occluder: true,
+      colliders: [{ x: 11.7, y: 20.1, w: 1.0, h: 1.0 }],
+    },
+    {
+      id: 'road_palm_5',
+      floor: 'road',
+      spriteKey: 'road_palm',
+      label: '沙爹摊旁椰子树',
+      x: 21.4,
+      y: 19.8,
+      occluder: true,
+      colliders: [{ x: 20.9, y: 19.3, w: 1.0, h: 1.0 }],
+    },
+    // Tropical Flower Boxes
+    {
+      id: 'road_flower_1',
+      floor: 'road',
+      spriteKey: 'road_flower_box',
+      label: '热带扶桑花箱',
+      x: 10.6,
+      y: 16.6,
+      colliders: [{ x: 10.0, y: 16.2, w: 1.2, h: 0.9 }],
+    },
+    {
+      id: 'road_flower_2',
+      floor: 'road',
+      spriteKey: 'road_flower_box',
+      label: '热带三角梅花箱',
+      x: 15.6,
+      y: 16.6,
+      colliders: [{ x: 15.0, y: 16.2, w: 1.2, h: 0.9 }],
+    },
+  ],
+};
+
 export const ALL_FLOOR_MAPS: FloorMapConfig[] = [
   FLOOR_B1_MAP,
+  FLOOR_ROAD_MAP,
   FLOOR_LAKE_MAP,
   FLOOR_YARD_MAP,
   FLOOR_1_MAP,
@@ -2108,6 +2333,7 @@ export const ALL_FLOOR_MAPS: FloorMapConfig[] = [
 ];
 
 export function getFloorMap(floor: FloorId): FloorMapConfig {
+  if (floor === 'road') return FLOOR_ROAD_MAP;
   if (floor === 'lake') return FLOOR_LAKE_MAP;
   if (floor === 'yard') return FLOOR_YARD_MAP;
   if (floor === 0) return FLOOR_B1_MAP;

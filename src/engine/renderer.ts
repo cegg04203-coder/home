@@ -41,6 +41,17 @@ import {
   drawOldTreeHollow,
   drawPicnicBasket,
 } from './lakeRenderer';
+import {
+  drawPixelScooter,
+  drawRoadDynamicOcean,
+  drawRoadFlowerBox,
+  drawRoadGarage,
+  drawRoadPalmTree,
+  drawRoadSateWarung,
+  drawRoadStartPost,
+  drawRoadStaticShell,
+  drawRoadStreetLamp,
+} from './roadRenderer';
 import { drawMiniPiglet, drawPigPen, drawPigSniffMound } from './pigletRenderer';
 import { drawCustomChristmasTree } from './xmasTreeRenderer';
 import { createDefaultTreeConfig } from '../data/xmasTreeData';
@@ -575,11 +586,13 @@ export class VillaRenderer {
     // 2-5. Cached static architectural shell (indoor room OR outdoor yard/greenhouse!)
     this.drawStaticShellCached(ctx, map, world, xmasOn);
 
-    // 2b. Animated window panes / B1 sconces / Yard koi pond / Lake water & swaying reeds
+    // 2b. Animated window panes / B1 sconces / Yard koi pond / Lake water / Coastal road ocean
     if (floor === 'yard') {
       drawYardKoiPondDynamic(ctx, world.weather, timeSec);
     } else if (floor === 'lake') {
       drawLakeWaterAndReedsDynamic(ctx, world.timeOfDay, world.weather, timeSec);
+    } else if (floor === 'road') {
+      drawRoadDynamicOcean(ctx, world.timeOfDay, world.weather, timeSec);
     } else {
       if (map.isBasement) {
         this.drawBasementWallSconces(ctx, timeSec);
@@ -668,6 +681,51 @@ export class VillaRenderer {
             box = drawPortalMat(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'yard_gate') {
             box = drawYardGate(ctx, iso, isHighlighted, timeSec, isSnow);
+          } else if (furn.spriteKey === 'yard_scooter_portal') {
+            box = drawPixelScooter(
+              ctx,
+              iso,
+              localPlayer.scooterLivery ?? 'cream',
+              isHighlighted,
+              timeSec,
+              world.timeOfDay,
+              true,
+              '🛵 竞速大道'
+            );
+          } else if (furn.spriteKey === 'road_garage') {
+            box = drawRoadGarage(ctx, iso, isHighlighted, timeSec, world.timeOfDay);
+          } else if (furn.spriteKey === 'road_scooter_local') {
+            box = drawPixelScooter(
+              ctx,
+              iso,
+              localPlayer.scooterLivery ?? 'cream',
+              isHighlighted,
+              timeSec,
+              world.timeOfDay,
+              true,
+              `🛵 ${localPlayer.name.slice(0, 6)}`
+            );
+          } else if (furn.spriteKey === 'road_scooter_remote') {
+            box = drawPixelScooter(
+              ctx,
+              iso,
+              remotePlayer?.scooterLivery ?? 'mint',
+              isHighlighted,
+              timeSec,
+              world.timeOfDay,
+              false,
+              remotePlayer ? `💚 ${remotePlayer.name.slice(0, 6)}` : '🛵 展示车'
+            );
+          } else if (furn.spriteKey === 'road_start_post') {
+            box = drawRoadStartPost(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'road_sate_warung') {
+            box = drawRoadSateWarung(ctx, iso, isHighlighted, timeSec, world.timeOfDay);
+          } else if (furn.spriteKey === 'road_street_lamp') {
+            box = drawRoadStreetLamp(ctx, iso, world.timeOfDay, timeSec);
+          } else if (furn.spriteKey === 'road_palm') {
+            box = drawRoadPalmTree(ctx, iso, timeSec, furn.x * 0.7 + furn.y);
+          } else if (furn.spriteKey === 'road_flower_box') {
+            box = drawRoadFlowerBox(ctx, iso, timeSec);
           } else if (furn.spriteKey === 'yard_east_gate') {
             box = drawLakeArchGate(ctx, iso, '🌊 湖畔栈桥', isHighlighted, timeSec, isSnow);
           } else if (furn.spriteKey === 'lake_west_gate') {
@@ -1038,7 +1096,9 @@ export class VillaRenderer {
       this.elevatorVis.toFloor === 'yard' ||
       this.elevatorVis.fromFloor === 'yard' ||
       this.elevatorVis.toFloor === 'lake' ||
-      this.elevatorVis.fromFloor === 'lake';
+      this.elevatorVis.fromFloor === 'lake' ||
+      this.elevatorVis.toFloor === 'road' ||
+      this.elevatorVis.fromFloor === 'road';
     const arrow = getFloorOrder(this.elevatorVis.toFloor) >= getFloorOrder(this.elevatorVis.fromFloor) ? '▲' : '▼';
 
     ctx.fillStyle = '#3a2418';
@@ -1052,13 +1112,15 @@ export class VillaRenderer {
     ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      this.elevatorVis.toFloor === 'lake'
-        ? '🌊 正步入湖畔栈桥与萤火虫林地'
-        : this.elevatorVis.toFloor === 'yard'
-          ? '🌿 正前往户外庭院与玻璃花房'
-          : isOutdoorTrip
-            ? '🏠 正从户外返回暖木别墅'
-            : '⬆️ 暖木别墅电梯运行中',
+      this.elevatorVis.toFloor === 'road'
+        ? '🛵 正驶向椰林海滨竞速大道与车库'
+        : this.elevatorVis.toFloor === 'lake'
+          ? '🌊 正步入湖畔栈桥与萤火虫林地'
+          : this.elevatorVis.toFloor === 'yard'
+            ? '🌿 正前往户外庭院与玻璃花房'
+            : isOutdoorTrip
+              ? '🏠 正从户外返回暖木别墅'
+              : '⬆️ 暖木别墅电梯运行中',
       cx,
       cy - 18
     );
@@ -1149,6 +1211,8 @@ export class VillaRenderer {
         drawYardStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);
       } else if (map.floor === 'lake') {
         drawLakeStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);
+      } else if (map.floor === 'road') {
+        drawRoadStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);
       } else {
         this.drawBackWallsStatic(sctx, map, world);
         this.drawInteriorFloors(sctx, map, world, 0);

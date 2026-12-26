@@ -18,6 +18,7 @@ import {
   type PigAccessory,
   type PigletState,
   type RadioState,
+  type ScooterLiveryId,
   type SeedType,
   type StickyNote,
   type TimeOfDay,
@@ -53,7 +54,8 @@ import {
   type VerseCategory,
 } from '../data/bilingualVerses';
 import { FISH_SPECIES, formatFishRarity, rollFishingCatch, type FishSpecies } from '../data/fishCatalog';
-import { FISH_NAME_ID, formatFloorName, tx } from '../i18n';
+import { FISH_NAME_ID, PARTY_TEXT, formatFloorName, tx } from '../i18n';
+import { SCOOTER_LIVERIES, SCOOTER_LIVERY_LIST } from '../engine/roadRenderer';
 import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../systems/timeOfDay';
 import {
   formatChineseDate,
@@ -242,6 +244,9 @@ export interface FeatureModalsHooks {
     kind: 'sweet_potato' | 'roasted_marshmallow' | 'peace_apple' | 'mulled_cocoa' | 'warm'
   ) => void;
   onOpenSateGrill?: () => void;
+  getScooterLivery?: () => ScooterLiveryId;
+  onSelectScooterLivery?: (livery: ScooterLiveryId) => void;
+  onOpenScooterRace?: () => void;
   getChristmasCelebrationState: () => {
     mode: ChristmasMode;
     wishCards: ChristmasWishCard[];
@@ -362,7 +367,8 @@ export class VillaFeatureModals {
     | 'turtle_soup'
     | 'mastermind'
     | 'piglet'
-    | 'tree_designer' = 'none';
+    | 'tree_designer'
+    | 'scooter_livery' = 'none';
   private activeGalleryIdx = 0;
   private wardrobeTab: 'sets' | 'hat' | 'top' | 'bottom' | 'shoes' = 'sets';
   private activePlotIdx = 0;
@@ -555,6 +561,7 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'bilingual_bookshelf') this.renderBilingualBookshelf();
     else if (this.currentModal === 'tree_designer') this.syncTreeDesignerControlsOnly();
     else if (this.currentModal === 'fishing') this.syncFishingCoopBarOnly();
+    else if (this.currentModal === 'scooter_livery') this.openScooterLivery();
   }
 
   public notifyTreeCollab(byName: string, editedSlot?: number): void {
@@ -889,10 +896,10 @@ export class VillaFeatureModals {
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🏡 别墅楼层与户外区域导航（B1 / 湖畔 / 庭院 / 1F / 2F / 3F / 4F）</h3>
+        <h3>🏡 ${tx('别墅楼层与户外区域导航（B1 / 竞速大道 / 湖畔 / 庭院 / 1F~4F）', 'Navigasi Vila & Area Outdoor (B1 / Jalan Pantai / Danau / Taman / 1F~4F)')}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
-      <p class="modal-desc">选择目标楼层或直接前往庭院花房、湖畔栈桥与萤火虫林地（联机伙伴将实时看到你的位置，开启跟随可自动同往）。</p>
+      <p class="modal-desc">${tx('选择目标楼层或直接前往庭院花房、湖畔栈桥、椰林海滨竞速大道（联机伙伴将实时看到你的位置，开启跟随可自动同往）。', 'Pilih lantai atau langsung ke Taman, Danau, dan Jalan Pantai (partner online melihat lokasimu secara langsung).')}</p>
       <div class="elevator-panel">
         ${floorsTopDown
           .map((m) => {
@@ -921,7 +928,9 @@ export class VillaFeatureModals {
     this.card.querySelectorAll<HTMLButtonElement>('[data-floor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const raw = btn.dataset.floor!;
-        const targetFloor = (raw === 'yard' ? 'yard' : raw === 'lake' ? 'lake' : Number(raw)) as FloorId;
+        const targetFloor = (
+          raw === 'yard' ? 'yard' : raw === 'lake' ? 'lake' : raw === 'road' ? 'road' : Number(raw)
+        ) as FloorId;
         if (targetFloor === curFloor) {
           this.hooks.onToast(`您目前就在 ${formatFloorCode(curFloor)} 哦～`);
           this.close();
@@ -930,6 +939,56 @@ export class VillaFeatureModals {
         this.currentModal = 'none';
         this.overlay.classList.add('hidden');
         this.hooks.onSelectFloor(targetFloor);
+      });
+    });
+  }
+
+  // === A0. Garage Scooter Livery Customizer ===
+  public openScooterLivery(): void {
+    this.currentModal = 'scooter_livery';
+    this.overlay.classList.remove('hidden');
+    const current = this.hooks.getScooterLivery?.() ?? 'cream';
+
+    this.card.className = 'modal-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>${PARTY_TEXT.scooterLiveryTitle()}</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <p class="modal-desc">${tx('为你的专属海滨小摩托挑选涂装，车库与 500m 冲刺赛道将实时联机同步展示！', 'Pilih warna skuter favoritmu! Warna langsung sinkron di garasi & balapan 500m!')}</p>
+      <div class="scooter-livery-grid">
+        ${SCOOTER_LIVERY_LIST.map((id) => {
+          const def = SCOOTER_LIVERIES[id];
+          const active = id === current;
+          return `
+            <button type="button" class="scooter-livery-card ${active ? 'active' : ''}" data-livery="${id}">
+              <span class="scooter-swatch" style="background:${def.swatch}; border-color:${def.accent};">
+                <span class="scooter-swatch-stripe" style="background:${def.accent};"></span>
+              </span>
+              <strong>🛵 ${def.name()}</strong>
+              <small>${active ? tx('✅ 当前涂装', '✅ Dipakai') : tx('点击切换', 'Pilih')}</small>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <div class="modal-footer-row" style="margin-top:14px; display:flex; gap:10px; justify-content:flex-end;">
+        <button type="button" class="btn-primary" id="sl-start-race">🏁 ${PARTY_TEXT.scooterTitle()}</button>
+        <button type="button" class="btn-secondary" data-close>${tx('完成', 'Selesai')}</button>
+      </div>
+    `;
+
+    this.card.querySelectorAll('[data-close]').forEach((el) => {
+      el.addEventListener('click', () => this.close());
+    });
+    this.card.querySelector('#sl-start-race')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenScooterRace?.();
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-livery]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.livery as ScooterLiveryId;
+        this.hooks.onSelectScooterLivery?.(next);
+        this.openScooterLivery();
       });
     });
   }

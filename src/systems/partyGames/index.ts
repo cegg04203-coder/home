@@ -1,12 +1,14 @@
 import { PARTY_TEXT, tx } from '../../i18n';
+import { BombGridGame } from './bombGrid';
 import { GobbletGame } from './gobblet';
 import { SateGrillGame } from './sateGrill';
+import { ScooterDashGame } from './scooterDash';
 import { SnakesLaddersGame } from './snakesLadders';
-import type { PartyGameHooks, PartyGameId, PartyGameMsg } from './types';
+import type { PartyGameHooks, PartyGameId, PartyGameMsg, ScooterProgressPacket } from './types';
 import { WordChainGame } from './wordChain';
 import { WouldYouRatherGame } from './wouldYouRather';
 
-export type { PartyGameHooks, PartyGameId, PartyGameMsg };
+export type { PartyGameHooks, PartyGameId, PartyGameMsg, ScooterProgressPacket };
 
 export interface PartyGamesHubHooks extends PartyGameHooks {
   onOpenClassicMiniGame: (tab: 'gomoku' | 'pictionary' | 'memory') => void;
@@ -21,6 +23,8 @@ export class PartyGamesHub {
   private wyr: WouldYouRatherGame;
   private sate: SateGrillGame;
   private wordChain: WordChainGame;
+  private bombGrid: BombGridGame;
+  private scooterDash: ScooterDashGame;
 
   private hubOverlay: HTMLDivElement;
   private hubCard: HTMLDivElement;
@@ -33,6 +37,8 @@ export class PartyGamesHub {
     this.wyr = new WouldYouRatherGame(hooks);
     this.sate = new SateGrillGame(hooks);
     this.wordChain = new WordChainGame(hooks);
+    this.bombGrid = new BombGridGame(hooks);
+    this.scooterDash = new ScooterDashGame(hooks);
 
     this.hubOverlay = document.createElement('div');
     this.hubOverlay.className = 'modal-overlay hidden';
@@ -55,7 +61,9 @@ export class PartyGamesHub {
       this.gobblet.openState ||
       this.wyr.openState ||
       this.sate.openState ||
-      this.wordChain.openState
+      this.wordChain.openState ||
+      this.bombGrid.openState ||
+      this.scooterDash.openState
     );
   }
 
@@ -65,7 +73,9 @@ export class PartyGamesHub {
       this.gobblet.isActiveMatch() ||
       this.wyr.isActiveMatch() ||
       this.sate.isActiveMatch() ||
-      this.wordChain.isActiveMatch()
+      this.wordChain.isActiveMatch() ||
+      this.bombGrid.isActiveMatch() ||
+      this.scooterDash.isActiveMatch()
     );
   }
 
@@ -90,6 +100,8 @@ export class PartyGamesHub {
     else if (this.wyr.openState) this.wyr.close();
     else if (this.sate.openState) this.sate.close();
     else if (this.wordChain.openState) this.wordChain.close();
+    else if (this.bombGrid.openState) this.bombGrid.close();
+    else if (this.scooterDash.openState) this.scooterDash.close();
   }
 
   public openGame(id: PartyGameId): void {
@@ -109,6 +121,12 @@ export class PartyGamesHub {
         break;
       case 'wordchain':
         this.wordChain.open();
+        break;
+      case 'bombgrid':
+        this.bombGrid.open();
+        break;
+      case 'scooter':
+        this.scooterDash.open();
         break;
     }
   }
@@ -130,7 +148,17 @@ export class PartyGamesHub {
       case 'wordchain':
         this.wordChain.handleMessage(msg);
         break;
+      case 'bombgrid':
+        this.bombGrid.handleMessage(msg);
+        break;
+      case 'scooter':
+        this.scooterDash.handleMessage(msg);
+        break;
     }
+  }
+
+  public handleScooterProgress(pkt: ScooterProgressPacket): void {
+    this.scooterDash.handleRemoteProgress(pkt);
   }
 
   public refreshConnectionState(): void {
@@ -140,6 +168,8 @@ export class PartyGamesHub {
     this.wyr.refreshConnectionState();
     this.sate.refreshConnectionState();
     this.wordChain.refreshConnectionState();
+    this.bombGrid.refreshConnectionState();
+    this.scooterDash.refreshConnectionState();
   }
 
   public refreshLanguage(): void {
@@ -149,6 +179,8 @@ export class PartyGamesHub {
     this.wyr.refreshLanguage();
     this.sate.refreshLanguage();
     this.wordChain.refreshLanguage();
+    this.bombGrid.refreshLanguage();
+    this.scooterDash.refreshLanguage();
   }
 
   public resyncOnReconnect(): void {
@@ -157,6 +189,8 @@ export class PartyGamesHub {
     this.wyr.resyncOnReconnect();
     this.sate.resyncOnReconnect();
     this.wordChain.resyncOnReconnect();
+    this.bombGrid.resyncOnReconnect();
+    this.scooterDash.resyncOnReconnect();
   }
 
   private renderHub(): void {
@@ -179,12 +213,22 @@ export class PartyGamesHub {
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catBoard()}</div>
           <div class="pg-hub-grid">
-            <button type="button" class="pg-hub-tile new" data-launch="snakes">
+            <button type="button" class="pg-hub-tile new" data-launch="bombgrid">
+              <span class="pg-tile-ico">💣</span>
+              <span class="pg-tile-name">${tx('九宫格盲埋雷', 'Tebak Bom')}</span>
+              <span class="pg-tile-sub">${tx('面对面牌桌 3×3', '3×3 双盲博弈')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="memory">
+              <span class="pg-tile-ico">🃏</span>
+              <span class="pg-tile-name">${tx('面对面翻牌记忆', 'Kartu Memori')}</span>
+              <span class="pg-tile-sub">${tx('透视绒布牌桌', '纯图连击')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile" data-launch="snakes">
               <span class="pg-tile-ico">🎲</span>
               <span class="pg-tile-name">${tx('蛇梯棋', 'Ular Tangga')}</span>
               <span class="pg-tile-sub">${tx('掷骰攀梯', '6×6 / 8×8')}</span>
             </button>
-            <button type="button" class="pg-hub-tile new" data-launch="gobblet">
+            <button type="button" class="pg-hub-tile" data-launch="gobblet">
               <span class="pg-tile-ico">⭕</span>
               <span class="pg-tile-name">${tx('套娃井字棋', 'Gobblet')}</span>
               <span class="pg-tile-sub">${tx('大吃小三连', '3×3 吞噬')}</span>
@@ -221,7 +265,12 @@ export class PartyGamesHub {
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catAction()}</div>
           <div class="pg-hub-grid">
-            <button type="button" class="pg-hub-tile new" data-launch="sate">
+            <button type="button" class="pg-hub-tile new" data-launch="scooter">
+              <span class="pg-tile-ico">🛵</span>
+              <span class="pg-tile-name">${tx('小摩托冲刺', 'Balap Motor')}</span>
+              <span class="pg-tile-sub">${tx('500m 椰林大道', '幽灵镜像 1v1')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile" data-launch="sate">
               <span class="pg-tile-ico">🔥</span>
               <span class="pg-tile-name">${tx('烤沙爹节奏', 'Bakar Sate')}</span>
               <span class="pg-tile-sub">${tx('30s 庭院战', '金黄 +2')}</span>
@@ -230,11 +279,6 @@ export class PartyGamesHub {
               <span class="pg-tile-ico">🎨</span>
               <span class="pg-tile-name">${tx('你画我猜', 'Gambar Tebak')}</span>
               <span class="pg-tile-sub">${tx('像素画板', '纯双人')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile" data-launch="memory">
-              <span class="pg-tile-ico">🃏</span>
-              <span class="pg-tile-name">${tx('翻牌记忆', 'Kartu Memori')}</span>
-              <span class="pg-tile-sub">${tx('纯图连击', '中/印卡组')}</span>
             </button>
             <button type="button" class="pg-hub-tile" data-launch="hideseek">
               <span class="pg-tile-ico">🙈</span>
@@ -252,7 +296,15 @@ export class PartyGamesHub {
         const target = btn.dataset.launch!;
         this.hooks.onPlayPop(600);
         this.closeHub();
-        if (target === 'snakes' || target === 'gobblet' || target === 'wyr' || target === 'sate' || target === 'wordchain') {
+        if (
+          target === 'snakes' ||
+          target === 'gobblet' ||
+          target === 'wyr' ||
+          target === 'sate' ||
+          target === 'wordchain' ||
+          target === 'bombgrid' ||
+          target === 'scooter'
+        ) {
           this.openGame(target);
         } else if (target === 'gomoku' || target === 'pictionary' || target === 'memory') {
           this.hooks.onOpenClassicMiniGame(target);
