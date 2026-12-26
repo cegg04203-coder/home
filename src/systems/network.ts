@@ -31,6 +31,7 @@ import type {
 } from '../types';
 import type { HideSeekMsg } from './hideSeek';
 import type { WordSyncMsg } from './wordSync';
+import type { PartyGameMsg } from './partyGames/types';
 
 /** Global mqtt.js UMD bundle loaded via https://unpkg.com/mqtt/dist/mqtt.min.js */
 interface MqttClientLike {
@@ -183,7 +184,8 @@ export type ActiveMiniGameType =
   | 'gomoku'
   | 'pictionary'
   | 'turtleSoup'
-  | 'mastermind';
+  | 'mastermind'
+  | 'partyGame';
 
 export interface LiteStateSnapshot {
   floor: FloorId;
@@ -261,6 +263,7 @@ export type NetPacket =
   | { type: 'BILINGUAL_BOOKMARK_SHARE'; bookmarkId: string; byName: string }
   | { type: 'HIDE_SEEK'; msg: HideSeekMsg }
   | { type: 'WORD_SYNC'; msg: WordSyncMsg }
+  | { type: 'PARTY_GAME'; msg: PartyGameMsg }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
   | { type: 'ACK'; seq: number; msgId?: string };
@@ -299,6 +302,7 @@ interface UnackedEntry {
 const CRITICAL_MSG_ID_TYPES = new Set<NetPacket['type']>([
   'HIDE_SEEK',
   'WORD_SYNC',
+  'PARTY_GAME',
   'MEMORY_FLIP',
   'MEMORY_UPDATE',
   'POLAROID_ADD',
@@ -340,6 +344,7 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'STAR_WISH',
   'HIDE_SEEK',
   'WORD_SYNC',
+  'PARTY_GAME',
 ]);
 
 const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([

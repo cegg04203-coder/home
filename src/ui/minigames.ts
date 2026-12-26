@@ -197,6 +197,7 @@ export interface MiniGamesModalHooks {
   onPlayComboChord?: (combo: number) => void;
   onPlayCelebration: () => void;
   onOpenWordSync?: () => void;
+  onOpenPartyHub?: () => void;
 }
 
 export class MiniGamesModal {
@@ -270,6 +271,7 @@ export class MiniGamesModal {
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
             <button type="button" class="tab-btn" data-tab="memory">🃏 翻牌记忆卡片</button>
             <button type="button" class="tab-btn ws-tab-launch" id="mg-open-wordsync">🧠 心电感应</button>
+            <button type="button" class="tab-btn pg-tab-launch" id="mg-open-party-hub">🎮 更多 1v1</button>
           </div>
           <button type="button" class="icon-close-btn" data-close>✕</button>
         </div>
@@ -405,6 +407,10 @@ export class MiniGamesModal {
     this.overlay.querySelector('#mg-open-wordsync')?.addEventListener('click', () => {
       this.close();
       this.hooks.onOpenWordSync?.();
+    });
+    this.overlay.querySelector('#mg-open-party-hub')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenPartyHub?.();
     });
 
     // === Gomoku wiring ===

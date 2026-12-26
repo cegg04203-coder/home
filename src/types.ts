@@ -565,6 +565,7 @@ export type InteractionKind =
   | 'portal_to_lake'
   | 'portal_to_yard_from_lake'
   | 'campfire'
+  | 'sate_grill'
   | 'garden_plot'
   | 'fishing_spot'
   | 'picnic_blanket'

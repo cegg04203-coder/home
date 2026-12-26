@@ -21,6 +21,7 @@ import {
   drawGreenhouseGlassOverlay,
   drawPortalMat,
   drawYardCampfire,
+  drawYardSateGrill,
   drawYardGate,
   drawYardKoiPondDynamic,
   drawYardLantern,
@@ -685,6 +686,8 @@ export class VillaRenderer {
             });
           } else if (furn.spriteKey === 'yard_campfire') {
             box = drawYardCampfire(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'yard_sate_grill') {
+            box = drawYardSateGrill(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'yard_log_bench') {
             box = drawYardLogBench(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'yard_lantern') {

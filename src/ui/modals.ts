@@ -241,6 +241,7 @@ export interface FeatureModalsHooks {
   onCampfireRoast: (
     kind: 'sweet_potato' | 'roasted_marshmallow' | 'peace_apple' | 'mulled_cocoa' | 'warm'
   ) => void;
+  onOpenSateGrill?: () => void;
   getChristmasCelebrationState: () => {
     mode: ChristmasMode;
     wishCards: ChristmasWishCard[];
@@ -1067,6 +1068,11 @@ export class VillaFeatureModals {
           <strong>围炉烤火取暖</strong>
           <small>伸手烤暖暖，冒出幸福小气泡</small>
         </button>
+        <button type="button" class="campfire-card sate-launch" id="cf-open-sate-btn">
+          <div class="cf-icon">🍢</div>
+          <strong>🔥 庭院烤沙爹节奏战</strong>
+          <small>30s 限时翻串刷花生酱 · 双人联机比拼</small>
+        </button>
         ${
           xmasOn
             ? `
@@ -1087,6 +1093,10 @@ export class VillaFeatureModals {
     `;
 
     this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    this.card.querySelector('#cf-open-sate-btn')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenSateGrill?.();
+    });
     this.card.querySelectorAll<HTMLButtonElement>('[data-roast]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const kind = btn.dataset.roast as

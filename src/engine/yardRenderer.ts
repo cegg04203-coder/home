@@ -648,6 +648,82 @@ export function drawYardCampfire(
   return { x: cx - 34, y: cy - 42, w: 68, h: 52, footY: cy };
 }
 
+export function drawYardSateGrill(
+  ctx: CanvasRenderingContext2D,
+  iso: Vec2,
+  highlighted: boolean,
+  timeSec: number
+): YardBox {
+  const cx = Math.round(iso.x);
+  const cy = Math.round(iso.y);
+
+  // Soft shadow
+  ctx.fillStyle = 'rgba(28, 16, 8, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2, 26, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (highlighted) {
+    const pulse = 0.55 + 0.35 * Math.sin(timeSec * 5);
+    ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 2, 30, 13, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Iron legs
+  ctx.fillStyle = '#38302c';
+  ctx.fillRect(cx - 18, cy - 16, 4, 18);
+  ctx.fillRect(cx + 14, cy - 16, 4, 18);
+  ctx.fillRect(cx - 10, cy - 12, 3, 14);
+  ctx.fillRect(cx + 7, cy - 12, 3, 14);
+
+  // Charcoal grill trough (warm iron & brick trim)
+  ctx.fillStyle = '#4a3d38';
+  ctx.fillRect(cx - 21, cy - 28, 42, 13);
+  ctx.fillStyle = '#2d2420';
+  ctx.fillRect(cx - 19, cy - 26, 38, 7);
+  ctx.strokeStyle = '#241812';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(cx - 21, cy - 28, 42, 13);
+
+  // Glowing embers pulsing
+  const glow = 0.72 + 0.28 * Math.sin(timeSec * 6.5);
+  ctx.fillStyle = `rgba(245, 110, 42, ${glow.toFixed(2)})`;
+  ctx.fillRect(cx - 17, cy - 24, 34, 4);
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(cx - 13, cy - 23, 8, 2);
+  ctx.fillRect(cx + 2, cy - 23, 10, 2);
+
+  // 4 sizzling satay skewers laid across the grill
+  for (let i = 0; i < 4; i++) {
+    const sx = cx - 14 + i * 9;
+    ctx.strokeStyle = '#e8c488';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(sx - 2, cy - 31);
+    ctx.lineTo(sx + 3, cy - 21);
+    ctx.stroke();
+    ctx.fillStyle = i % 2 === 0 ? '#c96f2d' : '#e08b36';
+    ctx.fillRect(sx - 2, cy - 29, 5, 3);
+    ctx.fillRect(sx - 1, cy - 25, 5, 3);
+  }
+
+  // Rising fragrant smoke wisps
+  for (let i = 0; i < 3; i++) {
+    const phase = (timeSec * 0.7 + i * 0.34) % 1;
+    const sx = cx - 8 + i * 8 + Math.sin(timeSec * 2.5 + i) * 3;
+    const sy = cy - 32 - phase * 22;
+    ctx.fillStyle = `rgba(255, 245, 228, ${((1 - phase) * 0.45).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 3 + phase * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return { x: cx - 26, y: cy - 42, w: 52, h: 46, footY: cy };
+}
+
 export function drawGardenPlot(
   ctx: CanvasRenderingContext2D,
   iso: Vec2,

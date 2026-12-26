@@ -52,6 +52,7 @@ import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './sy
 import { CozyAudioEngine } from './systems/audio';
 import { HideSeekController, HS_PROPS, getHsPropLabel, type HsDecoyProp, type HsZoneId } from './systems/hideSeek';
 import { WordSyncManager } from './systems/wordSync';
+import { PartyGamesHub } from './systems/partyGames';
 import { VillaNetwork, type NetPacket } from './systems/network';
 import { VillaHud } from './ui/hud';
 import {
@@ -122,6 +123,7 @@ class VillaApp {
   private polaroid!: PolaroidController;
   private hideSeek!: HideSeekController;
   private wordSync!: WordSyncManager;
+  private partyGames!: PartyGamesHub;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
 
@@ -313,6 +315,7 @@ class VillaApp {
       onStatusChange: (status) => {
         this.hud?.updateConnection(status, this.localPlayer.floor);
         this.wordSync?.refreshConnectionState();
+        this.partyGames?.refreshConnectionState();
       },
       onPeerConnected: (role, isReconnect, silent) => {
         if (!silent) {
@@ -342,11 +345,13 @@ class VillaApp {
         this.network.publishLiteSnapshot(true);
         this.hideSeek?.requestSync();
         this.wordSync?.resyncOnReconnect();
+        this.partyGames?.resyncOnReconnect();
         this.miniGames?.refresh();
       },
       onPeerDisconnected: () => {
         this.hideSeek?.onPeerDisconnected();
         this.wordSync?.refreshConnectionState();
+        this.partyGames?.refreshConnectionState();
         if (this.remotePlayer) {
           this.pushSystemChat(`伙伴「${this.remotePlayer.name}」暂时离开了小屋。`);
         }
@@ -359,6 +364,7 @@ class VillaApp {
         this.network.publishLiteSnapshot(true);
         this.hideSeek?.requestSync();
         this.wordSync?.resyncOnReconnect();
+        this.partyGames?.resyncOnReconnect();
         const role = this.network.getRole();
         if (role === 'host') {
           this.network.send({ type: 'WORLD_SNAPSHOT', world: this.world }, { reliable: true });
@@ -401,12 +407,14 @@ class VillaApp {
     this.network.setLiteSnapshotProvider(() => {
       const hs = this.hideSeek?.getLiteSnapshot();
       const ws = this.wordSync?.getSyncSnapshot() ?? null;
-      let activeGame: 'none' | 'hideSeek' | 'wordSync' | 'memory' | 'gomoku' | 'pictionary' = 'none';
+      let activeGame: 'none' | 'hideSeek' | 'wordSync' | 'memory' | 'gomoku' | 'pictionary' | 'partyGame' = 'none';
       let turn: string | null = null;
       if (hs && hs.phase !== 'idle') {
         activeGame = 'hideSeek';
       } else if (ws && ws.phase !== 'lobby' && ws.phase !== 'matched') {
         activeGame = 'wordSync';
+      } else if (this.partyGames?.isActiveMatch()) {
+        activeGame = 'partyGame';
       } else if (this.world.memory.phase === 'playing') {
         activeGame = 'memory';
         turn = this.world.memory.turnRole;
@@ -933,6 +941,10 @@ class VillaApp {
         this.wordSync?.handleMessage(packet.msg);
         break;
       }
+      case 'PARTY_GAME': {
+        this.partyGames?.handleMessage(packet.msg);
+        break;
+      }
     }
   }
 
@@ -967,6 +979,8 @@ class VillaApp {
       onOpenFeedback: () => this.featureModals.openFeedback(),
       onOpenHideSeek: () => this.hideSeek?.openEntry(),
       onOpenWordSync: () => this.wordSync?.open(),
+      onOpenGamesHub: () => this.partyGames?.openHub(),
+      onOpenSateGrill: () => this.partyGames?.openGame('sate'),
       onCapturePhoto: () => {
         this.audio.playCameraShutter();
         const loc = detectPolaroidSceneName(this.localPlayer.floor, null);
@@ -978,6 +992,7 @@ class VillaApp {
         this.featureModals.refreshIfOpen();
         this.miniGames.refresh();
         this.wordSync?.refreshLanguage();
+        this.partyGames?.refreshLanguage();
         this.windowView?.syncEnv();
         this.toast(tx('🌐 语言已切换', '🌐 Bahasa diperbarui'));
       },
@@ -1139,6 +1154,7 @@ class VillaApp {
       onPlayComboChord: (combo) => this.audio.playComboChord(combo),
       onPlayCelebration: () => this.audio.playCelebration(),
       onOpenWordSync: () => this.wordSync?.open(),
+      onOpenPartyHub: () => this.partyGames?.openHub(),
     });
 
     this.featureModals = new VillaFeatureModals({
@@ -1207,6 +1223,7 @@ class VillaApp {
       onGardenWater: (plotIndex) => this.waterGardenPlot(plotIndex),
       onGardenHarvest: (plotIndex) => this.harvestGardenPlot(plotIndex),
       onCampfireRoast: (kind) => this.handleCampfireAction(kind),
+      onOpenSateGrill: () => this.partyGames?.openGame('sate'),
       getChristmasCelebrationState: () => ({
         mode: this.world.christmasMode,
         wishCards: this.world.wishCards,
@@ -2019,6 +2036,31 @@ class VillaApp {
       onSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
     });
 
+    this.partyGames = new PartyGamesHub({
+      getRole: () => this.network.getRole(),
+      isConnected: () => this.network.isConnected() && Boolean(this.remotePlayer),
+      isReconnecting: () => this.network.isReconnecting(),
+      isSessionLive: () => this.network.isSessionLive(),
+      getLocalName: () => this.localPlayer.name,
+      getPartnerName: () => this.remotePlayer?.name || this.network.status.remoteName || '伙伴',
+      sendPacket: (msg) => {
+        this.network.send({ type: 'PARTY_GAME', msg }, { reliable: true, qos: 1 });
+        this.network.publishLiteSnapshot();
+      },
+      onToast: (msg) => this.toast(msg),
+      onPlayPop: (pitch) => this.audio.playPop(pitch),
+      onPlayComboChord: (combo) => this.audio.playComboChord(combo),
+      onPlayLowThud: () => this.audio.playLowThud(),
+      onPlayCelebration: () => this.audio.playCelebration(),
+      onCelebrationBurst: () => {
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 28);
+      },
+      onSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
+      onOpenClassicMiniGame: (tab) => this.miniGames.open(tab),
+      onOpenHideSeek: () => this.hideSeek?.openEntry(),
+      onOpenWordSync: () => this.wordSync?.open(),
+    });
+
     this.hideSeek = new HideSeekController({
       isConnected: () => this.network.isSessionLive() && Boolean(this.remotePlayer),
       getRole: () => this.network.getRole(),
@@ -2149,6 +2191,7 @@ class VillaApp {
         else if (this.featureModals.openState) this.featureModals.close();
         else if (this.hideSeek?.modalOpen) this.hideSeek.closeModal();
         else if (this.wordSync?.openState) this.wordSync.close();
+        else if (this.partyGames?.openState) this.partyGames.closeTopModal();
         else if (this.hud.roomModalOpen) this.hud.closeRoomModal();
         else if (this.hud.isChatFocused()) (document.activeElement as HTMLElement)?.blur();
         return;
@@ -2333,7 +2376,8 @@ class VillaApp {
       Boolean(this.diningView?.openState) ||
       Boolean(this.windowView?.isOpen) ||
       Boolean(this.hideSeek?.modalOpen) ||
-      Boolean(this.wordSync?.openState)
+      Boolean(this.wordSync?.openState) ||
+      Boolean(this.partyGames?.openState)
     );
   }
 
@@ -2803,6 +2847,9 @@ class VillaApp {
       }
       case 'campfire':
         this.featureModals.openCampfire();
+        break;
+      case 'sate_grill':
+        this.partyGames.openGame('sate');
         break;
       case 'garden_plot':
         this.featureModals.openGardenPlot(furn.plotIndex ?? 0);
@@ -3925,6 +3972,7 @@ class VillaApp {
         !this.hideSeek?.isActive() &&
         this.localPlayer.floor === 4 &&
         (nearest?.interaction === 'gym_hydrate' || nearest?.interaction === 'gym_yoga'),
+      inYardSate: !this.hideSeek?.isActive() && this.localPlayer.floor === 'yard',
     };
 
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;

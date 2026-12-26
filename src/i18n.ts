@@ -141,6 +141,80 @@ export const HUD_TEXT = {
   gymMemoryBtn: () => tx('健身记忆卡片', 'Kartu Memori Gym'),
   gymThemeLabel: () => tx('💪 健身房', '💪 Gym'),
   hideSeekBtn: () => tx('捉迷藏', 'Petak Umpet'),
+  gamesHubBtn: () => tx('小游戏', 'Mini Game'),
+  sateYardBtn: () => tx('烤沙爹战', 'Bakar Sate'),
+};
+
+export const PARTY_TEXT = {
+  hubTitle: () => tx('🎮 双人联机小游戏大厅', '🎮 Pusat Mini Game 1v1'),
+  hubDesc: () => tx('选择一款小游戏立即开局，支持 1v1 联机同步与单人热身！', 'Pilih mini game untuk mabar 1v1 online atau latihan solo!'),
+  catBoard: () => tx('♟️ 棋牌对弈', '♟️ Permainan Papan'),
+  catWord: () => tx('💬 默契与文字', '💬 Kompak & Kata'),
+  catAction: () => tx('🎨 休闲与动作', '🎨 Santai & Aksi'),
+  playAgain: () => tx('🔄 再来一局', '🔄 Main Lagi'),
+  exitGame: () => tx('退出返回别墅', 'Keluar ke Vila'),
+  onlineTag: (partner: string) => tx(`🟢 1v1 联机中 · 对手：${partner}`, `🟢 Online 1v1 · Lawan: ${partner}`),
+  reconnectingTag: () => tx('🟠 网络重连中… 已保留对局进度', '🟠 Menyambung ulang… Progres aman'),
+  soloTag: () => tx('🏡 单人练习模式（联机后自动 1v1）', '🏡 Mode Solo (Otomatis 1v1 saat mabar)'),
+  startMatch: () => tx('🚀 开始对局', '🚀 Mulai Main'),
+  waitingPartner: () => tx('⏳ 等待伙伴操作…', '⏳ Menunggu partner…'),
+  yourTurn: () => tx('✨ 轮到你行动！', '✨ Giliranmu!'),
+  youWin: () => tx('🏆 恭喜你获胜！', '🏆 Selamat, Kamu Menang!'),
+  partnerWin: (name: string) => tx(`🎉 ${name} 获胜啦！`, `🎉 ${name} Menang!`),
+  drawTitle: () => tx('🤝 势均力敌 · 平局！', '🤝 Seri! Sama Kuat!'),
+
+  // 1. Snakes & Ladders
+  snakesTitle: () => tx('🎲 经典蛇梯棋', '🎲 Ular Tangga'),
+  snakesSub: () => tx('掷骰攀梯躲小蛇，率先登顶获胜！', 'Lempar dadu, naik tangga & hindari ular!'),
+  snakesRoll: () => tx('🎲 掷骰子', '🎲 Lempar Dadu'),
+  snakesRolling: () => tx('🎲 骰子滚动中…', '🎲 Mengocok dadu…'),
+  snakesBoard6: () => tx('6×6 紧凑盘（1~36）', '6×6 Ringkas (1~36)'),
+  snakesBoard8: () => tx('8×8 进阶盘（1~64）', '8×8 Klasik (1~64)'),
+  snakesLadderHit: (from: number, to: number) => tx(`🪜 踩到木梯！从 ${from} 攀升至 ${to}！`, `🪜 Naik tangga dari ${from} ke ${to}!`),
+  snakesSnakeHit: (from: number, to: number) => tx(`🐍 踩到小蛇！从 ${from} 滑落至 ${to}～`, `🐍 Kena ular! Meluncur dari ${from} ke ${to}~`),
+
+  // 2. Gobblet Tic-Tac-Toe
+  gobbletTitle: () => tx('⭕ 套娃井字棋', '⭕ Gobblet Tic-Tac-Toe'),
+  gobbletSub: () => tx('大棋子可吞噬中小棋子，率先三连即胜！', 'Bidak besar bisa menelan yang kecil, 3 beruntun menang!'),
+  gobbletRule: () => tx('点击己方备用棋子或场上露出的最外层棋子，再点目标格子落子/吞噬', 'Pilih bidakmu (cadangan atau teratas di papan), lalu ketuk kotak tujuan'),
+  gobbletLarge: () => tx('大', 'B'),
+  gobbletMid: () => tx('中', 'S'),
+  gobbletSmall: () => tx('小', 'K'),
+
+  // 3. Would You Rather
+  wyrTitle: () => tx('⚡ 默契二选一', '⚡ Pilih Mana (Would You Rather)'),
+  wyrSub: () => tx('双盲锁定选择，5 题测出你们的灵魂默契度！', 'Pilih diam-diam A/B, 5 soal uji kekompakan kalian!'),
+  wyrLockedSelf: () => tx('✅ 你已锁定选择，等待伙伴…', '✅ Pilihanmu terkunci, menunggu partner…'),
+  wyrPartnerDone: () => tx('✅ 对方已选择', '✅ Partner sudah memilih'),
+  wyrPartnerThinking: () => tx('🤔 对方思考中…', '🤔 Partner berpikir…'),
+  wyrMatchYes: () => tx('💘 灵魂同频！选的一模一样！', '💘 Kompak banget! Pilihan sama persis!'),
+  wyrMatchNo: () => tx('😆 哈哈各有所爱！互补也很甜～', '😆 Beda pilihan! Saling melengkapi~'),
+  wyrNextQ: () => tx('下一题 →', 'Soal Berikutnya →'),
+  wyrViewResult: () => tx('✨ 查看默契度报告', '✨ Lihat Skor Kekompakan'),
+  wyrScoreLabel: () => tx('本局灵魂默契度', 'Tingkat Kekompakan'),
+
+  // 4. Courtyard Sate Grill Rhythm
+  sateTitle: () => tx('🔥 庭院烤沙爹节奏战', '🔥 Bakar Sate Ritme'),
+  sateSub: () => tx('30 秒限时翻串刷花生酱！金黄完美 +2，烤糊 -1', '30 detik! Angkat saat kuning keemasan +2, gosong -1'),
+  sateStageRaw: () => tx('生肉', 'Mentah'),
+  sateStageWarm: () => tx('微熟', 'Setengah'),
+  sateStageGolden: () => tx('✨ 金黄完美!', '✨ Sempurna!'),
+  sateStageBurnt: () => tx('💀 烤糊啦', '💀 Gosong'),
+  sateStartBtn: () => tx('🔥 开火烤沙爹（30s）', '🔥 Mulai Bakar Sate (30d)'),
+
+  // 5. Word Chain (Sambung Kata)
+  wcTitle: () => tx('🔤 尾字接龙', '🔤 Sambung Kata'),
+  wcSub: () => tx('12 秒限时接龙，禁止重复，先扣完 3 颗心落败！', '12 detik per giliran, dilarang ulang kata, 3 nyawa!'),
+  wcModeZh: () => tx('🇨🇳 中文末字接龙', '🇨🇳 Mode Mandarin'),
+  wcModeId: () => tx('🇮🇩 印尼语末字母接龙', '🇮🇩 Mode Bahasa Indonesia'),
+  wcNeedStartZh: (ch: string) => tx(`请以「${ch}」开头接龙`, `Mulai dengan huruf "${ch}"`),
+  wcNeedStartId: (ch: string) => tx(`请以字母「${ch.toUpperCase()}」开头接龙`, `Mulai dengan huruf "${ch.toUpperCase()}"`),
+  wcPlaceholderZh: () => tx('输入 2~8 字中文词…', 'Ketik kata Mandarin…'),
+  wcPlaceholderId: () => tx('输入印尼语单词…', 'Ketik kata Bahasa Indonesia…'),
+  wcSubmit: () => tx('接龙!', 'Kirim!'),
+  wcDupErr: () => tx('⚠️ 这个词本局已经用过啦！', '⚠️ Kata ini sudah dipakai!'),
+  wcWrongStart: (ch: string) => tx(`❌ 必须以「${ch}」开头！`, `❌ Harus diawali "${ch}"!`),
+  wcTimeout: (name: string) => tx(`⏰ ${name} 超时未接龙，扣除 1 颗心！`, `⏰ ${name} kehabisan waktu, -1 ❤️!`),
 };
 
 export const HS_TEXT = {
