@@ -49,6 +49,8 @@ interface Fighter {
   squashTimer: number;
   squashKind: 'none' | 'takeoff' | 'land';
   airSlamPlunged: boolean;
+  miniThrowCooldown: number;
+  miniThrowShake: number;
 }
 
 interface BalloonItem {
@@ -64,7 +66,7 @@ interface BalloonItem {
 interface Projectile {
   id: string;
   owner: PartySlot;
-  kind: 'slipper' | 'tornado' | 'cannon';
+  kind: 'slipper' | 'mini_pillow' | 'tornado' | 'cannon';
   x: number;
   y: number;
   vx: number;
@@ -142,6 +144,10 @@ const GIANT_TOTAL = 0.52;
 const THROW_STARTUP = 0.08;
 const THROW_TOTAL = 0.3;
 
+const MINI_THROW_COOLDOWN = 4.0;
+const MINI_THROW_STARTUP = 0.18;
+const MINI_THROW_TOTAL = 0.44;
+
 const SPECIAL_STARTUP = 0.22;
 const SPECIAL_ACTIVE = 0.16;
 const SPECIAL_TOTAL = 0.62;
@@ -150,6 +156,7 @@ const LIGHT_WORDS = ['POOF!', 'FLUFF!', 'BOP!'];
 const HEAVY_WORDS = ['BONK!', 'WHAM!', 'BOOF!'];
 const AIR_SLAM_WORDS = ['SLAM!', 'CRASH!', 'BONK!'];
 const GIANT_WORDS = ['MEGA POOF!', 'SUPER FLUFF!', 'BIG BONK!'];
+const MINI_PILLOW_WORDS = ['POOF!', 'BOOP!', 'FLUFF!'];
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -197,6 +204,8 @@ function makeFighter(
     squashTimer: 0,
     squashKind: 'none',
     airSlamPlunged: false,
+    miniThrowCooldown: 0,
+    miniThrowShake: 0,
   };
 }
 
@@ -240,6 +249,9 @@ export class PillowDuelGame {
   private btnHeavy: HTMLButtonElement;
   private btnGuard: HTMLButtonElement;
   private btnSpecial: HTMLButtonElement;
+  private btnThrow: HTMLButtonElement;
+  private btnThrowCdMask: HTMLSpanElement;
+  private btnThrowCdNum: HTMLSpanElement;
 
   private isOpen = false;
   private cssRotated = false;
@@ -286,6 +298,7 @@ export class PillowDuelGame {
   private aiMoveDir: -1 | 0 | 1 = 0;
   private aiGuardUntil = 0;
   private aiAggression = 0.55;
+  private aiNextMiniThrowAt = 0;
 
   // Loop & Listeners
   private rafId: number | null = null;
@@ -390,6 +403,19 @@ export class PillowDuelGame {
             </div>
 
             <div class="pd-right-pad">
+              <button type="button" class="pd-throw-mini-btn" id="pd-btn-throw" title="${PARTY_TEXT.pdThrowRule()}">
+                <svg class="pd-throw-mini-ico" viewBox="0 0 28 20" aria-hidden="true">
+                  <rect x="4" y="3" width="20" height="14" rx="5.5" fill="#fff7eb" stroke="#f3b778" stroke-width="2.2"/>
+                  <circle cx="4" cy="3.5" r="2.1" fill="#f3b778"/>
+                  <circle cx="24" cy="3.5" r="2.1" fill="#f3b778"/>
+                  <circle cx="4" cy="16.5" r="2.1" fill="#f3b778"/>
+                  <circle cx="24" cy="16.5" r="2.1" fill="#f3b778"/>
+                  <path d="M11.5 10h5M14 7.5v5" stroke="#e49b6c" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+                <span class="pd-throw-mini-lbl">${PARTY_TEXT.pdThrowMini()}</span>
+                <span class="pd-throw-cd-mask" id="pd-throw-cd-mask"></span>
+                <span class="pd-throw-cd-num" id="pd-throw-cd-num"></span>
+              </button>
               <div class="pd-act-row top">
                 <button type="button" class="pd-act-btn special" id="pd-btn-special" disabled>
                   <span class="pd-btn-ico">🌟</span>
@@ -454,6 +480,9 @@ export class PillowDuelGame {
     this.btnHeavy = this.overlay.querySelector('#pd-btn-heavy')!;
     this.btnGuard = this.overlay.querySelector('#pd-btn-guard')!;
     this.btnSpecial = this.overlay.querySelector('#pd-btn-special')!;
+    this.btnThrow = this.overlay.querySelector('#pd-btn-throw')!;
+    this.btnThrowCdMask = this.overlay.querySelector('#pd-throw-cd-mask')!;
+    this.btnThrowCdNum = this.overlay.querySelector('#pd-throw-cd-num')!;
 
     this.boundKeyDown = (e) => this.onKeyDown(e);
     this.boundKeyUp = (e) => this.onKeyUp(e);
@@ -764,6 +793,9 @@ export class PillowDuelGame {
     if (guardLbl) guardLbl.textContent = PARTY_TEXT.pdGuard();
     const specLbl = this.btnSpecial.querySelector('.pd-btn-lbl');
     if (specLbl) specLbl.textContent = PARTY_TEXT.pdSpecial();
+    const throwLbl = this.btnThrow.querySelector('.pd-throw-mini-lbl');
+    if (throwLbl) throwLbl.textContent = PARTY_TEXT.pdThrowMini();
+    this.btnThrow.title = PARTY_TEXT.pdThrowRule();
     this.syncActionButtonsUI();
   }
 
@@ -816,6 +848,7 @@ export class PillowDuelGame {
       this.btnHeavy,
       this.btnGuard,
       this.btnSpecial,
+      this.btnThrow,
     ];
     for (const el of touchPadEls) {
       el.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -917,6 +950,16 @@ export class PillowDuelGame {
     const releaseSpecial = () => this.btnSpecial.classList.remove('pressed');
     this.btnSpecial.addEventListener('pointerup', releaseSpecial);
     this.btnSpecial.addEventListener('pointercancel', releaseSpecial);
+
+    // Compact Throw Mini-Pillow edge button
+    this.btnThrow.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.btnThrow.classList.add('pressed');
+      this.triggerMiniPillowThrow();
+    });
+    const releaseThrow = () => this.btnThrow.classList.remove('pressed');
+    this.btnThrow.addEventListener('pointerup', releaseThrow);
+    this.btnThrow.addEventListener('pointercancel', releaseThrow);
   }
 
   private clearHeldInputs(): void {
@@ -931,6 +974,7 @@ export class PillowDuelGame {
     this.btnHeavy.classList.remove('pressed');
     this.btnGuard.classList.remove('pressed');
     this.btnSpecial.classList.remove('pressed');
+    this.btnThrow.classList.remove('pressed');
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -949,6 +993,7 @@ export class PillowDuelGame {
       code === 'KeyK' ||
       code === 'KeyL' ||
       code === 'KeyU' ||
+      code === 'KeyI' ||
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
       code === 'ArrowUp' ||
@@ -981,6 +1026,9 @@ export class PillowDuelGame {
     } else if (code === 'KeyU') {
       this.btnSpecial.classList.add('pressed');
       this.triggerSpecial();
+    } else if (code === 'KeyI') {
+      this.btnThrow.classList.add('pressed');
+      this.triggerMiniPillowThrow();
     }
   }
 
@@ -1004,6 +1052,8 @@ export class PillowDuelGame {
       this.setGuardHeld(false);
     } else if (code === 'KeyU') {
       this.btnSpecial.classList.remove('pressed');
+    } else if (code === 'KeyI') {
+      this.btnThrow.classList.remove('pressed');
     }
   }
 
@@ -1109,6 +1159,13 @@ export class PillowDuelGame {
   private triggerLight(fighter?: Fighter): void {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
+
+    // Combo trigger: Guard + Light throws a small throw pillow!
+    if (!fighter && (this.inputGuard || f.state === 'guard')) {
+      this.triggerMiniPillowThrow(f);
+      return;
+    }
+
     if (!this.canAct(f) && f.state !== 'dash') return;
 
     const opp = this.getOpponentOf(f);
@@ -1199,6 +1256,38 @@ export class PillowDuelGame {
       kind === 'tornado' ? PARTY_TEXT.pdSpecialTornado() : PARTY_TEXT.pdSpecialCannon();
     this.specialBannerTimer = 1.05;
     this.spawnFeathers(f.x, f.y - 54, 18, true);
+    this.syncActionButtonsUI();
+  }
+
+  private triggerThrowCooldownFeedback(f: Fighter): void {
+    f.miniThrowShake = 0.28;
+    this.hooks.onPlayPop(240);
+    this.btnThrow.classList.remove('cd-shake');
+    // Force reflow so rapid presses replay the shake smoothly
+    void this.btnThrow.offsetWidth;
+    this.btnThrow.classList.add('cd-shake');
+  }
+
+  private triggerMiniPillowThrow(fighter?: Fighter): void {
+    const f = fighter ?? this.getLocalFighter();
+    if (this.phase !== 'fighting') return;
+
+    if (f.miniThrowCooldown > 0) {
+      if (!fighter || f.slot === this.getMySlot()) {
+        this.triggerThrowCooldownFeedback(f);
+      }
+      return;
+    }
+
+    if (!this.canAct(f) && f.state !== 'dash') return;
+
+    this.updateAutoFacing(f, this.getOpponentOf(f), true);
+    f.state = 'mini_throw';
+    f.stateTime = 0;
+    f.hitConfirmedThisSwing = false;
+    f.swingHeavyGiant = false;
+    f.miniThrowCooldown = MINI_THROW_COOLDOWN;
+    f.miniThrowShake = 0;
     this.syncActionButtonsUI();
   }
 
@@ -1312,9 +1401,13 @@ export class PillowDuelGame {
       f.squashTimer = 0;
       f.squashKind = 'none';
       f.airSlamPlunged = false;
+      f.miniThrowCooldown = 0;
+      f.miniThrowShake = 0;
     };
     resetFighter(this.hostFighter);
     resetFighter(this.guestFighter);
+    this.aiNextMiniThrowAt = performance.now() + 3500 + Math.random() * 2500;
+    this.btnThrow.classList.remove('cd-shake');
 
     this.showBanner(PARTY_TEXT.pdRoundLabel(roundNo), 1.0);
     this.syncBarsUI();
@@ -1381,7 +1474,10 @@ export class PillowDuelGame {
       this.showBanner(PARTY_TEXT.pdRoundWin(wName), 2.0);
     }
 
+    this.hostFighter.miniThrowCooldown = 0;
+    this.guestFighter.miniThrowCooldown = 0;
     this.syncBarsUI();
+    this.syncActionButtonsUI();
 
     if (broadcast && this.isOnlineMatch()) {
       this.hooks.sendPacket({
@@ -1472,6 +1568,7 @@ export class PillowDuelGame {
         <span>☁️ <b>${PARTY_TEXT.pdLight()}</b> ${tx('快攻打断', 'Cepat')}</span>
         <span>💥 <b>${PARTY_TEXT.pdHeavy()}</b> ${tx('前摇破防', 'Tembus')}</span>
         <span>🛡️ <b>${PARTY_TEXT.pdGuard()}</b> ${tx('瞬按弹反', 'Tangkis')}</span>
+        <span>🧸 <b>${PARTY_TEXT.pdThrowRule()}</b></span>
         <span>🌟 <b>${PARTY_TEXT.pdSpecial()}</b> ${tx('满气一键', 'Penuh')}</span>
       </div>
       <div class="pd-card-items-note">
@@ -1553,7 +1650,10 @@ export class PillowDuelGame {
           reflected: false,
           hitDone: false,
         });
-        if (msg.kind === 'tornado' || msg.kind === 'cannon') {
+        if (msg.kind === 'mini_pillow') {
+          this.hooks.onPlayPillowWhoosh?.(false);
+          this.spawnFeathers(msg.x, msg.y, 5, false);
+        } else if (msg.kind === 'tornado' || msg.kind === 'cannon') {
           this.hooks.onPlayPillowSpecial?.();
           this.specialBannerText =
             msg.kind === 'tornado' ? PARTY_TEXT.pdSpecialTornado() : PARTY_TEXT.pdSpecialCannon();
@@ -1617,7 +1717,7 @@ export class PillowDuelGame {
           this.projectiles.push({
             id: r.id,
             owner: msg.defenderSlot,
-            kind: 'slipper',
+            kind: r.kind ?? 'slipper',
             x: r.x,
             y: r.y,
             vx: r.vx,
@@ -1720,21 +1820,31 @@ export class PillowDuelGame {
       this.hooks.onPlayPillowParry?.();
       this.spawnParryEffect(local.x, local.y - 54);
 
-      let reflectedProj: { id: string; x: number; y: number; vx: number; vy: number } | undefined;
-      if (msg.moveKind === 'slipper') {
-        const dir = local.facing;
+      let reflectedProj:
+        | { id: string; kind?: 'slipper' | 'mini_pillow'; x: number; y: number; vx: number; vy: number }
+        | undefined;
+      if (msg.moveKind === 'slipper' || msg.moveKind === 'mini_pillow') {
+        if (msg.projId) {
+          const existing = this.projectiles.find((p) => p.id === msg.projId);
+          if (existing) existing.hitDone = true;
+        }
+        const opp = this.getOpponentFighter();
+        const dir: 1 | -1 = opp.x >= local.x ? 1 : -1;
+        local.facing = dir;
+        const isMini = msg.moveKind === 'mini_pillow';
         const rId = `${local.slot}-ref-${this.projSeq++}`;
         reflectedProj = {
           id: rId,
+          kind: isMini ? 'mini_pillow' : 'slipper',
           x: local.x + dir * 36,
-          y: local.y - 52,
-          vx: dir * 670,
-          vy: -55,
+          y: local.y - 50,
+          vx: dir * (isMini ? 640 : 670),
+          vy: isMini ? -38 : -55,
         };
         this.projectiles.push({
           id: rId,
           owner: local.slot,
-          kind: 'slipper',
+          kind: isMini ? 'mini_pillow' : 'slipper',
           x: reflectedProj.x,
           y: reflectedProj.y,
           vx: reflectedProj.vx,
@@ -1866,6 +1976,7 @@ export class PillowDuelGame {
       if (f.hurtFlash > 0) f.hurtFlash = Math.max(0, f.hurtFlash - dt);
       if (f.parryFlash > 0) f.parryFlash = Math.max(0, f.parryFlash - dt);
       if (f.invulnTimer > 0) f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+      if (f.miniThrowShake > 0) f.miniThrowShake = Math.max(0, f.miniThrowShake - dt);
       if (f.squashTimer > 0) {
         f.squashTimer = Math.max(0, f.squashTimer - dt);
         if (f.squashTimer <= 0) f.squashKind = 'none';
@@ -2062,6 +2173,7 @@ export class PillowDuelGame {
   private stepFighterPhysics(f: Fighter, dt: number, advanceStates: boolean): void {
     f.stateTime += dt;
     if (f.dashCooldown > 0) f.dashCooldown = Math.max(0, f.dashCooldown - dt);
+    if (f.miniThrowCooldown > 0) f.miniThrowCooldown = Math.max(0, f.miniThrowCooldown - dt);
 
     // Air slam dive impulse once anticipation completes
     if (f.state === 'air_slam' && !f.airSlamPlunged && f.stateTime >= AIR_SLAM_STARTUP) {
@@ -2077,6 +2189,7 @@ export class PillowDuelGame {
         f.state === 'heavy' ||
         f.state === 'air_slam' ||
         f.state === 'throw' ||
+        f.state === 'mini_throw' ||
         f.state === 'special' ||
         f.state === 'hurt' ||
         f.state === 'guard_break' ||
@@ -2150,6 +2263,9 @@ export class PillowDuelGame {
     } else if (f.state === 'throw' && f.stateTime >= THROW_TOTAL) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
+    } else if (f.state === 'mini_throw' && f.stateTime >= MINI_THROW_TOTAL) {
+      f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
+      f.stateTime = 0;
     } else if (f.state === 'special' && f.stateTime >= SPECIAL_TOTAL) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
@@ -2186,7 +2302,7 @@ export class PillowDuelGame {
     );
     if (incomingProj && this.canAct(ai)) {
       if (Math.random() < 0.075) {
-        if (incomingProj.kind === 'slipper' && Math.random() < 0.5) {
+        if ((incomingProj.kind === 'slipper' || incomingProj.kind === 'mini_pillow') && Math.random() < 0.5) {
           ai.guardPressedAt = nowMs;
           ai.state = 'guard';
           this.aiGuardUntil = nowMs + 260;
@@ -2232,6 +2348,18 @@ export class PillowDuelGame {
         } else if (ai.item === 'slipper' && dist > 170 && dist < 560 && this.canAct(ai) && Math.random() < 0.5) {
           ai.facing = dirToPlayer;
           this.triggerLight(ai);
+          return;
+        } else if (
+          dist >= 210 &&
+          dist <= 560 &&
+          ai.miniThrowCooldown <= 0 &&
+          nowMs >= this.aiNextMiniThrowAt &&
+          this.canAct(ai) &&
+          Math.random() < 0.28
+        ) {
+          ai.facing = dirToPlayer;
+          this.aiNextMiniThrowAt = nowMs + 6000 + Math.random() * 2500;
+          this.triggerMiniPillowThrow(ai);
           return;
         } else if (dist < 118 && this.canAct(ai)) {
           ai.facing = dirToPlayer;
@@ -2334,6 +2462,48 @@ export class PillowDuelGame {
 
     for (const atk of attackers) {
       const def = atk.slot === 'host' ? this.guestFighter : this.hostFighter;
+
+      // Mini-pillow ranged throw release (after 0.18s startup wind-up)
+      if (atk.state === 'mini_throw' && !atk.hitConfirmedThisSwing && atk.stateTime >= MINI_THROW_STARTUP) {
+        atk.hitConfirmedThisSwing = true;
+        const projId = `${atk.slot}-mp-${this.projSeq++}-${Date.now().toString(36)}`;
+        const px = atk.x + atk.facing * 40;
+        const py = atk.y - 48;
+        const vx = atk.facing * 455;
+        const vy = -52;
+        this.projectiles.push({
+          id: projId,
+          owner: atk.slot,
+          kind: 'mini_pillow',
+          x: px,
+          y: py,
+          vx,
+          vy,
+          age: 0,
+          maxAge: 2.0,
+          spin: 0,
+          reflected: false,
+          hitDone: false,
+        });
+        this.hooks.onPlayPillowWhoosh?.(false);
+        this.spawnFeathers(px, py, 5, false);
+        if (this.isOnlineMatch() && atk.slot === this.getMySlot()) {
+          this.hooks.sendPacket({
+            game: 'pillowduel',
+            k: 'projectile',
+            gameId: this.gameId,
+            round: this.round,
+            projId,
+            ownerSlot: atk.slot,
+            kind: 'mini_pillow',
+            x: px,
+            y: py,
+            vx,
+            vy,
+          });
+        }
+        continue;
+      }
 
       // Special projectile spawn
       if (atk.state === 'special' && !atk.hitConfirmedThisSwing && atk.stateTime >= SPECIAL_STARTUP) {
@@ -2444,6 +2614,53 @@ export class PillowDuelGame {
           p.y = GROUND_Y - 14;
           p.vy = -Math.abs(p.vy) * 0.45;
         }
+      } else if (p.kind === 'mini_pillow') {
+        p.vy += (p.reflected ? 120 : 145) * dt;
+        p.spin += dt * (p.reflected ? 19 : 13.5) * (p.vx >= 0 ? 1 : -1);
+        // Fluffy feather trail behind spinning throw pillow
+        if (Math.random() < Math.min(0.85, dt * 26)) {
+          this.particles.push({
+            x: p.x - Math.sign(p.vx || 1) * 10 + (Math.random() - 0.5) * 8,
+            y: p.y + (Math.random() - 0.5) * 8,
+            vx: -p.vx * 0.12 + (Math.random() - 0.5) * 34,
+            vy: -16 + (Math.random() - 0.5) * 26,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 7,
+            swayPhase: Math.random() * Math.PI * 2,
+            life: 0,
+            maxLife: 0.42 + Math.random() * 0.25,
+            size: 5 + Math.random() * 3.5,
+            color: p.reflected ? '#fff0a6' : p.owner === 'host' ? '#fff7eb' : '#ffeef5',
+            kind: 'feather',
+          });
+        }
+        if (p.reflected && Math.random() < Math.min(0.5, dt * 14)) {
+          this.particles.push({
+            x: p.x,
+            y: p.y,
+            vx: -p.vx * 0.08,
+            vy: (Math.random() - 0.5) * 30,
+            rot: Math.random() * Math.PI,
+            vrot: 6,
+            swayPhase: 0,
+            life: 0,
+            maxLife: 0.26,
+            size: 5,
+            color: '#ffe066',
+            kind: 'star',
+          });
+        }
+        if (p.y > GROUND_Y - 14) {
+          p.y = GROUND_Y - 14;
+          if (Math.abs(p.vy) > 95) {
+            p.vy = -Math.abs(p.vy) * 0.36;
+            p.vx *= 0.82;
+            this.spawnPuffBurst(p.x, GROUND_Y - 8, 4, '#fff7e8');
+          } else {
+            p.hitDone = true;
+            this.spawnFeathers(p.x, GROUND_Y - 12, 5, false);
+          }
+        }
       } else {
         p.spin += dt * 12;
         if (Math.random() < 0.65) {
@@ -2457,9 +2674,11 @@ export class PillowDuelGame {
       const ownerFighter = p.owner === 'host' ? this.hostFighter : this.guestFighter;
       if (target.invulnTimer > 0) continue;
 
-      // Accurate elliptical hitbox so normal jumps clearly hop over slippers & giant pillow cannons
-      const hitRx = p.kind === 'slipper' ? 40 : p.kind === 'cannon' ? 58 : 56;
-      const hitRy = p.kind === 'slipper' ? 34 : p.kind === 'cannon' ? 44 : 50;
+      // Accurate elliptical hitbox so normal jumps clearly hop over mini pillows, slippers & giant pillow cannons
+      const hitRx =
+        p.kind === 'mini_pillow' ? 34 : p.kind === 'slipper' ? 40 : p.kind === 'cannon' ? 58 : 56;
+      const hitRy =
+        p.kind === 'mini_pillow' ? 28 : p.kind === 'slipper' ? 34 : p.kind === 'cannon' ? 44 : 50;
       const targetHurtY = target.y < GROUND_Y - 24 ? target.y - 54 : target.y - 46;
       const normDist =
         Math.pow((target.x - p.x) / hitRx, 2) + Math.pow((targetHurtY - p.y) / hitRy, 2);
@@ -2469,10 +2688,38 @@ export class PillowDuelGame {
         // Authoritative hit check only from projectile owner (or both in solo AI)
         if (this.soloAiMode || p.owner === localSlot) {
           const dir = p.vx >= 0 ? 1 : -1;
-          const moveKind: PillowDuelMoveKind = p.kind === 'slipper' ? 'slipper' : 'special';
-          const dmg = p.kind === 'slipper' ? (p.reflected ? 18 : 14) : 30;
-          const kbX = dir * (p.kind === 'slipper' ? 255 : 455);
-          const kbY = p.kind === 'slipper' ? -155 : -290;
+          const moveKind: PillowDuelMoveKind =
+            p.kind === 'slipper' ? 'slipper' : p.kind === 'mini_pillow' ? 'mini_pillow' : 'special';
+          const dmg =
+            p.kind === 'mini_pillow'
+              ? p.reflected
+                ? 13
+                : 8
+              : p.kind === 'slipper'
+                ? p.reflected
+                  ? 18
+                  : 14
+                : 30;
+          const kbX =
+            dir *
+            (p.kind === 'mini_pillow'
+              ? p.reflected
+                ? 225
+                : 185
+              : p.kind === 'slipper'
+                ? 255
+                : 455);
+          const kbY =
+            p.kind === 'mini_pillow'
+              ? p.reflected
+                ? -145
+                : -125
+              : p.kind === 'slipper'
+                ? -155
+                : -290;
+          if (p.kind === 'mini_pillow') {
+            ownerFighter.energy = Math.min(MAX_ENERGY, ownerFighter.energy + 7);
+          }
           this.resolveHitByAttacker(
             ownerFighter,
             target,
@@ -2534,7 +2781,11 @@ export class PillowDuelGame {
       this.hitStopMs = isBig ? 70 : 50;
       this.shakeAmp = moveKind === 'special' || moveKind === 'giant' ? 8 : isBig ? 6 : 3;
       this.hooks.onPlayPillowHit?.(
-        moveKind === 'slipper' ? 'light' : moveKind === 'air_slam' ? 'heavy' : moveKind
+        moveKind === 'slipper' || moveKind === 'mini_pillow'
+          ? 'light'
+          : moveKind === 'air_slam'
+            ? 'heavy'
+            : moveKind
       );
       this.spawnFeathers(hitX, hitY, moveKind === 'giant' ? 32 : isBig ? 18 : 10, isBig);
       const word =
@@ -2544,9 +2795,13 @@ export class PillowDuelGame {
             ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
             : moveKind === 'slipper'
               ? 'BONK!'
-              : isBig
-                ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-                : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+              : moveKind === 'mini_pillow'
+                ? damage >= 12
+                  ? 'BONK!'
+                  : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
+                : isBig
+                  ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                  : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
       this.spawnPopup(hitX, hitY - 24, word, '#fff7cf', '#c45836', isBig ? 1.2 : 0.95);
       return;
     }
@@ -2569,16 +2824,18 @@ export class PillowDuelGame {
       this.hooks.onPlayPillowParry?.();
       this.spawnParryEffect(def.x, def.y - 54);
 
-      if (proj && proj.kind === 'slipper') {
-        const dir = def.facing;
+      if (proj && (proj.kind === 'slipper' || proj.kind === 'mini_pillow')) {
+        const dir: 1 | -1 = atk.x >= def.x ? 1 : -1;
+        def.facing = dir;
+        const isMini = proj.kind === 'mini_pillow';
         this.projectiles.push({
           id: `${def.slot}-ref-${this.projSeq++}`,
           owner: def.slot,
-          kind: 'slipper',
+          kind: isMini ? 'mini_pillow' : 'slipper',
           x: def.x + dir * 36,
-          y: def.y - 52,
-          vx: dir * 670,
-          vy: -55,
+          y: def.y - 50,
+          vx: dir * (isMini ? 640 : 670),
+          vy: isMini ? -38 : -55,
           age: 0,
           maxAge: 2.0,
           spin: 0,
@@ -2651,7 +2908,7 @@ export class PillowDuelGame {
     } else {
       target.state = 'hurt';
       target.stateTime = 0;
-      target.stunDur = isBig ? 0.32 : 0.22;
+      target.stunDur = isBig ? 0.32 : moveKind === 'mini_pillow' ? 0.2 : 0.22;
       // Corner combo escape protection: after 2 consecutive hits in a combo, grant immediate brief invuln window!
       if (target.comboHitsTaken >= 2 && nearCorner) {
         target.invulnTimer = Math.max(target.invulnTimer, WAKEUP_INVULN_SEC);
@@ -2663,7 +2920,11 @@ export class PillowDuelGame {
     this.shakeAmp = moveKind === 'giant' || moveKind === 'special' ? 8.5 : isBig ? 6 : 3.2;
 
     this.hooks.onPlayPillowHit?.(
-      moveKind === 'slipper' ? 'light' : moveKind === 'air_slam' ? 'heavy' : moveKind
+      moveKind === 'slipper' || moveKind === 'mini_pillow'
+        ? 'light'
+        : moveKind === 'air_slam'
+          ? 'heavy'
+          : moveKind
     );
     const featherCount = moveKind === 'giant' ? 38 : moveKind === 'special' ? 28 : isBig ? 18 : 10;
     this.spawnFeathers(target.x, target.y - 54, featherCount, isBig || brokeGuard);
@@ -2679,9 +2940,13 @@ export class PillowDuelGame {
             ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
             : moveKind === 'slipper'
               ? 'BONK!'
-              : isBig
-                ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-                : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+              : moveKind === 'mini_pillow'
+                ? damage >= 12
+                  ? 'BONK!'
+                  : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
+                : isBig
+                  ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                  : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
       this.spawnPopup(
         target.x + (Math.random() - 0.5) * 24,
         target.y - 96,
@@ -2898,6 +3163,19 @@ export class PillowDuelGame {
       heavyIco.textContent = '💥';
       heavyLbl.textContent = PARTY_TEXT.pdHeavy();
     }
+
+    // Mini-pillow throw 4.0s circular radial cooldown mask
+    const throwCd = local.miniThrowCooldown;
+    const onThrowCd = throwCd > 0.01;
+    this.btnThrow.classList.toggle('on-cd', onThrowCd);
+    if (onThrowCd) {
+      const deg = Math.round(clamp(throwCd / MINI_THROW_COOLDOWN, 0, 1) * 360);
+      this.btnThrowCdMask.style.setProperty('--cd-deg', `${deg}deg`);
+      this.btnThrowCdNum.textContent = throwCd.toFixed(1);
+    } else {
+      this.btnThrowCdMask.style.setProperty('--cd-deg', '0deg');
+      this.btnThrowCdNum.textContent = '';
+    }
   }
 
   // === Canvas 16:9 Renderer ===
@@ -2932,6 +3210,7 @@ export class PillowDuelGame {
       this.hostFighter.state === 'light' ||
       this.hostFighter.state === 'heavy' ||
       this.hostFighter.state === 'air_slam' ||
+      this.hostFighter.state === 'mini_throw' ||
       this.hostFighter.state === 'special';
     if (hostOnTop) {
       this.drawFighter(ctx, this.guestFighter);
@@ -3557,6 +3836,25 @@ export class PillowDuelGame {
         scaleX *= 1 + 0.1 * ease;
         scaleY *= 1 - 0.08 * ease;
       }
+    } else if (f.state === 'mini_throw') {
+      if (f.stateTime < MINI_THROW_STARTUP) {
+        const p = f.stateTime / MINI_THROW_STARTUP;
+        rot = -f.facing * (0.16 * p);
+        scaleX *= 1 - 0.05 * p;
+        scaleY *= 1 + 0.05 * p;
+        offsetX = -f.facing * (7 * p);
+      } else {
+        const p = clamp(
+          (f.stateTime - MINI_THROW_STARTUP) / Math.max(0.01, MINI_THROW_TOTAL - MINI_THROW_STARTUP),
+          0,
+          1
+        );
+        const ease = 1 - p;
+        rot = f.facing * (0.16 * ease);
+        scaleX *= 1 + 0.08 * ease;
+        scaleY *= 1 - 0.05 * ease;
+        offsetX = f.facing * (9 * ease);
+      }
     } else if (f.state === 'special') {
       if (f.stateTime < SPECIAL_STARTUP) {
         const p = f.stateTime / SPECIAL_STARTUP;
@@ -3649,6 +3947,47 @@ export class PillowDuelGame {
     }
     if (f.state === 'ko') {
       this.drawSpeechBubble(ctx, drawX, drawY - 118, PARTY_TEXT.pdSurrenderBubble());
+    }
+
+    // Clear circular sector cooldown indicator near local fighter during throw CD
+    if (
+      this.phase === 'fighting' &&
+      f.slot === this.getMySlot() &&
+      f.miniThrowCooldown > 0.01 &&
+      f.state !== 'ko'
+    ) {
+      const ratio = clamp(f.miniThrowCooldown / MINI_THROW_COOLDOWN, 0, 1);
+      const shakeOff = f.miniThrowShake > 0 ? Math.sin(f.miniThrowShake * 62) * 3.5 : 0;
+      const cx = drawX - f.facing * 38 + shakeOff;
+      const cy = drawY - 88;
+      const r = 14;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = 'rgba(34, 21, 15, 0.72)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Radial sector sweep mask
+      ctx.fillStyle = 'rgba(255, 214, 132, 0.34)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r - 1.5, -Math.PI * 0.5, -Math.PI * 0.5 + ratio * Math.PI * 2, false);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = f.miniThrowShake > 0 ? '#ff9f78' : 'rgba(255, 240, 206, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = '900 10px "Segoe UI", "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff8e2';
+      ctx.fillText(f.miniThrowCooldown.toFixed(1), 0, 0.5);
+      ctx.restore();
     }
   }
 
@@ -3787,6 +4126,32 @@ export class PillowDuelGame {
         py = -46;
         pRot = f.facing * (0.4 - t * 0.2);
       }
+    } else if (f.state === 'mini_throw') {
+      if (f.stateTime < MINI_THROW_STARTUP) {
+        // Pull cute small throw pillow behind shoulder during 0.18s wind-up
+        const t = f.stateTime / MINI_THROW_STARTUP;
+        const mpx = -f.facing * (12 + t * 14);
+        const mpy = -60 - t * 8;
+        ctx.save();
+        ctx.translate(mpx, mpy);
+        ctx.rotate(-f.facing * (0.4 + t * 0.45));
+        ctx.fillStyle = baseFill;
+        ctx.strokeStyle = trimFill;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-15, -10, 30, 20, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = trimFill;
+        ctx.beginPath();
+        ctx.arc(-14, -9, 3, 0, Math.PI * 2);
+        ctx.arc(14, -9, 3, 0, Math.PI * 2);
+        ctx.arc(-14, 9, 3, 0, Math.PI * 2);
+        ctx.arc(14, 9, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
     } else if (f.item === 'slipper') {
       // Holding plush slipper ready to toss!
       ctx.save();
@@ -3899,6 +4264,57 @@ export class PillowDuelGame {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('🩴', 0, 0);
+      } else if (p.kind === 'mini_pillow') {
+        // Soft motion speed streaks behind the flying mini throw pillow
+        const dir = p.vx >= 0 ? 1 : -1;
+        ctx.strokeStyle = p.reflected ? 'rgba(255, 228, 110, 0.72)' : 'rgba(255, 246, 224, 0.62)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-dir * 16, -6);
+        ctx.lineTo(-dir * 34, -8);
+        ctx.moveTo(-dir * 18, 5);
+        ctx.lineTo(-dir * 32, 7);
+        ctx.stroke();
+
+        if (p.reflected) {
+          const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 30);
+          glow.addColorStop(0, 'rgba(255, 234, 118, 0.8)');
+          glow.addColorStop(1, 'rgba(255, 212, 84, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, 30, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const fillCol = p.reflected ? '#fffbe6' : p.owner === 'host' ? '#fff7eb' : '#ffeef5';
+        const trimCol = p.reflected ? '#ffb833' : p.owner === 'host' ? '#f3b778' : '#e69cc0';
+        ctx.rotate(p.spin);
+        ctx.fillStyle = fillCol;
+        ctx.strokeStyle = trimCol;
+        ctx.lineWidth = p.reflected ? 3.2 : 2.5;
+        ctx.beginPath();
+        ctx.roundRect(-16, -11, 32, 22, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Corner tassels & cute center button stitch
+        ctx.fillStyle = trimCol;
+        ctx.beginPath();
+        ctx.arc(-15, -10, 3.2, 0, Math.PI * 2);
+        ctx.arc(15, -10, 3.2, 0, Math.PI * 2);
+        ctx.arc(-15, 10, 3.2, 0, Math.PI * 2);
+        ctx.arc(15, 10, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = trimCol;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-4, 0);
+        ctx.lineTo(4, 0);
+        ctx.moveTo(0, -4);
+        ctx.lineTo(0, 4);
+        ctx.stroke();
       } else if (p.kind === 'tornado') {
         // Swirling Feather Tornado!
         for (let i = 0; i < 6; i++) {

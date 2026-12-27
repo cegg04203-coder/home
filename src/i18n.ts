@@ -316,6 +316,8 @@ export const PARTY_TEXT = {
   pdSpecial: () => tx('必杀', 'Spesial'),
   pdJump: () => tx('跳', 'Lompat'),
   pdThrowSlipper: () => tx('丢拖鞋', 'Lempar'),
+  pdThrowMini: () => tx('投掷', 'Lempar'),
+  pdThrowRule: () => tx('防+轻 丢小抱枕', 'Tahan+Ringan Lempar'),
   pdVitality: () => tx('活力值', 'Vitalitas'),
   pdEnergy: () => tx('气槽', 'Energi'),
   pdReturnVilla: () => tx('↩ 返回别墅', '↩ Kembali ke Vila'),
@@ -348,7 +350,7 @@ export const PARTY_TEXT = {
   pdRoundDraw: () => tx('🤝 本局平手！', '🤝 Ronde Seri!'),
   pdMatchWinYou: () => tx('🏆 枕头大战冠军！软绵绵全胜！', '🏆 Juara Perang Bantal!'),
   pdMatchWinOther: (name: string) => tx(`🎉 ${name} 赢得枕头大战冠军！`, `🎉 ${name} Juara Perang Bantal!`),
-  pdControlsHint: () => tx('键盘：A/D移动(双击滑步) · W跳 · J轻击 · K重击 · L防御 · U必杀', 'Keyboard: A/D gerak (2× dash) · W lompat · J ringan · K kuat · L tahan · U spesial'),
+  pdControlsHint: () => tx('键盘：A/D移动(双击滑步) · W跳 · J轻击 · K重击 · L防御(L+J/I投掷) · U必杀', 'Keyboard: A/D gerak (2× dash) · W lompat · J ringan · K kuat · L tahan (L+J/I lempar) · U spesial'),
 };
 
 export const HS_TEXT = {
