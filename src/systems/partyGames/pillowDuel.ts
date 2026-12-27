@@ -1139,7 +1139,7 @@ export class PillowDuelGame {
       const ratioY = this.mapClientToRectProgressY(e.clientX, e.clientY, lrRow);
       const wantLeft = ratioX < 0.5;
       const wantRight = !wantLeft;
-      const upBiased = ratioY < 0.28;
+      const upBiased = ratioY < 0.34;
       if (isInitialDown) {
         if (wantLeft) this.handleDirTap(-1);
         else this.handleDirTap(1);
@@ -1535,7 +1535,7 @@ export class PillowDuelGame {
     // Move B: ↑ (held or mobile D-pad up-bias, including early jump startup kara-cancel) + Heavy -> 升龙甩枕!
     if (!fighter && (this.inputUp || this.inputUpBias)) {
       const groundedOrJustJumped =
-        f.y >= GROUND_Y - 18 || (f.state === 'jump' && f.stateTime <= 0.15 && f.y >= GROUND_Y - 76);
+        f.y >= GROUND_Y - 18 || (f.state === 'jump' && f.stateTime <= 0.18 && f.y >= GROUND_Y - 96);
       if (groundedOrJustJumped) {
         this.triggerUppercut(f);
         return;
@@ -2117,7 +2117,7 @@ export class PillowDuelGame {
         this.hooks.onPlayPillowParry?.();
         this.hitStopMs = 70;
         this.shakeAmp = 6;
-        this.spawnParryEffect(defender.x, defender.y - 54);
+        this.spawnParryEffect(defender.x, defender.y - 54, defender.pillowSkin);
         // Push local melee attacker back if close
         if (!msg.reflectedProj && Math.abs(local.x - defender.x) < 200) {
           const pushDir = local.x < defender.x ? -1 : 1;
@@ -2224,6 +2224,18 @@ export class PillowDuelGame {
       remote.pillowSkin = pkt.pillowSkin;
       this.remotePillowSkin = pkt.pillowSkin;
     }
+    if (pkt.state === 'air_slam') {
+      remote.airSlamPlunged = pkt.stateTime >= AIR_SLAM_STARTUP;
+      const landedNow = pkt.y >= GROUND_Y - 4 && pkt.stateTime >= AIR_SLAM_STARTUP;
+      if (landedNow && !remote.airSlamLanded) {
+        remote.airSlamRecoverTimer = AIR_SLAM_WHIFF_RECOVER;
+      }
+      remote.airSlamLanded = landedNow;
+    } else {
+      remote.airSlamPlunged = false;
+      remote.airSlamLanded = false;
+      remote.airSlamRecoverTimer = 0;
+    }
   }
 
   private handleIncomingHitOnLocal(
@@ -2244,7 +2256,7 @@ export class PillowDuelGame {
       this.hitStopMs = 70;
       this.shakeAmp = 6;
       this.hooks.onPlayPillowParry?.();
-      this.spawnParryEffect(local.x, local.y - 54);
+      this.spawnParryEffect(local.x, local.y - 54, local.pillowSkin);
 
       let reflectedProj:
         | {
@@ -2484,8 +2496,31 @@ export class PillowDuelGame {
       opp.x += (opp.targetX - opp.x) * Math.min(1, dt * 18);
       opp.y += (opp.targetY - opp.y) * Math.min(1, dt * 18);
       opp.stateTime += dt;
+      if (opp.airSlamRecoverTimer > 0) {
+        opp.airSlamRecoverTimer = Math.max(0, opp.airSlamRecoverTimer - dt);
+      }
       if (opp.state === 'walk' || opp.state === 'dash') {
         opp.walkCycle += dt * (opp.state === 'dash' ? 14 : 9);
+      }
+      // Mirror skin-colored dive/rising trails for remote fighter's air_slam & uppercut
+      if (opp.state === 'air_slam' && opp.airSlamPlunged && !opp.airSlamLanded && opp.y < GROUND_Y - 6) {
+        if (Math.random() < Math.min(0.85, dt * 34)) {
+          this.spawnSkinParticles(opp.x + (Math.random() - 0.5) * 26, opp.y - 44, 1, opp.pillowSkin, false);
+        }
+        if (opp.pillowSkin === 'cyber' && Math.random() < Math.min(0.6, dt * 22)) {
+          this.spawnCyberAfterimage(opp.x, opp.y - 54, opp.facing * 0.4, 46, 26);
+        }
+      } else if (
+        opp.state === 'uppercut' &&
+        opp.stateTime >= UPPERCUT_STARTUP &&
+        opp.stateTime <= UPPERCUT_STARTUP + UPPERCUT_ACTIVE
+      ) {
+        if (Math.random() < Math.min(0.8, dt * 30)) {
+          this.spawnSkinParticles(opp.x + opp.facing * 26, opp.y - 68, 1, opp.pillowSkin, false);
+        }
+        if (opp.pillowSkin === 'cyber' && Math.random() < Math.min(0.6, dt * 22)) {
+          this.spawnCyberAfterimage(opp.x + opp.facing * 28, opp.y - 76, -opp.facing * 0.8, 46, 26);
+        }
       }
     }
 
@@ -3773,6 +3808,7 @@ export class PillowDuelGame {
     const meta = PILLOW_SKIN_META[skin] ?? PILLOW_SKIN_META.cloud;
     this.spawnPuffBurst(x, y - 6, 7, meta.shockwaveColor);
     this.spawnSkinParticles(x + facing * 18, y - 56, 8, skin, false);
+    this.spawnPopup(x + facing * 14, y - 92, PARTY_TEXT.pdUppercutPop(), meta.popupFill, meta.popupStroke, 0.94);
   }
 
   private spawnCyberAfterimage(x: number, y: number, rot: number, w: number, h: number): void {
