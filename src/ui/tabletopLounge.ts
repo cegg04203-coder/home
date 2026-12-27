@@ -1,13 +1,34 @@
+import { drawPixelHat, resolveOutfitParts } from '../engine/costumeBaker';
 import { PARTY_TEXT, tx } from '../i18n';
-import type { EmoteId } from '../types';
+import type { CharacterId, CostumeId, EmoteId, OutfitParts, PlayerState } from '../types';
 
 export type LoungeThemeId = 'emerald' | 'midnight' | 'burgundy';
 export type LoungeOpponentMood = 'idle' | 'thinking' | 'locked' | 'happy' | 'smirk' | 'shock';
 
 const THEME_STORAGE_KEY = 'villa_tabletop_lounge_theme';
-const AVATAR_STORAGE_KEY = 'villa_tabletop_partner_avatar';
 
 const activeLounges = new Set<TabletopLounge>();
+
+export interface TabletopSpriteProvider {
+  getLocalPlayer: () => PlayerState;
+  getRemotePlayer: () => PlayerState | null;
+  getPreviewSpriteCanvas: (
+    character: CharacterId,
+    costume: CostumeId,
+    parts?: OutfitParts
+  ) => HTMLCanvasElement;
+}
+
+let sharedSpriteProvider: TabletopSpriteProvider | null = null;
+
+/**
+ * Registers the live in-game character sprite provider so every TabletopLounge
+ * mini-game renders the real pixel character of the online partner (or default AI partner).
+ */
+export function registerTabletopSpriteProvider(provider: TabletopSpriteProvider): void {
+  sharedSpriteProvider = provider;
+  activeLounges.forEach((l) => l.syncPixelAvatar(true));
+}
 
 function loadStoredTheme(): LoungeThemeId {
   try {
@@ -27,27 +48,7 @@ function saveStoredTheme(theme: LoungeThemeId): void {
   }
 }
 
-function loadStoredPartnerAvatar(): string | null {
-  try {
-    const raw = localStorage.getItem(AVATAR_STORAGE_KEY);
-    if (raw && raw.startsWith('data:image/')) return raw;
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function saveStoredPartnerAvatar(dataUrl: string | null): void {
-  try {
-    if (!dataUrl) localStorage.removeItem(AVATAR_STORAGE_KEY);
-    else localStorage.setItem(AVATAR_STORAGE_KEY, dataUrl);
-  } catch {
-    // ignore
-  }
-}
-
 let sharedTheme: LoungeThemeId = loadStoredTheme();
-let sharedPartnerAvatar: string | null = loadStoredPartnerAvatar();
 
 export interface TabletopLoungeOptions {
   id: string;
@@ -57,6 +58,13 @@ export interface TabletopLoungeOptions {
   onExit: () => void;
   onEmote?: (emote: EmoteId) => void;
   onThemeChange?: (theme: LoungeThemeId) => void;
+  getLocalPlayer?: () => PlayerState;
+  getRemotePlayer?: () => PlayerState | null;
+  getPreviewSpriteCanvas?: (
+    character: CharacterId,
+    costume: CostumeId,
+    parts?: OutfitParts
+  ) => HTMLCanvasElement;
 }
 
 /**
@@ -70,6 +78,7 @@ export class TabletopLounge {
   public readonly topActionsEl: HTMLDivElement;
   public readonly bannerSlotEl: HTMLDivElement;
   public readonly tableWrapEl: HTMLDivElement;
+  public readonly feltSurfaceEl: HTMLDivElement;
   public readonly boardSlotEl: HTMLDivElement;
   public readonly winBannerEl: HTMLDivElement;
   public readonly underTableSlotEl: HTMLDivElement;
@@ -78,20 +87,20 @@ export class TabletopLounge {
 
   private readonly exitBtn: HTMLButtonElement;
   private readonly opponentZoneEl: HTMLDivElement;
-  private readonly silhouetteEl: HTMLDivElement;
-  private readonly avatarImgEl: HTMLImageElement;
-  private readonly avatarMonogramEl: HTMLSpanElement;
+  private readonly pixelAvatarWrapEl: HTMLDivElement;
+  private readonly pixelAvatarCanvasEl: HTMLCanvasElement;
   private readonly opponentNameEl: HTMLSpanElement;
   private readonly opponentStatusEl: HTMLSpanElement;
   private readonly reactionBubbleEl: HTMLDivElement;
   private readonly fxLayerEl: HTMLDivElement;
   private readonly spotlightEl: HTMLDivElement;
-  private readonly avatarInputEl: HTMLInputElement;
 
   private opts: TabletopLoungeOptions;
   private isOpen = false;
   private baseMood: LoungeOpponentMood = 'idle';
   private baseStatusText = '';
+  private lastSpriteSignature = '';
+  private spriteSyncTimer: number | null = null;
   private reactionTimer: number | null = null;
   private flashTimer: number | null = null;
   private shakeTimer: number | null = null;
@@ -134,37 +143,11 @@ export class TabletopLounge {
           </div>
         </header>
 
-        <!-- Opposite Player Presence (Non-Pixel Sculpted Silhouette / Real Avatar) -->
+        <!-- Opposite Player Presence (Real In-Game Pixel Character) -->
         <section class="tl-opponent-zone mood-idle" data-tl-opponent-zone>
-          <div class="tl-silhouette-wrap" data-tl-silhouette>
-            <svg class="tl-silhouette-svg" viewBox="0 0 220 96" aria-hidden="true">
-              <defs>
-                <linearGradient id="${opts.id}-rim" x1="50%" y1="0%" x2="50%" y2="100%">
-                  <stop offset="0%" stop-color="rgba(255,228,175,0.62)"/>
-                  <stop offset="36%" stop-color="rgba(168,128,84,0.22)"/>
-                  <stop offset="100%" stop-color="rgba(14,10,8,0.94)"/>
-                </linearGradient>
-                <radialGradient id="${opts.id}-body" cx="50%" cy="22%" r="68%">
-                  <stop offset="0%" stop-color="#352822"/>
-                  <stop offset="65%" stop-color="#181210"/>
-                  <stop offset="100%" stop-color="#0b0807"/>
-                </radialGradient>
-              </defs>
-              <!-- Soft pendant rim aura -->
-              <ellipse cx="110" cy="40" rx="56" ry="30" fill="rgba(255,214,142,0.09)"/>
-              <!-- Shoulders & torso silhouette -->
-              <path d="M40,96 C46,66 68,54 110,54 C152,54 174,66 180,96 Z" fill="url(#${opts.id}-body)" stroke="url(#${opts.id}-rim)" stroke-width="1.6"/>
-              <!-- Head silhouette -->
-              <ellipse cx="110" cy="30" rx="18" ry="21" fill="url(#${opts.id}-body)" stroke="url(#${opts.id}-rim)" stroke-width="1.6"/>
-              <!-- Subtle rested hands on far table edge -->
-              <ellipse class="tl-hand left" cx="62" cy="88" rx="14" ry="7" fill="#1e1613" stroke="rgba(240,202,142,0.34)" stroke-width="1.2"/>
-              <ellipse class="tl-hand right" cx="158" cy="88" rx="14" ry="7" fill="#1e1613" stroke="rgba(240,202,142,0.34)" stroke-width="1.2"/>
-            </svg>
-            <button type="button" class="tl-avatar-medallion" data-tl-avatar-btn title="${PARTY_TEXT.loungeAvatarTip()}">
-              <img class="tl-avatar-img hidden" data-tl-avatar-img alt="" />
-              <span class="tl-avatar-mono" data-tl-avatar-mono>✦</span>
-            </button>
-            <input type="file" accept="image/*" class="hidden" data-tl-avatar-input />
+          <div class="tl-pixel-avatar-wrap" data-tl-pixel-wrap>
+            <div class="tl-pixel-halo" aria-hidden="true"></div>
+            <canvas class="tl-pixel-avatar-canvas" width="72" height="86" data-tl-pixel-canvas></canvas>
           </div>
 
           <div class="tl-opponent-capsule">
@@ -219,6 +202,7 @@ export class TabletopLounge {
     this.topActionsEl = this.overlay.querySelector('[data-tl-top-actions]')!;
     this.bannerSlotEl = this.overlay.querySelector('[data-tl-banner]')!;
     this.tableWrapEl = this.overlay.querySelector('[data-tl-table-wrap]')!;
+    this.feltSurfaceEl = this.overlay.querySelector('.tl-felt-surface')!;
     this.boardSlotEl = this.overlay.querySelector('[data-tl-board]')!;
     this.winBannerEl = this.overlay.querySelector('[data-tl-win]')!;
     this.underTableSlotEl = this.overlay.querySelector('[data-tl-under]')!;
@@ -227,19 +211,17 @@ export class TabletopLounge {
 
     this.exitBtn = this.overlay.querySelector('[data-tl-exit]')!;
     this.opponentZoneEl = this.overlay.querySelector('[data-tl-opponent-zone]')!;
-    this.silhouetteEl = this.overlay.querySelector('[data-tl-silhouette]')!;
-    this.avatarImgEl = this.overlay.querySelector('[data-tl-avatar-img]')!;
-    this.avatarMonogramEl = this.overlay.querySelector('[data-tl-avatar-mono]')!;
+    this.pixelAvatarWrapEl = this.overlay.querySelector('[data-tl-pixel-wrap]')!;
+    this.pixelAvatarCanvasEl = this.overlay.querySelector('[data-tl-pixel-canvas]')!;
     this.opponentNameEl = this.overlay.querySelector('[data-tl-opp-name]')!;
     this.opponentStatusEl = this.overlay.querySelector('[data-tl-opp-status]')!;
     this.reactionBubbleEl = this.overlay.querySelector('[data-tl-reaction]')!;
     this.fxLayerEl = this.overlay.querySelector('[data-tl-fx]')!;
     this.spotlightEl = this.overlay.querySelector(`#${opts.id}-spotlight`)!;
-    this.avatarInputEl = this.overlay.querySelector('[data-tl-avatar-input]')!;
 
     this.titleEl.textContent = opts.title;
     this.syncThemeUI();
-    this.syncAvatarUI();
+    this.syncPixelAvatar(true);
     this.bindEvents();
 
     activeLounges.add(this);
@@ -263,41 +245,6 @@ export class TabletopLounge {
         this.spawnFloatingEmote(btn.textContent || '✨');
       });
     });
-
-    const avatarBtn = this.overlay.querySelector<HTMLButtonElement>('[data-tl-avatar-btn]');
-    avatarBtn?.addEventListener('click', () => {
-      this.avatarInputEl.click();
-    });
-    this.avatarInputEl.addEventListener('change', () => {
-      const file = this.avatarInputEl.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const raw = typeof reader.result === 'string' ? reader.result : null;
-        if (!raw) return;
-        // Downscale avatar gently into a tiny crisp circular JPEG for localStorage safety
-        const img = new Image();
-        img.onload = () => {
-          const c = document.createElement('canvas');
-          c.width = 128;
-          c.height = 128;
-          const ctx = c.getContext('2d');
-          if (ctx) {
-            const side = Math.min(img.width, img.height);
-            const sx = (img.width - side) * 0.5;
-            const sy = (img.height - side) * 0.5;
-            ctx.drawImage(img, sx, sy, side, side, 0, 0, 128, 128);
-            const compressed = c.toDataURL('image/jpeg', 0.82);
-            sharedPartnerAvatar = compressed;
-            saveStoredPartnerAvatar(compressed);
-            activeLounges.forEach((l) => l.syncAvatarUI());
-          }
-        };
-        img.src = raw;
-      };
-      reader.readAsDataURL(file);
-      this.avatarInputEl.value = '';
-    });
   }
 
   public setTheme(theme: LoungeThemeId): void {
@@ -315,15 +262,54 @@ export class TabletopLounge {
     });
   }
 
-  private syncAvatarUI(): void {
-    if (sharedPartnerAvatar) {
-      this.avatarImgEl.src = sharedPartnerAvatar;
-      this.avatarImgEl.classList.remove('hidden');
-      this.avatarMonogramEl.classList.add('hidden');
-    } else {
-      this.avatarImgEl.classList.add('hidden');
-      this.avatarMonogramEl.classList.remove('hidden');
+  /**
+   * Renders the real in-game pixel character facing the player across the table.
+   * Uses remotePlayer's live synced appearance when online, or the default AI partner when solo.
+   */
+  public syncPixelAvatar(force = false): void {
+    const getLocal = this.opts.getLocalPlayer ?? sharedSpriteProvider?.getLocalPlayer;
+    const getRemote = this.opts.getRemotePlayer ?? sharedSpriteProvider?.getRemotePlayer;
+    const getSheet = this.opts.getPreviewSpriteCanvas ?? sharedSpriteProvider?.getPreviewSpriteCanvas;
+    if (!getSheet) return;
+
+    const local = getLocal?.();
+    const remote = getRemote?.() ?? null;
+
+    const partnerChar: CharacterId = remote
+      ? remote.outfit
+      : local?.outfit === 'milo'
+        ? 'lin'
+        : 'milo';
+    const effectiveCostume: CostumeId = remote
+      ? remote.wearingBathrobe
+        ? 'white_bathrobe'
+        : remote.costume || 'casual_hoodie'
+      : 'knit_cardigan';
+    const resolvedParts = resolveOutfitParts(
+      effectiveCostume,
+      remote && !remote.wearingBathrobe ? remote.outfitParts : undefined
+    );
+
+    const sig = `${remote ? 'R' : 'S'}:${partnerChar}:${effectiveCostume}:${resolvedParts.hat}:${resolvedParts.top}:${resolvedParts.bottom}:${resolvedParts.shoes}`;
+    if (!force && sig === this.lastSpriteSignature) return;
+    this.lastSpriteSignature = sig;
+
+    const ctx = this.pixelAvatarCanvasEl.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, this.pixelAvatarCanvasEl.width, this.pixelAvatarCanvasEl.height);
+    ctx.imageSmoothingEnabled = false;
+
+    const sheet = getSheet(partnerChar, effectiveCostume, resolvedParts);
+    if (!sheet || sheet.width === 0 || sheet.height === 0) return;
+
+    // Row 0, Col 0 is the crisp front-facing (South) standing/looking-at-you sprite frame (64x80)
+    // Centered at x=4, y=6 inside 72x86 canvas so wide hats (straw_hat) & tall hats (dino_hood) never clip
+    ctx.drawImage(sheet, 0, 0, 64, 80, 4, 6, 64, 80);
+    if (resolvedParts.hat !== 'none') {
+      drawPixelHat(ctx, resolvedParts.hat, 36, 17, 1);
     }
+
+    this.pixelAvatarWrapEl.dataset.partner = remote ? 'remote' : 'ai';
   }
 
   public setTitle(title: string): void {
@@ -338,22 +324,29 @@ export class TabletopLounge {
     if (em) em.title = PARTY_TEXT.loungeThemeEmerald();
     if (md) md.title = PARTY_TEXT.loungeThemeMidnight();
     if (bg) bg.title = PARTY_TEXT.loungeThemeBurgundy();
-    const av = this.overlay.querySelector<HTMLButtonElement>('[data-tl-avatar-btn]');
-    if (av) av.title = PARTY_TEXT.loungeAvatarTip();
   }
 
   public open(): void {
     if (this.isOpen) return;
     this.isOpen = true;
     this.syncThemeUI();
-    this.syncAvatarUI();
+    this.syncPixelAvatar(true);
     this.refreshLabels();
     this.overlay.classList.remove('hidden');
+    if (this.spriteSyncTimer === null) {
+      this.spriteSyncTimer = window.setInterval(() => {
+        if (this.isOpen) this.syncPixelAvatar(false);
+      }, 800);
+    }
   }
 
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    if (this.spriteSyncTimer !== null) {
+      window.clearInterval(this.spriteSyncTimer);
+      this.spriteSyncTimer = null;
+    }
     this.overlay.classList.add('hidden');
     this.clearTransientFx();
   }
@@ -383,10 +376,7 @@ export class TabletopLounge {
 
   public setOpponent(name: string, mood: LoungeOpponentMood, statusText: string): void {
     this.opponentNameEl.textContent = name || PARTY_TEXT.memPracticePartner();
-    const clean = (name || '✦').trim();
-    if (!sharedPartnerAvatar) {
-      this.avatarMonogramEl.textContent = clean.slice(0, 1).toUpperCase() || '✦';
-    }
+    this.syncPixelAvatar(false);
     this.baseMood = mood;
     this.baseStatusText = statusText || PARTY_TEXT.loungeReady();
     if (this.reactionTimer === null) {
@@ -425,8 +415,8 @@ export class TabletopLounge {
       'mood-shock'
     );
     this.opponentZoneEl.classList.add(`mood-${mood}`);
-    // Subtle pulse on silhouette
-    this.silhouetteEl.dataset.mood = mood;
+    // Subtle mood data attribute on pixel avatar wrap
+    this.pixelAvatarWrapEl.dataset.mood = mood;
   }
 
   public flashSpotlight(color: 'red' | 'gold' | 'cyan', durationMs = 760): void {
@@ -499,6 +489,10 @@ export class TabletopLounge {
   }
 
   public destroy(): void {
+    if (this.spriteSyncTimer !== null) {
+      window.clearInterval(this.spriteSyncTimer);
+      this.spriteSyncTimer = null;
+    }
     this.clearTransientFx();
     activeLounges.delete(this);
     this.overlay.remove();

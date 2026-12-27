@@ -68,6 +68,8 @@ export class MemoryTabletopView {
   private seenMatchAt = 0;
   private vanishedUids = new Set<number>();
   private vanishingUids = new Set<number>();
+  private resizeObserver: ResizeObserver | null = null;
+  private onWindowResize = () => this.layoutBoardGrid();
 
   constructor(hooks: MemoryTabletopHooks) {
     this.hooks = hooks;
@@ -79,6 +81,10 @@ export class MemoryTabletopView {
       extraClass: 'tl-memory',
       onExit: () => this.close(),
       onEmote: (em) => this.hooks.onEmote(em),
+      getLocalPlayer: () => this.hooks.getLocalPlayer(),
+      getRemotePlayer: () => this.hooks.getRemotePlayer(),
+      getPreviewSpriteCanvas: (character, costume, parts) =>
+        this.hooks.getPreviewSpriteCanvas(character, costume, parts ?? undefined),
     });
 
     this.lounge.topActionsEl.innerHTML = `
@@ -160,9 +166,11 @@ export class MemoryTabletopView {
     if (!this.isOpen) {
       this.isOpen = true;
       this.lounge.open();
+      this.attachResizeHandlers();
     }
     this.refreshLanguageLabels();
     this.render();
+    requestAnimationFrame(() => this.layoutBoardGrid());
   }
 
   public openWithTheme(theme: MemoryThemeId): void {
@@ -184,9 +192,84 @@ export class MemoryTabletopView {
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.detachResizeHandlers();
     this.lounge.close();
     this.clearTimers();
     this.hooks.onClose?.();
+  }
+
+  private attachResizeHandlers(): void {
+    window.addEventListener('resize', this.onWindowResize);
+    if (typeof ResizeObserver !== 'undefined' && !this.resizeObserver) {
+      this.resizeObserver = new ResizeObserver(() => this.layoutBoardGrid());
+      this.resizeObserver.observe(this.lounge.feltSurfaceEl);
+    }
+  }
+
+  private detachResizeHandlers(): void {
+    window.removeEventListener('resize', this.onWindowResize);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+  }
+
+  /**
+   * Computes exact grid columns, rows, gap, and square card size so ALL cards
+   * (4x4, 4x5, 4x6, 5x6, 6x6) fit inside the felt surface with ZERO vertical scrolling.
+   */
+  private layoutBoardGrid(): void {
+    if (!this.isOpen) return;
+    const m = this.hooks.getMemory();
+    const total = m.cards.length;
+    if (total === 0) return;
+
+    const felt = this.lounge.feltSurfaceEl;
+    const style = window.getComputedStyle(felt);
+    const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    const availW = Math.max(120, felt.clientWidth - padX);
+    const availH = Math.max(120, felt.clientHeight - padY);
+
+    let a: number;
+    let b: number;
+    if (total === 16) {
+      a = 4;
+      b = 4;
+    } else if (total === 20) {
+      a = 4;
+      b = 5;
+    } else if (total === 24) {
+      a = 4;
+      b = 6;
+    } else if (total === 30) {
+      a = 5;
+      b = 6;
+    } else if (total === 36) {
+      a = 6;
+      b = 6;
+    } else {
+      a = Math.floor(Math.sqrt(total));
+      b = Math.ceil(total / Math.max(1, a));
+    }
+
+    const isPortrait = availH > availW * 1.04;
+    const cols = isPortrait ? Math.min(a, b) : Math.max(a, b);
+    const rows = isPortrait ? Math.max(a, b) : Math.min(a, b);
+
+    const gap = availW < 340 || availH < 340 ? 4 : availW < 540 || availH < 440 ? 5 : 7;
+    const maxW = (availW - gap * (cols - 1)) / cols;
+    const maxH = (availH - gap * (rows - 1)) / rows;
+    // Slight safety factor for subtle 3D perspective on desktop
+    const tiltFactor = window.innerWidth <= 640 ? 0.99 : 0.96;
+    const cardSize = Math.floor(Math.max(24, Math.min(maxW * tiltFactor, maxH * tiltFactor, 108)));
+
+    this.boardEl.style.setProperty('--mem-cols', String(cols));
+    this.boardEl.style.setProperty('--mem-rows', String(rows));
+    this.boardEl.style.setProperty('--mem-gap', `${gap}px`);
+    this.boardEl.style.setProperty('--mem-card-size', `${cardSize}px`);
+    this.boardEl.dataset.cols = String(cols);
+    this.boardEl.dataset.rows = String(rows);
   }
 
   public refreshLanguageLabels(): void {
@@ -588,6 +671,8 @@ export class MemoryTabletopView {
         }
       });
     }
+
+    this.layoutBoardGrid();
 
     const canAct = this.canFlipCard();
     const slots = this.boardEl.querySelectorAll<HTMLButtonElement>('.mem-card-slot');

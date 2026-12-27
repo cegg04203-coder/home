@@ -62,6 +62,7 @@ import {
   createMemoryGame,
 } from './ui/minigames';
 import { VillaFeatureModals } from './ui/modals';
+import { registerTabletopSpriteProvider } from './ui/tabletopLounge';
 import { DiningFirstPersonView } from './ui/diningView';
 import { WindowPanoramaView } from './ui/windowView';
 import { PolaroidController } from './ui/polaroidModal';
@@ -2077,6 +2078,13 @@ class VillaApp {
         this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 28);
       },
       onSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
+    });
+
+    registerTabletopSpriteProvider({
+      getLocalPlayer: () => this.localPlayer,
+      getRemotePlayer: () => (this.hideSeek?.shouldMaskRemote() ? null : this.remotePlayer),
+      getPreviewSpriteCanvas: (character, costume, parts) =>
+        this.renderer.getPreviewSpriteCanvas(character, costume, parts),
     });
 
     this.partyGames = new PartyGamesHub({
