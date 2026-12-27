@@ -1042,6 +1042,10 @@ class VillaApp {
       onSelectBroker: (index: number) => {
         this.network.switchBroker(index);
       },
+      onSetRelayUrl: (url: string) => {
+        const saved = this.network.setRelayUrlAndReconnect(url);
+        this.toast(url ? `☁️ CF 专属房地址已保存：${saved}` : '☁️ 已恢复默认 CF Relay 配置');
+      },
       getBrokerIndex: () => this.network.getBrokerIndex(),
       onDisconnectRoom: () => {
         this.network.disconnect();

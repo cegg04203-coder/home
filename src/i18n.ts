@@ -328,6 +328,8 @@ export const PARTY_TEXT = {
   pdStartAi: () => tx('🤖 单人 AI 陪练', '🤖 Latihan AI Solo'),
   pdNetP2p: (ms: number | null) =>
     tx(`🟢 P2P 丝滑推荐${ms !== null ? ` (${ms}ms)` : ''}`, `🟢 P2P Lancar${ms !== null ? ` (${ms}ms)` : ''}`),
+  pdNetCf: (ms: number | null) =>
+    tx(`🟡 CF 专属房${ms !== null ? ` (${ms}ms)` : ''}`, `🟡 CF Relay${ms !== null ? ` (${ms}ms)` : ''}`),
   pdNetMqtt: (ms: number | null) =>
     tx(`🟡 MQTT 延迟略高${ms !== null ? ` (${ms}ms)` : ''}`, `🟡 MQTT Agak Latensi${ms !== null ? ` (${ms}ms)` : ''}`),
   pdNetSolo: () => tx('🏡 单人 AI 陪练就绪', '🏡 Mode Latihan AI Siap'),

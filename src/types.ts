@@ -508,12 +508,15 @@ export interface PersistedSave {
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 
-export type ChannelType = 'unknown' | 'p2p' | 'emqx' | 'hivemq' | 'mosquitto';
+export type ChannelType = 'unknown' | 'p2p' | 'cf' | 'emqx' | 'hivemq' | 'mosquitto';
 
 export type MqttSignalState = 'idle' | 'connecting' | 'connected' | 'error' | 'disconnected';
 
 export interface NetworkDiagnostics {
-  channel: 'P2P' | 'MQTT' | '断开';
+  channel: 'P2P' | 'CF' | 'MQTT' | '断开';
+  relayMode: 'cf' | 'mqtt' | 'none';
+  cfState: MqttSignalState;
+  cfRelayUrl: string;
   mqttState: MqttSignalState;
   mqttBrokerUrl: string;
   mqttBrokerLabel: string;

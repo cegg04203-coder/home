@@ -4282,6 +4282,12 @@ textarea:focus {
   color: #2f5e32;
 }
 
+.net-chip.cf {
+  background: #fef6d8;
+  border-color: #d9a932;
+  color: #7a5409;
+}
+
 .net-chip.relay {
   background: #e5f0fb;
   border-color: #5b8ec4;
@@ -4329,12 +4335,22 @@ textarea:focus {
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: #9ca3af;
+  background: #e5e7eb;
+}
+
+.net-diag-dot.off {
+  background: #e5e7eb;
+  box-shadow: 0 0 5px rgba(229, 231, 235, 0.55);
 }
 
 .net-diag-dot.p2p {
   background: #4ade80;
   box-shadow: 0 0 6px rgba(74, 222, 128, 0.8);
+}
+
+.net-diag-dot.cf {
+  background: #facc15;
+  box-shadow: 0 0 6px rgba(250, 204, 21, 0.85);
 }
 
 .net-diag-dot.mqtt {
@@ -4405,6 +4421,10 @@ textarea:focus {
 
 .net-diag-panel .nd-v.ok {
   color: #86efac;
+}
+
+.net-diag-panel .nd-v.cf {
+  color: #fde047;
 }
 
 .net-diag-panel .nd-v.mqtt {
@@ -9709,6 +9729,11 @@ body.window-view-active #hud-root {
   color: #dcffe9;
 }
 
+.pd-net-badge.cf {
+  background: rgba(154, 108, 18, 0.86);
+  color: #fff6cf;
+}
+
 .pd-net-badge.mqtt {
   background: rgba(138, 92, 22, 0.84);
   color: #fff1cc;
@@ -10019,6 +10044,11 @@ body.window-view-active #hud-root {
 .pd-card-net.p2p {
   background: rgba(29, 128, 76, 0.85);
   color: #dcffea;
+}
+
+.pd-card-net.cf {
+  background: rgba(168, 118, 22, 0.88);
+  color: #fff6cf;
 }
 
 .pd-card-net.mqtt {
