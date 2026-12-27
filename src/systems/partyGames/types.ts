@@ -23,7 +23,7 @@ export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
 export type PillowDuelItemKind = 'giant_pillow' | 'slipper';
-export type PillowDuelMoveKind = 'light' | 'heavy' | 'giant' | 'slipper' | 'special';
+export type PillowDuelMoveKind = 'light' | 'heavy' | 'air_slam' | 'giant' | 'slipper' | 'special';
 export type PillowDuelFighterState =
   | 'idle'
   | 'walk'
@@ -31,6 +31,7 @@ export type PillowDuelFighterState =
   | 'jump'
   | 'light'
   | 'heavy'
+  | 'air_slam'
   | 'guard'
   | 'parry'
   | 'special'

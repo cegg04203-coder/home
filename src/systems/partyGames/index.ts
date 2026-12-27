@@ -258,6 +258,58 @@ export class PartyGamesHub {
 
       <div class="pg-hub-sections">
         <div class="pg-hub-sec">
+          <div class="pg-hub-sec-title">${PARTY_TEXT.catAction()}</div>
+          <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new" data-launch="pillowduel">
+              <span class="pg-tile-ico">🥊</span>
+              <span class="pg-tile-name">${tx('枕头大乱斗', 'Perang Bantal')}</span>
+              <span class="pg-tile-sub">${tx('横屏 1v1', 'Lanskap 1v1')} · ${pillowNetTag}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="scooter">
+              <span class="pg-tile-ico">🛵</span>
+              <span class="pg-tile-name">${tx('小摩托冲刺', 'Balap Motor')}</span>
+              <span class="pg-tile-sub">${tx('500m 椰林大道', '幽灵镜像 1v1')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile" data-launch="hideseek">
+              <span class="pg-tile-ico">🙈</span>
+              <span class="pg-tile-name">${tx('捉迷藏', 'Petak Umpet')}</span>
+              <span class="pg-tile-sub">${tx('家具伪装', '全庄园')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile" data-launch="sate">
+              <span class="pg-tile-ico">🔥</span>
+              <span class="pg-tile-name">${tx('烤沙爹节奏', 'Bakar Sate')}</span>
+              <span class="pg-tile-sub">${tx('30s 庭院战', '金黄 +2')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile" data-launch="pictionary">
+              <span class="pg-tile-ico">🎨</span>
+              <span class="pg-tile-name">${tx('你画我猜', 'Gambar Tebak')}</span>
+              <span class="pg-tile-sub">${tx('像素画板', '纯双人')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pg-hub-sec">
+          <div class="pg-hub-sec-title">${PARTY_TEXT.catWord()}</div>
+          <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile" data-launch="wordsync">
+              <span class="pg-tile-ico">🧠</span>
+              <span class="pg-tile-name">${tx('同频 · 心电感应', 'Sinkron Kata')}</span>
+              <span class="pg-tile-sub">${tx('词频同频', '思维收敛')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="wyr">
+              <span class="pg-tile-ico">⚡</span>
+              <span class="pg-tile-name">${tx('默契二选一', 'Pilih Mana')}</span>
+              <span class="pg-tile-sub">${tx('双盲 5 题', '28 双语卡')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="wordchain">
+              <span class="pg-tile-ico">🔤</span>
+              <span class="pg-tile-name">${tx('尾字接龙', 'Sambung Kata')}</span>
+              <span class="pg-tile-sub">${tx('中/印 12s', '3 颗心对决')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catBoard()}</div>
           <div class="pg-hub-grid">
             <button type="button" class="pg-hub-tile new" data-launch="energyclash">
@@ -289,58 +341,6 @@ export class PartyGamesHub {
               <span class="pg-tile-ico">⚫</span>
               <span class="pg-tile-name">${tx('五子棋', 'Gomoku')}</span>
               <span class="pg-tile-sub">${tx('黑白对弈', '15×15')}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="pg-hub-sec">
-          <div class="pg-hub-sec-title">${PARTY_TEXT.catWord()}</div>
-          <div class="pg-hub-grid">
-            <button type="button" class="pg-hub-tile new" data-launch="wyr">
-              <span class="pg-tile-ico">⚡</span>
-              <span class="pg-tile-name">${tx('默契二选一', 'Pilih Mana')}</span>
-              <span class="pg-tile-sub">${tx('双盲 5 题', '28 双语卡')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile new" data-launch="wordchain">
-              <span class="pg-tile-ico">🔤</span>
-              <span class="pg-tile-name">${tx('尾字接龙', 'Sambung Kata')}</span>
-              <span class="pg-tile-sub">${tx('中/印 12s', '3 颗心对决')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile" data-launch="wordsync">
-              <span class="pg-tile-ico">🧠</span>
-              <span class="pg-tile-name">${tx('心电感应', 'Sinkron Kata')}</span>
-              <span class="pg-tile-sub">${tx('词频同频', '思维收敛')}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="pg-hub-sec">
-          <div class="pg-hub-sec-title">${PARTY_TEXT.catAction()}</div>
-          <div class="pg-hub-grid">
-            <button type="button" class="pg-hub-tile new" data-launch="pillowduel">
-              <span class="pg-tile-ico">🥊</span>
-              <span class="pg-tile-name">${tx('枕头大乱斗', 'Perang Bantal')}</span>
-              <span class="pg-tile-sub">${tx('横屏 1v1', 'Lanskap 1v1')} · ${pillowNetTag}</span>
-            </button>
-            <button type="button" class="pg-hub-tile new" data-launch="scooter">
-              <span class="pg-tile-ico">🛵</span>
-              <span class="pg-tile-name">${tx('小摩托冲刺', 'Balap Motor')}</span>
-              <span class="pg-tile-sub">${tx('500m 椰林大道', '幽灵镜像 1v1')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile" data-launch="sate">
-              <span class="pg-tile-ico">🔥</span>
-              <span class="pg-tile-name">${tx('烤沙爹节奏', 'Bakar Sate')}</span>
-              <span class="pg-tile-sub">${tx('30s 庭院战', '金黄 +2')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile" data-launch="pictionary">
-              <span class="pg-tile-ico">🎨</span>
-              <span class="pg-tile-name">${tx('你画我猜', 'Gambar Tebak')}</span>
-              <span class="pg-tile-sub">${tx('像素画板', '纯双人')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile" data-launch="hideseek">
-              <span class="pg-tile-ico">🙈</span>
-              <span class="pg-tile-name">${tx('捉迷藏', 'Petak Umpet')}</span>
-              <span class="pg-tile-sub">${tx('家具伪装', '全庄园')}</span>
             </button>
           </div>
         </div>

@@ -913,10 +913,6 @@ export class VillaRenderer {
             box = this.drawPillowBasket(ctx, iso, isHighlighted, timeSec);
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
-            // Subtle festive pine garland on 1F living room fireplace mantel when Christmas is active!
-            if (xmasOn && furn.id === 'f1_fireplace') {
-              this.drawFireplaceHolidayGarland(ctx, iso, timeSec);
-            }
           }
           if (box && furn.occluder) {
             occluderBoxes.push({ ...box, footY: baseFootY });
@@ -3290,44 +3286,6 @@ export class VillaRenderer {
     ctx.fill();
 
     return { x: cx - 42, y: cy - 56, w: 84, h: 60, footY: cy };
-  }
-
-  private drawFireplaceHolidayGarland(ctx: CanvasRenderingContext2D, iso: Vec2, timeSec: number): void {
-    const cx = Math.round(iso.x);
-    const my = Math.round(iso.y - 76);
-    // Subtle pine garland & warm micro-lights resting on 1F fireplace mantel
-    ctx.strokeStyle = '#355f44';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(cx - 32, my - 6);
-    ctx.quadraticCurveTo(cx, my + 8, cx + 30, my + 12);
-    ctx.stroke();
-
-    // Two cozy hanging pixel Christmas stockings dangling from the fireplace mantel!
-    const drawStocking = (sx: number, sy: number, bodyCol: string, toeCol: string) => {
-      ctx.fillStyle = '#3a241b';
-      ctx.fillRect(sx - 4, sy, 8, 12);
-      ctx.fillRect(sx - 4, sy + 8, 11, 5);
-      // Cream fluffy cuff
-      ctx.fillStyle = '#fbf2dc';
-      ctx.fillRect(sx - 3, sy + 1, 6, 3);
-      // Body & heel/toe
-      ctx.fillStyle = bodyCol;
-      ctx.fillRect(sx - 3, sy + 4, 6, 7);
-      ctx.fillStyle = toeCol;
-      ctx.fillRect(sx + 2, sy + 9, 4, 3);
-    };
-    drawStocking(cx - 14, my + 3, '#c84240', '#f5cb66');
-    drawStocking(cx + 10, my + 10, '#3e7351', '#d94e4a');
-
-    for (let i = 0; i < 5; i++) {
-      const t = i / 4;
-      const gx = cx - 28 + t * 54;
-      const gy = my - 4 + t * 15 + Math.sin(t * Math.PI) * 5;
-      const tw = 0.6 + 0.4 * Math.sin(timeSec * 4 + i * 1.4);
-      ctx.fillStyle = i % 2 === 0 ? `rgba(255, 226, 130, ${tw})` : `rgba(226, 92, 82, ${tw})`;
-      ctx.fillRect(Math.round(gx), Math.round(gy), 3, 3);
-    }
   }
 
   private drawBalconyHolidayLights(ctx: CanvasRenderingContext2D, timeSec: number, tod: TimeOfDay): void {

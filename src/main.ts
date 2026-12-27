@@ -987,8 +987,6 @@ class VillaApp {
       onOpenEnvControl: () => this.featureModals.openWindowControl(),
       onOpenCalendar: () => this.featureModals.openCalendar(),
       onOpenFeedback: () => this.featureModals.openFeedback(),
-      onOpenHideSeek: () => this.hideSeek?.openEntry(),
-      onOpenWordSync: () => this.wordSync?.open(),
       onOpenGamesHub: () => this.partyGames?.openHub(),
       onOpenSateGrill: () => this.partyGames?.openGame('sate'),
       onOpenRoadZone: () => {
@@ -1000,7 +998,6 @@ class VillaApp {
       },
       onOpenScooterRace: () => this.partyGames?.openGame('scooter'),
       onOpenScooterLivery: () => this.featureModals.openScooterLivery(),
-      onOpenPillowDuel: () => this.partyGames?.openGame('pillowduel'),
       onCapturePhoto: () => {
         this.audio.playCameraShutter();
         const loc = detectPolaroidSceneName(this.localPlayer.floor, null);
@@ -4069,9 +4066,6 @@ class VillaApp {
         (nearest?.interaction === 'gym_hydrate' || nearest?.interaction === 'gym_yoga'),
       inYardSate: !this.hideSeek?.isActive() && this.localPlayer.floor === 'yard',
       inRoadZone: !this.hideSeek?.isActive() && this.localPlayer.floor === 'road',
-      canPillowDuel:
-        !this.hideSeek?.isActive() &&
-        (this.localPlayer.floor === 1 || this.localPlayer.floor === 4),
     };
 
     const isMobileUi = document.body.classList.contains('mobile-mode') || window.innerWidth < 768;

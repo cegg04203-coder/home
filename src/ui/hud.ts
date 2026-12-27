@@ -35,7 +35,6 @@ export interface DiningHudContext {
   nearGymMemory?: boolean;
   inYardSate?: boolean;
   inRoadZone?: boolean;
-  canPillowDuel?: boolean;
 }
 
 export interface HudCallbacks {
@@ -58,14 +57,11 @@ export interface HudCallbacks {
   onOpenEnvControl: () => void;
   onOpenCalendar: () => void;
   onOpenFeedback: () => void;
-  onOpenHideSeek?: () => void;
-  onOpenWordSync?: () => void;
   onOpenGamesHub?: () => void;
   onOpenSateGrill?: () => void;
   onOpenRoadZone?: () => void;
   onOpenScooterRace?: () => void;
   onOpenScooterLivery?: () => void;
-  onOpenPillowDuel?: () => void;
   onCapturePhoto?: () => void;
   onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
@@ -117,7 +113,6 @@ export class VillaHud {
   private sateYardDockBtnEl!: HTMLButtonElement;
   private roadRaceDockBtnEl!: HTMLButtonElement;
   private roadLiveryDockBtnEl!: HTMLButtonElement;
-  private pillowDuelDockBtnEl!: HTMLButtonElement;
   private heldBadgeEl!: HTMLDivElement;
   private eatHeldBtnEl!: HTMLButtonElement;
   private restoreHudBtn!: HTMLButtonElement;
@@ -181,9 +176,7 @@ export class VillaHud {
           </div>
           <button type="button" class="hud-btn follow-btn hidden" id="hud-follow-btn" title="一键跟随联机伙伴（支持跨楼层）">🚶 跟随</button>
           <button type="button" class="hud-btn accent hud-desktop-only" id="hud-room-btn">🤝 联机 / 存档</button>
-          <button type="button" class="hud-btn pg-hub-entry-btn" id="hud-games-hub-btn" title="双人联机小游戏大厅（枕头大乱斗 / 蓄力对波 / 九宫格盲埋雷 / 蛇梯棋 / 套娃井字棋 / 默契二选一 / 烤沙爹 / 尾字接龙）">🎮 ${HUD_TEXT.gamesHubBtn()}</button>
-          <button type="button" class="hud-btn hs-entry-btn" id="hud-hideseek-btn" title="双人联机 · 别墅捉迷藏（Hide & Seek）">🙈 捉迷藏</button>
-          <button type="button" class="hud-btn ws-entry-btn" id="hud-wordsync-btn" title="心电感应 · 词频同频（Word Sync / Mind Meld）">🧠 ${tx('同频', 'Sinkron')}</button>
+          <button type="button" class="hud-btn pg-hub-entry-btn" id="hud-games-hub-btn" title="双人联机小游戏大厅（枕头大乱斗 / 捉迷藏 / 心电感应 / 小摩托冲刺 / 蓄力对波 / 九宫格盲埋雷 / 棋牌等）">🎮 ${HUD_TEXT.gamesHubBtn()}</button>
           <button type="button" class="hud-btn" id="hud-outfit-btn" title="打开衣帽间自由换装">👗 衣帽间</button>
           <button type="button" class="hud-btn" id="hud-camera-btn" title="一键拍立得抓拍">📷</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
@@ -249,7 +242,6 @@ export class VillaHud {
         <button type="button" class="dining-action-btn sate-yard hidden" id="sate-yard-dock-btn">🔥 ${HUD_TEXT.sateYardBtn()}</button>
         <button type="button" class="dining-action-btn road-race hidden" id="road-race-dock-btn">🛵 ${HUD_TEXT.scooterRaceBtn()}</button>
         <button type="button" class="dining-action-btn road-livery hidden" id="road-livery-dock-btn">🎨 ${HUD_TEXT.scooterPaintBtn()}</button>
-        <button type="button" class="dining-action-btn pillow-duel hidden" id="pillow-duel-dock-btn">🥊 ${HUD_TEXT.pillowDuelBtn()}</button>
         <button type="button" class="big-action-btn" id="primary-action-btn">✨ 交互 (E)</button>
         <div class="pc-hint">WASD/方向键移动 · E交互 · Enter聊天 · 滚轮缩放 · 1-5表情</div>
       </div>
@@ -276,7 +268,6 @@ export class VillaHud {
     this.sateYardDockBtnEl = this.root.querySelector('#sate-yard-dock-btn')!;
     this.roadRaceDockBtnEl = this.root.querySelector('#road-race-dock-btn')!;
     this.roadLiveryDockBtnEl = this.root.querySelector('#road-livery-dock-btn')!;
-    this.pillowDuelDockBtnEl = this.root.querySelector('#pillow-duel-dock-btn')!;
     this.heldBadgeEl = this.root.querySelector('#held-badge')!;
     this.eatHeldBtnEl = this.root.querySelector('#eat-held-btn')!;
     this.restoreHudBtn = this.root.querySelector('#hud-restore-btn')!;
@@ -303,8 +294,6 @@ export class VillaHud {
     });
     this.root.querySelector('#hud-outfit-btn')!.addEventListener('click', () => this.cb.onOpenWardrobe());
     this.root.querySelector('#hud-games-hub-btn')?.addEventListener('click', () => this.cb.onOpenGamesHub?.());
-    this.root.querySelector('#hud-hideseek-btn')!.addEventListener('click', () => this.cb.onOpenHideSeek?.());
-    this.root.querySelector('#hud-wordsync-btn')?.addEventListener('click', () => this.cb.onOpenWordSync?.());
     this.root.querySelector('#hud-camera-btn')?.addEventListener('click', () => this.cb.onCapturePhoto?.());
     this.root.querySelector('#hud-hide-btn')!.addEventListener('click', () => this.setHudHidden(true));
     this.restoreHudBtn.addEventListener('click', () => this.setHudHidden(false));
@@ -319,7 +308,6 @@ export class VillaHud {
     this.sateYardDockBtnEl.addEventListener('click', () => this.cb.onOpenSateGrill?.());
     this.roadRaceDockBtnEl.addEventListener('click', () => this.cb.onOpenScooterRace?.());
     this.roadLiveryDockBtnEl.addEventListener('click', () => this.cb.onOpenScooterLivery?.());
-    this.pillowDuelDockBtnEl.addEventListener('click', () => this.cb.onOpenPillowDuel?.());
     this.xmasUnlockBubbleEl.addEventListener('click', () => this.cb.onUnlockXmasMusic());
     this.netDiagToggleBtn.addEventListener('click', () => {
       this.netDiagExpanded = !this.netDiagExpanded;
@@ -671,7 +659,6 @@ export class VillaHud {
     this.sateYardDockBtnEl.classList.toggle('hidden', !dining?.inYardSate);
     this.roadRaceDockBtnEl.classList.toggle('hidden', !dining?.inRoadZone);
     this.roadLiveryDockBtnEl.classList.toggle('hidden', !dining?.inRoadZone);
-    this.pillowDuelDockBtnEl.classList.toggle('hidden', !dining?.canPillowDuel);
   }
 
   public appendChatMessage(msg: ChatMessage): void {
@@ -727,9 +714,6 @@ export class VillaHud {
     if (this.roadLiveryDockBtnEl) {
       this.roadLiveryDockBtnEl.textContent = `🎨 ${HUD_TEXT.scooterPaintBtn()}`;
     }
-    if (this.pillowDuelDockBtnEl) {
-      this.pillowDuelDockBtnEl.textContent = `🥊 ${HUD_TEXT.pillowDuelBtn()}`;
-    }
     const roadTopBtn = this.root.querySelector<HTMLButtonElement>('#hud-road-btn');
     if (roadTopBtn) {
       roadTopBtn.textContent = `🛵 ${HUD_TEXT.roadBtn()}`;
@@ -737,14 +721,6 @@ export class VillaHud {
     const hubBtn = this.root.querySelector<HTMLButtonElement>('#hud-games-hub-btn');
     if (hubBtn) {
       hubBtn.textContent = `🎮 ${HUD_TEXT.gamesHubBtn()}`;
-    }
-    const wsBtn = this.root.querySelector<HTMLButtonElement>('#hud-wordsync-btn');
-    if (wsBtn) {
-      wsBtn.textContent = `🧠 ${tx('同频', 'Sinkron')}`;
-    }
-    const hsBtn = this.root.querySelector<HTMLButtonElement>('#hud-hideseek-btn');
-    if (hsBtn) {
-      hsBtn.textContent = `🙈 ${HUD_TEXT.hideSeekBtn()}`;
     }
   }
 

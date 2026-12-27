@@ -44,6 +44,11 @@ interface Fighter {
   swingHeavyGiant: boolean;
   parryFlash: number;
   lastRemoteSeq: number;
+  invulnTimer: number;
+  comboHitsTaken: number;
+  squashTimer: number;
+  squashKind: 'none' | 'takeoff' | 'land';
+  airSlamPlunged: boolean;
 }
 
 interface BalloonItem {
@@ -104,9 +109,9 @@ const GROUND_Y = 432;
 const LEFT_WALL = 78;
 const RIGHT_WALL = ARENA_W - 78;
 
-const GRAVITY = 1880;
-const JUMP_VY = -685;
-const MOVE_SPEED = 295;
+const GRAVITY = 1920;
+const JUMP_VY = -760;
+const MOVE_SPEED = 305;
 const DASH_SPEED = 675;
 const DASH_DUR = 0.17;
 const DASH_COOLDOWN = 0.44;
@@ -116,14 +121,19 @@ const MAX_HP = 100;
 const MAX_ENERGY = 100;
 const ROUND_TIME_SEC = 60;
 const PARRY_WINDOW_MS = 170;
+const WAKEUP_INVULN_SEC = 0.42;
 
 const LIGHT_STARTUP = 0.085;
-const LIGHT_ACTIVE = 0.115;
+const LIGHT_ACTIVE = 0.12;
 const LIGHT_TOTAL = 0.34;
 
 const HEAVY_STARTUP = 0.255;
-const HEAVY_ACTIVE = 0.13;
+const HEAVY_ACTIVE = 0.135;
 const HEAVY_TOTAL = 0.64;
+
+const AIR_SLAM_STARTUP = 0.1;
+const AIR_SLAM_ACTIVE = 0.24;
+const AIR_SLAM_TOTAL = 0.46;
 
 const GIANT_STARTUP = 0.16;
 const GIANT_ACTIVE = 0.15;
@@ -132,11 +142,13 @@ const GIANT_TOTAL = 0.52;
 const THROW_STARTUP = 0.08;
 const THROW_TOTAL = 0.3;
 
-const SPECIAL_STARTUP = 0.2;
+const SPECIAL_STARTUP = 0.22;
+const SPECIAL_ACTIVE = 0.16;
 const SPECIAL_TOTAL = 0.62;
 
 const LIGHT_WORDS = ['POOF!', 'FLUFF!', 'BOP!'];
 const HEAVY_WORDS = ['BONK!', 'WHAM!', 'BOOF!'];
+const AIR_SLAM_WORDS = ['SLAM!', 'CRASH!', 'BONK!'];
 const GIANT_WORDS = ['MEGA POOF!', 'SUPER FLUFF!', 'BIG BONK!'];
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -180,6 +192,11 @@ function makeFighter(
     swingHeavyGiant: false,
     parryFlash: 0,
     lastRemoteSeq: 0,
+    invulnTimer: 0,
+    comboHitsTaken: 0,
+    squashTimer: 0,
+    squashKind: 'none',
+    airSlamPlunged: false,
   };
 }
 
@@ -189,6 +206,8 @@ export class PillowDuelGame {
   private shellEl: HTMLDivElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private flashCanvas: HTMLCanvasElement;
+  private flashCtx: CanvasRenderingContext2D;
 
   private rotateBtn: HTMLButtonElement;
   private portraitTipEl: HTMLDivElement;
@@ -401,6 +420,10 @@ export class PillowDuelGame {
     this.shellEl = this.overlay.querySelector('#pd-shell')!;
     this.canvas = this.overlay.querySelector('#pd-canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
+    this.flashCanvas = document.createElement('canvas');
+    this.flashCanvas.width = 128;
+    this.flashCanvas.height = 160;
+    this.flashCtx = this.flashCanvas.getContext('2d')!;
     this.rotateBtn = this.overlay.querySelector('#pd-rotate-btn')!;
     this.portraitTipEl = this.overlay.querySelector('#pd-portrait-tip')!;
     this.stageChipsEl = this.overlay.querySelector('#pd-stage-chips')!;
@@ -775,8 +798,27 @@ export class PillowDuelGame {
       });
     });
 
+    // Thoroughly prevent long-press text selection & context menus across fullscreen arena & touch pads
+    this.overlay.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.overlay.addEventListener('selectstart', (e) => e.preventDefault());
+
     // Smooth sliding D-Pad on Left/Right row (supports CSS rotated coords + double-tap dash!)
     const lrRow = this.overlay.querySelector<HTMLDivElement>('#pd-lr-row')!;
+    const touchPadEls: HTMLElement[] = [
+      lrRow,
+      this.btnLeft,
+      this.btnRight,
+      this.btnJump,
+      this.btnLight,
+      this.btnHeavy,
+      this.btnGuard,
+      this.btnSpecial,
+    ];
+    for (const el of touchPadEls) {
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+      el.addEventListener('selectstart', (e) => e.preventDefault());
+      el.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    }
     const applyLrFromPointer = (e: PointerEvent, isInitialDown: boolean) => {
       const ratio = this.mapClientToRectProgressX(e.clientX, e.clientY, lrRow);
       const wantLeft = ratio < 0.5;
@@ -984,13 +1026,33 @@ export class PillowDuelGame {
     return f.state === 'idle' || f.state === 'walk' || f.state === 'jump' || f.state === 'guard';
   }
 
+  private getOpponentOf(f: Fighter): Fighter {
+    return f.slot === 'host' ? this.guestFighter : this.hostFighter;
+  }
+
+  /**
+   * Classic arcade fighting auto-facing: unless airborne in hitstun/knockback (or KO/Win),
+   * both fighters automatically face their opponent based on relative X position.
+   */
+  private updateAutoFacing(self: Fighter, opp: Fighter, force = false): void {
+    if (self.state === 'ko' || self.state === 'win') return;
+    const isAirborneHurt =
+      (self.state === 'hurt' || self.state === 'guard_break') && self.y < GROUND_Y - 2;
+    if (isAirborneHurt && !force) return;
+    const dx = opp.x - self.x;
+    if (force || Math.abs(dx) >= 2) {
+      self.facing = dx >= 0 ? 1 : -1;
+    }
+  }
+
   private triggerDash(dir: -1 | 1, fighter?: Fighter): void {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
     if (f.dashCooldown > 0 || !this.canAct(f)) return;
+    const opp = this.getOpponentOf(f);
+    this.updateAutoFacing(f, opp, true);
     f.state = 'dash';
     f.stateTime = 0;
-    f.facing = dir;
     f.vx = dir * DASH_SPEED;
     f.dashCooldown = DASH_COOLDOWN;
     this.hooks.onPlayPillowWhoosh?.(false);
@@ -1002,11 +1064,41 @@ export class PillowDuelGame {
     if (this.phase !== 'fighting') return;
     if (f.y < GROUND_Y - 2) return;
     if (!this.canAct(f) && f.state !== 'dash') return;
+    const opp = this.getOpponentOf(f);
+    this.updateAutoFacing(f, opp, true);
+    if (!fighter) {
+      const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
+      if (moveDir !== 0) {
+        f.vx = moveDir * MOVE_SPEED * 1.12;
+      }
+    }
     f.vy = JUMP_VY;
     f.state = 'jump';
     f.stateTime = 0;
+    f.squashKind = 'takeoff';
+    f.squashTimer = 0.18;
     this.hooks.onPlayPillowJump?.();
-    this.spawnPuffBurst(f.x, GROUND_Y - 4, 5, '#fff5e4');
+    this.spawnPuffBurst(f.x, GROUND_Y - 4, 6, '#fff5e4');
+  }
+
+  private triggerAirSlam(f: Fighter): void {
+    const opp = this.getOpponentOf(f);
+    this.updateAutoFacing(f, opp, true);
+    const usingGiant = f.item === 'giant_pillow' && f.itemCharges > 0;
+    f.state = 'air_slam';
+    f.stateTime = 0;
+    f.hitConfirmedThisSwing = false;
+    f.swingHeavyGiant = usingGiant;
+    f.airSlamPlunged = false;
+    // Brief hang anticipation before diving downward toward opponent
+    f.vy = Math.min(f.vy, -135);
+    f.vx = f.facing * MOVE_SPEED * 0.72;
+    if (usingGiant) {
+      f.itemCharges -= 1;
+      if (f.itemCharges <= 0) f.item = null;
+    }
+    this.hooks.onPlayPillowWhoosh?.(true);
+    this.syncActionButtonsUI();
   }
 
   private triggerLight(fighter?: Fighter): void {
@@ -1014,9 +1106,18 @@ export class PillowDuelGame {
     if (this.phase !== 'fighting') return;
     if (!this.canAct(f) && f.state !== 'dash') return;
 
+    const opp = this.getOpponentOf(f);
+    this.updateAutoFacing(f, opp, true);
+
     // If holding plush slipper, throw it!
     if (f.item === 'slipper') {
       this.performSlipperThrow(f);
+      return;
+    }
+
+    // Airborne light attack triggers tactical overhead Air Slam!
+    if (f.y < GROUND_Y - 18) {
+      this.triggerAirSlam(f);
       return;
     }
 
@@ -1039,6 +1140,15 @@ export class PillowDuelGame {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
     if (!this.canAct(f) && f.state !== 'dash') return;
+
+    const opp = this.getOpponentOf(f);
+    this.updateAutoFacing(f, opp, true);
+
+    // Airborne heavy attack triggers tactical overhead Air Slam!
+    if (f.y < GROUND_Y - 18) {
+      this.triggerAirSlam(f);
+      return;
+    }
 
     const usingGiant = f.item === 'giant_pillow' && f.itemCharges > 0;
     f.state = 'heavy';
@@ -1071,6 +1181,7 @@ export class PillowDuelGame {
     if (f.energy < MAX_ENERGY) return;
     if (!this.canAct(f) && f.state !== 'dash') return;
 
+    this.updateAutoFacing(f, this.getOpponentOf(f), true);
     f.energy = 0;
     f.state = 'special';
     f.stateTime = 0;
@@ -1087,6 +1198,7 @@ export class PillowDuelGame {
   }
 
   private performSlipperThrow(f: Fighter): void {
+    this.updateAutoFacing(f, this.getOpponentOf(f), true);
     f.item = null;
     f.itemCharges = 0;
     f.state = 'throw';
@@ -1096,9 +1208,9 @@ export class PillowDuelGame {
 
     const projId = `${f.slot}-slp-${this.projSeq++}-${Date.now().toString(36)}`;
     const px = f.x + f.facing * 42;
-    const py = f.y - 52;
-    const vx = f.facing * 535;
-    const vy = -65;
+    const py = f.y - 46;
+    const vx = f.facing * 530;
+    const vy = -42;
 
     this.projectiles.push({
       id: projId,
@@ -1190,6 +1302,11 @@ export class PillowDuelGame {
       f.parryFlash = 0;
       f.hitConfirmedThisSwing = false;
       f.swingHeavyGiant = false;
+      f.invulnTimer = 0;
+      f.comboHitsTaken = 0;
+      f.squashTimer = 0;
+      f.squashKind = 'none';
+      f.airSlamPlunged = false;
     };
     resetFighter(this.hostFighter);
     resetFighter(this.guestFighter);
@@ -1582,6 +1699,7 @@ export class PillowDuelGame {
     msg: Extract<PartyGameMsg, { game: 'pillowduel'; k: 'hit' }>
   ): void {
     const local = this.getLocalFighter();
+    if (local.invulnTimer > 0) return;
     const now = performance.now();
     const inParryWindow =
       (local.state === 'guard' || this.inputGuard) && now - local.guardPressedAt <= PARRY_WINDOW_MS + 40;
@@ -1638,7 +1756,8 @@ export class PillowDuelGame {
     }
 
     const holdingGuard = local.state === 'guard' || this.inputGuard;
-    if (holdingGuard && !msg.guardBreak && msg.moveKind !== 'special') {
+    const isOverheadBypass = msg.moveKind === 'air_slam';
+    if (holdingGuard && !msg.guardBreak && !isOverheadBypass && msg.moveKind !== 'special') {
       // Blocked cleanly
       local.energy = Math.min(MAX_ENERGY, local.energy + 10);
       local.vx = msg.knockbackX * 0.45;
@@ -1660,8 +1779,8 @@ export class PillowDuelGame {
     // Apply damage
     let dmg = msg.damage;
     let brokeGuard = false;
-    if (holdingGuard && msg.guardBreak) {
-      dmg = Math.round(msg.damage * 0.65);
+    if (holdingGuard && (msg.guardBreak || isOverheadBypass)) {
+      dmg = isOverheadBypass ? Math.round(msg.damage * 0.85) : Math.round(msg.damage * 0.65);
       brokeGuard = true;
     } else if (holdingGuard && msg.moveKind === 'special') {
       dmg = Math.max(6, Math.round(msg.damage * 0.28));
@@ -1741,6 +1860,11 @@ export class PillowDuelGame {
       }
       if (f.hurtFlash > 0) f.hurtFlash = Math.max(0, f.hurtFlash - dt);
       if (f.parryFlash > 0) f.parryFlash = Math.max(0, f.parryFlash - dt);
+      if (f.invulnTimer > 0) f.invulnTimer = Math.max(0, f.invulnTimer - dt);
+      if (f.squashTimer > 0) {
+        f.squashTimer = Math.max(0, f.squashTimer - dt);
+        if (f.squashTimer <= 0) f.squashKind = 'none';
+      }
     }
 
     if (this.phase === 'round_intro') {
@@ -1807,10 +1931,12 @@ export class PillowDuelGame {
       }
     }
 
-    // Soft body push-apart so fighters don't overlap identically
+    // Soft body push-apart ONLY when both fighters are grounded (allows jumping over opponent's head to escape corners!)
     const dx = this.guestFighter.x - this.hostFighter.x;
-    const minSep = 58;
-    if (Math.abs(dx) < minSep && Math.abs(this.guestFighter.y - this.hostFighter.y) < 62) {
+    const minSep = 54;
+    const bothGrounded =
+      this.hostFighter.y >= GROUND_Y - 24 && this.guestFighter.y >= GROUND_Y - 24;
+    if (bothGrounded && Math.abs(dx) < minSep) {
       const push = (minSep - Math.abs(dx)) * 0.5;
       const sign = dx >= 0 ? 1 : -1;
       if (this.soloAiMode) {
@@ -1821,6 +1947,10 @@ export class PillowDuelGame {
         local.x = clamp(local.x + mySign * push * 0.8, LEFT_WALL, RIGHT_WALL);
       }
     }
+
+    // Classic arcade auto-face opponent (whenever not in airborne hitstun)
+    this.updateAutoFacing(this.hostFighter, this.guestFighter);
+    this.updateAutoFacing(this.guestFighter, this.hostFighter);
 
     // Balloon items spawning (Host or Solo)
     if (!this.isOnlineMatch() || this.getMySlot() === 'host') {
@@ -1900,26 +2030,26 @@ export class PillowDuelGame {
     if (this.inputGuard && (f.state === 'idle' || f.state === 'walk' || f.state === 'guard')) {
       f.state = 'guard';
       f.vx *= Math.max(0, 1 - dt * 14);
-      f.facing = opp.x >= f.x ? 1 : -1;
+      this.updateAutoFacing(f, opp);
       return;
     }
 
     if (f.state === 'idle' || f.state === 'walk') {
+      this.updateAutoFacing(f, opp);
       if (moveDir !== 0) {
-        f.vx = moveDir * MOVE_SPEED;
-        f.facing = moveDir > 0 ? 1 : -1;
+        // Walking backward is slightly more measured, walking forward is brisk
+        const speedMul = moveDir === f.facing ? 1 : 0.92;
+        f.vx = moveDir * MOVE_SPEED * speedMul;
         f.state = 'walk';
       } else {
         f.vx *= Math.max(0, 1 - dt * 18);
         f.state = 'idle';
-        // Gently face opponent when standing still
-        f.facing = opp.x >= f.x ? 1 : -1;
       }
     } else if (f.state === 'jump') {
+      this.updateAutoFacing(f, opp);
       if (moveDir !== 0) {
-        f.vx += moveDir * MOVE_SPEED * 4.5 * dt;
-        f.vx = clamp(f.vx, -MOVE_SPEED * 1.15, MOVE_SPEED * 1.15);
-        f.facing = moveDir > 0 ? 1 : -1;
+        f.vx += moveDir * MOVE_SPEED * 9.5 * dt;
+        f.vx = clamp(f.vx, -MOVE_SPEED * 1.2, MOVE_SPEED * 1.2);
       }
     }
   }
@@ -1928,11 +2058,19 @@ export class PillowDuelGame {
     f.stateTime += dt;
     if (f.dashCooldown > 0) f.dashCooldown = Math.max(0, f.dashCooldown - dt);
 
+    // Air slam dive impulse once anticipation completes
+    if (f.state === 'air_slam' && !f.airSlamPlunged && f.stateTime >= AIR_SLAM_STARTUP) {
+      f.airSlamPlunged = true;
+      f.vy = Math.max(f.vy, 540);
+      f.vx = f.facing * MOVE_SPEED * 1.18;
+    }
+
     // Friction on ground during attacks/hurt
     if (
       f.y >= GROUND_Y - 1 &&
       (f.state === 'light' ||
         f.state === 'heavy' ||
+        f.state === 'air_slam' ||
         f.state === 'throw' ||
         f.state === 'special' ||
         f.state === 'hurt' ||
@@ -1941,12 +2079,14 @@ export class PillowDuelGame {
         f.state === 'ko' ||
         f.state === 'win')
     ) {
-      f.vx *= Math.max(0, 1 - dt * 10);
+      f.vx *= Math.max(0, 1 - dt * (f.state === 'hurt' ? 6.5 : 10));
     }
 
     // Gravity
+    const wasAirborne = f.y < GROUND_Y - 1;
     if (f.y < GROUND_Y || f.vy < 0) {
-      f.vy += GRAVITY * dt;
+      const gravMul = f.state === 'air_slam' && !f.airSlamPlunged ? 0.35 : 1;
+      f.vy += GRAVITY * gravMul * dt;
     }
 
     f.x = clamp(f.x + f.vx * dt, LEFT_WALL, RIGHT_WALL);
@@ -1955,10 +2095,19 @@ export class PillowDuelGame {
     if (f.y >= GROUND_Y) {
       f.y = GROUND_Y;
       f.vy = 0;
-      if (f.state === 'jump') {
-        f.state = 'idle';
-        f.stateTime = 0;
-        this.spawnPuffBurst(f.x, GROUND_Y - 2, 4, '#fff7e8');
+      if (wasAirborne) {
+        // Trigger landing squash & elastic rebound!
+        f.squashKind = 'land';
+        f.squashTimer = 0.2;
+        this.spawnPuffBurst(f.x, GROUND_Y - 2, f.state === 'air_slam' ? 8 : 4, '#fff7e8');
+        if (f.state === 'jump') {
+          f.state = 'idle';
+          f.stateTime = 0;
+          this.updateAutoFacing(f, this.getOpponentOf(f), true);
+        } else if (f.state === 'air_slam' && f.stateTime < AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE) {
+          // Brief touchdown shockwave recovery after landing an air slam
+          f.stateTime = Math.max(f.stateTime, AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE - 0.05);
+        }
       }
     }
 
@@ -1986,6 +2135,13 @@ export class PillowDuelGame {
         f.stateTime = 0;
         f.swingHeavyGiant = false;
       }
+    } else if (f.state === 'air_slam') {
+      if (f.stateTime >= AIR_SLAM_TOTAL) {
+        f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
+        f.stateTime = 0;
+        f.swingHeavyGiant = false;
+        f.airSlamPlunged = false;
+      }
     } else if (f.state === 'throw' && f.stateTime >= THROW_TOTAL) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
@@ -1998,9 +2154,16 @@ export class PillowDuelGame {
     } else if (f.state === 'hurt' && f.stateTime >= f.stunDur) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
-    } else if (f.state === 'guard_break' && f.stateTime >= 0.56) {
+      // Grant wakeup / recovery invulnerability (~0.42s) to prevent infinite corner traps
+      f.invulnTimer = Math.max(f.invulnTimer, WAKEUP_INVULN_SEC);
+      f.comboHitsTaken = 0;
+      this.updateAutoFacing(f, this.getOpponentOf(f), true);
+    } else if (f.state === 'guard_break' && f.stateTime >= 0.52) {
       f.state = 'idle';
       f.stateTime = 0;
+      f.invulnTimer = Math.max(f.invulnTimer, WAKEUP_INVULN_SEC);
+      f.comboHitsTaken = 0;
+      this.updateAutoFacing(f, this.getOpponentOf(f), true);
     }
   }
 
@@ -2009,18 +2172,19 @@ export class PillowDuelGame {
     const dx = player.x - ai.x;
     const dist = Math.abs(dx);
     const dirToPlayer: 1 | -1 = dx >= 0 ? 1 : -1;
+    const playerCornered = player.x < LEFT_WALL + 110 || player.x > RIGHT_WALL - 110;
+    this.updateAutoFacing(ai, player);
 
-    // React to incoming slipper!
-    const incomingSlipper = this.projectiles.find(
-      (p) => p.owner !== ai.slot && p.kind === 'slipper' && !p.hitDone && Math.abs(p.x - ai.x) < 130
+    // React to incoming slipper or giant cannon!
+    const incomingProj = this.projectiles.find(
+      (p) => p.owner !== ai.slot && !p.hitDone && Math.abs(p.x - ai.x) < 145
     );
-    if (incomingSlipper && this.canAct(ai)) {
-      if (Math.random() < 0.08) {
-        // Jump or perfect parry attempt
-        if (Math.random() < 0.55) {
+    if (incomingProj && this.canAct(ai)) {
+      if (Math.random() < 0.075) {
+        if (incomingProj.kind === 'slipper' && Math.random() < 0.5) {
           ai.guardPressedAt = nowMs;
           ai.state = 'guard';
-          this.aiGuardUntil = nowMs + 280;
+          this.aiGuardUntil = nowMs + 260;
           return;
         } else {
           this.triggerJump(ai);
@@ -2042,69 +2206,74 @@ export class PillowDuelGame {
     }
 
     if (this.aiThinkTimer <= 0) {
-      this.aiThinkTimer = 0.14 + Math.random() * 0.18;
-      this.aiAggression = clamp(this.aiAggression + (Math.random() - 0.5) * 0.2, 0.35, 0.8);
+      // Relax corner cadence slightly so players aren't endlessly trapped against the wall
+      this.aiThinkTimer = playerCornered
+        ? 0.28 + Math.random() * 0.24
+        : 0.16 + Math.random() * 0.18;
+      this.aiAggression = clamp(this.aiAggression + (Math.random() - 0.5) * 0.18, 0.32, 0.72);
 
-      // Chase dropped balloon item if close and reachable
-      const activeItem = this.balloonItems.find((b) => !b.picked && b.y > GROUND_Y - 125);
-      if (activeItem && Math.abs(activeItem.x - ai.x) < 260 && dist > 100) {
-        this.aiMoveDir = activeItem.x > ai.x ? 1 : -1;
-      } else if (ai.energy >= MAX_ENERGY && dist < 440 && this.canAct(ai) && Math.random() < 0.45) {
-        ai.facing = dirToPlayer;
-        this.triggerSpecial(ai);
-        return;
-      } else if (ai.item === 'slipper' && dist > 170 && dist < 560 && this.canAct(ai) && Math.random() < 0.55) {
-        ai.facing = dirToPlayer;
-        this.triggerLight(ai);
-        return;
-      } else if (dist < 118 && this.canAct(ai)) {
-        ai.facing = dirToPlayer;
-        const playerSwingingHeavy = player.state === 'heavy' && player.stateTime < HEAVY_STARTUP;
-        const roll = Math.random();
-        if (playerSwingingHeavy && roll < 0.55) {
-          // Interrupt slow heavy with fast light!
-          this.triggerLight(ai);
-          return;
-        } else if (player.state === 'guard' && roll < 0.62) {
-          // Break guard with heavy!
-          this.triggerHeavy(ai);
-          return;
-        } else if ((player.state === 'light' || player.state === 'heavy') && roll < 0.35) {
-          // Guard / occasional perfect parry
-          ai.guardPressedAt = nowMs;
-          ai.state = 'guard';
-          this.aiGuardUntil = nowMs + 340;
-          return;
-        } else if (roll < 0.56) {
-          this.triggerLight(ai);
-          return;
-        } else if (roll < 0.78) {
-          this.triggerHeavy(ai);
-          return;
-        } else {
-          // Step back briefly
-          this.aiMoveDir = -dirToPlayer as -1 | 1;
-        }
-      } else if (dist > 135) {
-        this.aiMoveDir = dirToPlayer;
-        if (dist > 260 && ai.dashCooldown <= 0 && Math.random() < 0.22) {
-          this.triggerDash(dirToPlayer, ai);
-          return;
-        }
+      // Respect player's wakeup invulnerability frames — step back slightly instead of spamming
+      if (player.invulnTimer > 0.05) {
+        this.aiMoveDir = dist < 130 ? (-dirToPlayer as -1 | 1) : 0;
       } else {
-        this.aiMoveDir = Math.random() < 0.5 ? dirToPlayer : 0;
+        // Chase dropped balloon item if close and reachable
+        const activeItem = this.balloonItems.find((b) => !b.picked && b.y > GROUND_Y - 125);
+        if (activeItem && Math.abs(activeItem.x - ai.x) < 260 && dist > 100) {
+          this.aiMoveDir = activeItem.x > ai.x ? 1 : -1;
+        } else if (ai.energy >= MAX_ENERGY && dist < 440 && this.canAct(ai) && Math.random() < 0.4) {
+          ai.facing = dirToPlayer;
+          this.triggerSpecial(ai);
+          return;
+        } else if (ai.item === 'slipper' && dist > 170 && dist < 560 && this.canAct(ai) && Math.random() < 0.5) {
+          ai.facing = dirToPlayer;
+          this.triggerLight(ai);
+          return;
+        } else if (dist < 118 && this.canAct(ai)) {
+          ai.facing = dirToPlayer;
+          const playerSwingingHeavy = player.state === 'heavy' && player.stateTime < HEAVY_STARTUP;
+          const roll = Math.random();
+          if (playerCornered && roll < 0.38) {
+            // Give breathing room at the corner!
+            this.aiMoveDir = -dirToPlayer as -1 | 1;
+          } else if (playerSwingingHeavy && roll < 0.5) {
+            this.triggerLight(ai);
+            return;
+          } else if (player.state === 'guard' && roll < 0.54) {
+            this.triggerHeavy(ai);
+            return;
+          } else if ((player.state === 'light' || player.state === 'heavy') && roll < 0.3) {
+            ai.guardPressedAt = nowMs;
+            ai.state = 'guard';
+            this.aiGuardUntil = nowMs + 320;
+            return;
+          } else if (roll < 0.54) {
+            this.triggerLight(ai);
+            return;
+          } else if (roll < 0.72) {
+            this.triggerHeavy(ai);
+            return;
+          } else {
+            this.aiMoveDir = -dirToPlayer as -1 | 1;
+          }
+        } else if (dist > 140) {
+          this.aiMoveDir = dirToPlayer;
+          if (dist > 260 && ai.dashCooldown <= 0 && Math.random() < 0.18) {
+            this.triggerDash(dirToPlayer, ai);
+            return;
+          }
+        } else {
+          this.aiMoveDir = Math.random() < 0.45 ? dirToPlayer : 0;
+        }
       }
     }
 
     if (ai.state === 'idle' || ai.state === 'walk') {
       if (this.aiMoveDir !== 0) {
-        ai.vx = this.aiMoveDir * MOVE_SPEED * 0.88;
-        ai.facing = this.aiMoveDir > 0 ? 1 : -1;
+        ai.vx = this.aiMoveDir * MOVE_SPEED * 0.86;
         ai.state = 'walk';
       } else {
         ai.vx *= Math.max(0, 1 - dt * 16);
         ai.state = 'idle';
-        ai.facing = dirToPlayer;
       }
     }
   }
@@ -2167,8 +2336,8 @@ export class PillowDuelGame {
         const kind: 'tornado' | 'cannon' = atk.character === 'lin' ? 'tornado' : 'cannon';
         const projId = `${atk.slot}-sp-${this.projSeq++}-${Date.now().toString(36)}`;
         const px = atk.x + atk.facing * 56;
-        const py = atk.y - 54;
-        const vx = atk.facing * (kind === 'tornado' ? 430 : 540);
+        const py = atk.y - (kind === 'cannon' ? 48 : 52);
+        const vx = atk.facing * (kind === 'tornado' ? 430 : 535);
         this.projectiles.push({
           id: projId,
           owner: atk.slot,
@@ -2202,34 +2371,55 @@ export class PillowDuelGame {
         continue;
       }
 
-      // Melee active window checks
+      // Melee & Air Slam active window checks
       if (atk.hitConfirmedThisSwing) continue;
-      if (atk.state !== 'light' && atk.state !== 'heavy') continue;
+      if (atk.state !== 'light' && atk.state !== 'heavy' && atk.state !== 'air_slam') continue;
+      if (def.invulnTimer > 0) continue;
 
       const isGiant = atk.swingHeavyGiant;
+      const isAirSlam = atk.state === 'air_slam';
       const isHeavy = atk.state === 'heavy';
-      const startup = isGiant ? GIANT_STARTUP : isHeavy ? HEAVY_STARTUP : LIGHT_STARTUP;
-      const active = isGiant ? GIANT_ACTIVE : isHeavy ? HEAVY_ACTIVE : LIGHT_ACTIVE;
+      const startup = isAirSlam
+        ? AIR_SLAM_STARTUP
+        : isGiant
+          ? GIANT_STARTUP
+          : isHeavy
+            ? HEAVY_STARTUP
+            : LIGHT_STARTUP;
+      const active = isAirSlam
+        ? AIR_SLAM_ACTIVE
+        : isGiant
+          ? GIANT_ACTIVE
+          : isHeavy
+            ? HEAVY_ACTIVE
+            : LIGHT_ACTIVE;
 
       if (atk.stateTime < startup || atk.stateTime > startup + active) continue;
 
-      const reach = isGiant ? 168 : isHeavy ? 124 : 98;
-      const hitCenterX = atk.x + atk.facing * (reach * 0.55);
+      const reach = isGiant ? 168 : isHeavy ? 124 : isAirSlam ? 116 : 98;
+      const hitCenterX = atk.x + atk.facing * (reach * 0.52);
       const dx = Math.abs(def.x - hitCenterX);
-      const dy = Math.abs(def.y - atk.y);
-      const inFront = (def.x - atk.x) * atk.facing >= -24;
+      const dySigned = def.y - atk.y;
+      const verticalOk = isAirSlam ? dySigned >= -36 && dySigned <= 152 : Math.abs(dySigned) <= 78;
+      const inFront = (def.x - atk.x) * atk.facing >= (isAirSlam ? -38 : -24);
 
-      if (inFront && dx <= reach * 0.58 + 26 && dy <= 76 && def.state !== 'ko') {
+      if (inFront && dx <= reach * 0.58 + 26 && verticalOk && def.state !== 'ko') {
         atk.hitConfirmedThisSwing = true;
-        const moveKind: PillowDuelMoveKind = isGiant ? 'giant' : isHeavy ? 'heavy' : 'light';
-        const damage = isGiant ? 24 : isHeavy ? 22 : 10;
-        const kbX = atk.facing * (isGiant ? 430 : isHeavy ? 385 : 180);
-        const kbY = isGiant ? -240 : isHeavy ? -195 : -70;
-        const guardBreak = isGiant || isHeavy;
+        const moveKind: PillowDuelMoveKind = isGiant
+          ? 'giant'
+          : isAirSlam
+            ? 'air_slam'
+            : isHeavy
+              ? 'heavy'
+              : 'light';
+        const damage = isGiant ? 24 : isHeavy ? 22 : isAirSlam ? 16 : 10;
+        const kbX = atk.facing * (isGiant ? 435 : isHeavy ? 395 : isAirSlam ? 305 : 205);
+        const kbY = isGiant ? -275 : isHeavy ? -245 : isAirSlam ? -195 : -145;
+        const guardBreak = isGiant || isHeavy || isAirSlam;
         const hitX = (atk.x + def.x) * 0.5;
         const hitY = def.y - 52;
 
-        atk.energy = Math.min(MAX_ENERGY, atk.energy + (isGiant ? 16 : isHeavy ? 15 : 12));
+        atk.energy = Math.min(MAX_ENERGY, atk.energy + (isGiant ? 16 : isHeavy || isAirSlam ? 15 : 12));
         this.resolveHitByAttacker(atk, def, moveKind, damage, kbX, kbY, guardBreak, hitX, hitY);
       }
     }
@@ -2260,20 +2450,24 @@ export class PillowDuelGame {
 
       const target = p.owner === 'host' ? this.guestFighter : this.hostFighter;
       const ownerFighter = p.owner === 'host' ? this.hostFighter : this.guestFighter;
-      const hitRad = p.kind === 'slipper' ? 42 : 76;
+      if (target.invulnTimer > 0) continue;
 
-      if (
-        target.state !== 'ko' &&
-        Math.hypot(target.x - p.x, target.y - 48 - p.y) <= hitRad
-      ) {
+      // Accurate elliptical hitbox so normal jumps clearly hop over slippers & giant pillow cannons
+      const hitRx = p.kind === 'slipper' ? 40 : p.kind === 'cannon' ? 58 : 56;
+      const hitRy = p.kind === 'slipper' ? 34 : p.kind === 'cannon' ? 44 : 50;
+      const targetHurtY = target.y < GROUND_Y - 24 ? target.y - 54 : target.y - 46;
+      const normDist =
+        Math.pow((target.x - p.x) / hitRx, 2) + Math.pow((targetHurtY - p.y) / hitRy, 2);
+
+      if (target.state !== 'ko' && normDist <= 1) {
         p.hitDone = true;
         // Authoritative hit check only from projectile owner (or both in solo AI)
         if (this.soloAiMode || p.owner === localSlot) {
           const dir = p.vx >= 0 ? 1 : -1;
           const moveKind: PillowDuelMoveKind = p.kind === 'slipper' ? 'slipper' : 'special';
           const dmg = p.kind === 'slipper' ? (p.reflected ? 18 : 14) : 30;
-          const kbX = dir * (p.kind === 'slipper' ? 240 : 450);
-          const kbY = p.kind === 'slipper' ? -130 : -260;
+          const kbX = dir * (p.kind === 'slipper' ? 255 : 455);
+          const kbY = p.kind === 'slipper' ? -155 : -290;
           this.resolveHitByAttacker(
             ownerFighter,
             target,
@@ -2330,24 +2524,29 @@ export class PillowDuelGame {
         projId: proj?.id,
       });
 
-      const isBig = moveKind === 'heavy' || moveKind === 'giant' || moveKind === 'special';
+      const isBig =
+        moveKind === 'heavy' || moveKind === 'air_slam' || moveKind === 'giant' || moveKind === 'special';
       this.hitStopMs = isBig ? 70 : 50;
       this.shakeAmp = moveKind === 'special' || moveKind === 'giant' ? 8 : isBig ? 6 : 3;
       this.hooks.onPlayPillowHit?.(
-        moveKind === 'slipper' ? 'light' : moveKind
+        moveKind === 'slipper' ? 'light' : moveKind === 'air_slam' ? 'heavy' : moveKind
       );
       this.spawnFeathers(hitX, hitY, moveKind === 'giant' ? 32 : isBig ? 18 : 10, isBig);
       const word =
         moveKind === 'giant'
           ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
-          : moveKind === 'slipper'
-            ? 'BONK!'
-            : isBig
-              ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-              : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+          : moveKind === 'air_slam'
+            ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
+            : moveKind === 'slipper'
+              ? 'BONK!'
+              : isBig
+                ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
       this.spawnPopup(hitX, hitY - 24, word, '#fff7cf', '#c45836', isBig ? 1.2 : 0.95);
       return;
     }
+
+    if (def.invulnTimer > 0) return;
 
     // Solo AI mode: full local resolution including Perfect Parry & Slipper Reflect!
     const now = performance.now();
@@ -2392,7 +2591,8 @@ export class PillowDuelGame {
       return;
     }
 
-    if (defGuarding && !guardBreak && moveKind !== 'special') {
+    const isOverheadBypass = moveKind === 'air_slam';
+    if (defGuarding && !guardBreak && !isOverheadBypass && moveKind !== 'special') {
       def.energy = Math.min(MAX_ENERGY, def.energy + 10);
       def.vx = kbX * 0.42;
       this.hitStopMs = 45;
@@ -2404,8 +2604,8 @@ export class PillowDuelGame {
 
     let finalDmg = damage;
     let brokeGuard = false;
-    if (defGuarding && guardBreak) {
-      finalDmg = Math.round(damage * 0.65);
+    if (defGuarding && (guardBreak || isOverheadBypass)) {
+      finalDmg = isOverheadBypass ? Math.round(damage * 0.85) : Math.round(damage * 0.65);
       brokeGuard = true;
     } else if (defGuarding && moveKind === 'special') {
       finalDmg = Math.max(6, Math.round(damage * 0.28));
@@ -2422,13 +2622,19 @@ export class PillowDuelGame {
     moveKind: PillowDuelMoveKind,
     brokeGuard: boolean
   ): void {
-    const isBig = moveKind === 'heavy' || moveKind === 'giant' || moveKind === 'special';
+    const isBig =
+      moveKind === 'heavy' || moveKind === 'air_slam' || moveKind === 'giant' || moveKind === 'special';
+    target.comboHitsTaken =
+      target.state === 'hurt' || target.state === 'guard_break' ? target.comboHitsTaken + 1 : 1;
     target.hp = Math.max(0, target.hp - damage);
     target.energy = Math.min(MAX_ENERGY, target.energy + Math.round(damage * 0.45));
     target.vx = kbX;
     target.vy = kbY;
-    target.hurtFlash = 0.25;
+    target.hurtFlash = 0.26;
     target.swingHeavyGiant = false;
+    target.airSlamPlunged = false;
+
+    const nearCorner = target.x < LEFT_WALL + 115 || target.x > RIGHT_WALL - 115;
 
     if (target.hp <= 0) {
       target.state = 'ko';
@@ -2440,27 +2646,37 @@ export class PillowDuelGame {
     } else {
       target.state = 'hurt';
       target.stateTime = 0;
-      target.stunDur = isBig ? 0.34 : 0.22;
+      target.stunDur = isBig ? 0.32 : 0.22;
+      // Corner combo escape protection: after 2 consecutive hits in a combo, grant immediate brief invuln window!
+      if (target.comboHitsTaken >= 2 && nearCorner) {
+        target.invulnTimer = Math.max(target.invulnTimer, WAKEUP_INVULN_SEC);
+        target.stunDur = 0.24;
+      }
     }
 
     this.hitStopMs = isBig || brokeGuard ? 70 : 50;
     this.shakeAmp = moveKind === 'giant' || moveKind === 'special' ? 8.5 : isBig ? 6 : 3.2;
 
-    this.hooks.onPlayPillowHit?.(moveKind === 'slipper' ? 'light' : moveKind);
+    this.hooks.onPlayPillowHit?.(
+      moveKind === 'slipper' ? 'light' : moveKind === 'air_slam' ? 'heavy' : moveKind
+    );
     const featherCount = moveKind === 'giant' ? 38 : moveKind === 'special' ? 28 : isBig ? 18 : 10;
     this.spawnFeathers(target.x, target.y - 54, featherCount, isBig || brokeGuard);
 
     if (brokeGuard) {
-      this.spawnPopup(target.x, target.y - 106, PARTY_TEXT.pdGuardBreakPop(), '#ffdf6b', '#a82c2c', 1.25);
+      const popTxt = moveKind === 'air_slam' ? PARTY_TEXT.pdAirSlamPop() : PARTY_TEXT.pdGuardBreakPop();
+      this.spawnPopup(target.x, target.y - 106, popTxt, '#ffdf6b', '#a82c2c', 1.25);
     } else {
       const word =
         moveKind === 'giant'
           ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
-          : moveKind === 'slipper'
-            ? 'BONK!'
-            : isBig
-              ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-              : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+          : moveKind === 'air_slam'
+            ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
+            : moveKind === 'slipper'
+              ? 'BONK!'
+              : isBig
+                ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
       this.spawnPopup(
         target.x + (Math.random() - 0.5) * 24,
         target.y - 96,
@@ -2710,6 +2926,7 @@ export class PillowDuelGame {
     const hostOnTop =
       this.hostFighter.state === 'light' ||
       this.hostFighter.state === 'heavy' ||
+      this.hostFighter.state === 'air_slam' ||
       this.hostFighter.state === 'special';
     if (hostOnTop) {
       this.drawFighter(ctx, this.guestFighter);
@@ -3163,14 +3380,33 @@ export class PillowDuelGame {
     ctx.ellipse(drawX, GROUND_Y + 4, 34 * heightRatio, 10 * heightRatio, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Heavy attack wind-up charge telegraph aura
-    if (f.state === 'heavy' && f.stateTime < HEAVY_STARTUP) {
-      const p = f.stateTime / HEAVY_STARTUP;
+    // Special / Heavy anticipation charge aura
+    if (
+      (f.state === 'heavy' && f.stateTime < HEAVY_STARTUP) ||
+      (f.state === 'special' && f.stateTime < SPECIAL_STARTUP)
+    ) {
+      const dur = f.state === 'special' ? SPECIAL_STARTUP : HEAVY_STARTUP;
+      const p = clamp(f.stateTime / dur, 0, 1);
       ctx.save();
-      ctx.strokeStyle = `rgba(255, 178, 66, ${0.4 + p * 0.55})`;
-      ctx.lineWidth = 4;
+      ctx.strokeStyle =
+        f.state === 'special'
+          ? `rgba(255, 224, 102, ${0.48 + p * 0.5})`
+          : `rgba(255, 178, 66, ${0.4 + p * 0.55})`;
+      ctx.lineWidth = f.state === 'special' ? 5 : 4;
       ctx.beginPath();
-      ctx.arc(drawX, drawY - 52, 54 - p * 18, 0, Math.PI * 2);
+      ctx.arc(drawX, drawY - 52, 58 - p * 22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Wakeup / hit-protection invulnerability shimmer ring
+    if (f.invulnTimer > 0 && f.state !== 'ko') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 248, 210, 0.62)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(drawX, drawY - 50, 44, this.elapsedSec * 6, this.elapsedSec * 6 + Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -3188,70 +3424,208 @@ export class PillowDuelGame {
     }
 
     ctx.save();
+    if (f.invulnTimer > 0 && f.state !== 'ko') {
+      ctx.globalAlpha = Math.floor(this.elapsedSec * 22) % 2 === 0 ? 0.42 : 0.96;
+    }
     ctx.translate(drawX, drawY);
 
-    // Expressive squash/stretch & body lean
+    // Expressive Squash & Stretch + 3-Phase (Anticipation -> Active -> Recovery) Motion
     let scaleX = 1;
     let scaleY = 1;
     let rot = 0;
+    let offsetX = 0;
     let offsetY = 0;
+
+    // Takeoff & Landing spring squash/stretch overlay
+    if (f.squashTimer > 0 && f.squashKind === 'takeoff') {
+      const t = clamp(f.squashTimer / 0.18, 0, 1);
+      scaleX *= 1 - 0.16 * t;
+      scaleY *= 1 + 0.2 * t;
+    } else if (f.squashTimer > 0 && f.squashKind === 'land') {
+      const p = 1 - clamp(f.squashTimer / 0.2, 0, 1);
+      const wave = Math.sin(p * Math.PI * 1.5) * (1 - p);
+      scaleX *= 1 + 0.22 * wave;
+      scaleY *= 1 - 0.2 * wave;
+    }
 
     if (f.state === 'idle') {
       offsetY = Math.sin(this.elapsedSec * 3.6 + (f.slot === 'host' ? 0 : 1.7)) * 2.2;
+    } else if (f.state === 'walk') {
+      offsetY = -Math.abs(Math.sin(f.walkCycle * 1.5)) * 3.5;
+      rot = f.vx >= 0 ? 0.045 : -0.045;
     } else if (f.state === 'dash') {
-      rot = f.facing * 0.16;
-      scaleX = 1.08;
-      scaleY = 0.94;
+      const dashDir = f.vx >= 0 ? 1 : -1;
+      rot = dashDir * 0.18;
+      scaleX *= 1.12;
+      scaleY *= 0.91;
     } else if (f.state === 'jump') {
-      scaleX = 0.94;
-      scaleY = 1.08;
-    } else if (f.state === 'heavy' && f.stateTime < HEAVY_STARTUP) {
-      rot = -f.facing * 0.18;
-      scaleX = 1.06;
-      scaleY = 0.92;
-    } else if (f.state === 'light' || f.state === 'heavy') {
-      rot = f.facing * 0.14;
+      if (f.vy < -180) {
+        scaleX *= 0.91;
+        scaleY *= 1.11;
+      } else if (f.vy > 260) {
+        scaleX *= 0.94;
+        scaleY *= 1.07;
+      }
+      rot = clamp(f.vx / 900, -0.14, 0.14);
+    } else if (f.state === 'light') {
+      const startup = f.swingHeavyGiant ? GIANT_STARTUP : LIGHT_STARTUP;
+      const active = f.swingHeavyGiant ? GIANT_ACTIVE : LIGHT_ACTIVE;
+      const total = f.swingHeavyGiant ? GIANT_TOTAL : LIGHT_TOTAL;
+      if (f.stateTime < startup) {
+        // Phase 1: Anticipation (coil slightly back)
+        const p = f.stateTime / startup;
+        rot = -f.facing * (0.14 * p);
+        scaleX *= 1 - 0.06 * p;
+        scaleY *= 1 + 0.05 * p;
+        offsetX = -f.facing * (5 * p);
+      } else if (f.stateTime <= startup + active) {
+        // Phase 2: Active (forward lunge + stretch!)
+        const p = (f.stateTime - startup) / active;
+        const punch = Math.sin(p * Math.PI);
+        rot = f.facing * (0.17 + 0.05 * punch);
+        scaleX *= 1.13 + 0.04 * punch;
+        scaleY *= 0.91 - 0.03 * punch;
+        offsetX = f.facing * (10 + 4 * punch);
+      } else {
+        // Phase 3: Recovery (elastic settle)
+        const p = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
+        const ease = 1 - p;
+        const spring = Math.sin(p * Math.PI) * 0.04;
+        rot = f.facing * 0.14 * ease - f.facing * spring;
+        scaleX *= 1 + 0.08 * ease - spring;
+        scaleY *= 1 - 0.06 * ease + spring;
+        offsetX = f.facing * 8 * ease;
+      }
+    } else if (f.state === 'heavy') {
+      const startup = f.swingHeavyGiant ? GIANT_STARTUP : HEAVY_STARTUP;
+      const active = f.swingHeavyGiant ? GIANT_ACTIVE : HEAVY_ACTIVE;
+      const total = f.swingHeavyGiant ? GIANT_TOTAL : HEAVY_TOTAL;
+      if (f.stateTime < startup) {
+        // Phase 1: Anticipation (deep bow-draw windup)
+        const p = f.stateTime / startup;
+        rot = -f.facing * (0.1 + 0.2 * p);
+        scaleX *= 1.04 + 0.07 * p;
+        scaleY *= 0.94 - 0.09 * p;
+        offsetX = -f.facing * (10 * p);
+      } else if (f.stateTime <= startup + active) {
+        // Phase 2: Active (explosive forward lunge + horizontal stretch)
+        const p = (f.stateTime - startup) / active;
+        const slam = Math.sin(p * Math.PI);
+        rot = f.facing * (0.25 + 0.07 * slam);
+        scaleX *= 1.18 + 0.07 * slam;
+        scaleY *= 0.86 - 0.04 * slam;
+        offsetX = f.facing * (16 + 6 * slam);
+      } else {
+        // Phase 3: Recovery (springy follow-through bounce back)
+        const p = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
+        const ease = 1 - p;
+        const rebound = Math.sin(p * Math.PI * 1.4) * (1 - p) * 0.08;
+        rot = f.facing * (0.2 * ease - rebound);
+        scaleX *= 1 + 0.1 * ease - rebound;
+        scaleY *= 1 - 0.08 * ease + rebound;
+        offsetX = f.facing * 12 * ease;
+      }
+    } else if (f.state === 'air_slam') {
+      if (f.stateTime < AIR_SLAM_STARTUP) {
+        // Phase 1: Mid-air overhead anticipation!
+        const p = f.stateTime / AIR_SLAM_STARTUP;
+        rot = -f.facing * (0.22 * p);
+        scaleX *= 0.92;
+        scaleY *= 1.12;
+        offsetY = -6 * p;
+      } else if (f.stateTime <= AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE) {
+        // Phase 2: Downward overhead cleave!
+        rot = f.facing * 0.3;
+        scaleX *= 1.12;
+        scaleY *= 0.9;
+        offsetX = f.facing * 10;
+      } else {
+        // Phase 3: Elastic recovery
+        const p = clamp(
+          (f.stateTime - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE) /
+            Math.max(0.01, AIR_SLAM_TOTAL - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE),
+          0,
+          1
+        );
+        const ease = 1 - p;
+        rot = f.facing * 0.22 * ease;
+        scaleX *= 1 + 0.1 * ease;
+        scaleY *= 1 - 0.08 * ease;
+      }
+    } else if (f.state === 'special') {
+      if (f.stateTime < SPECIAL_STARTUP) {
+        const p = f.stateTime / SPECIAL_STARTUP;
+        rot = -f.facing * (0.24 * p);
+        scaleX *= 1.12;
+        scaleY *= 0.86;
+        offsetX = -f.facing * (8 * p);
+      } else if (f.stateTime <= SPECIAL_STARTUP + SPECIAL_ACTIVE) {
+        rot = f.facing * 0.26;
+        scaleX *= 1.22;
+        scaleY *= 0.86;
+        offsetX = f.facing * 14;
+      } else {
+        const p = clamp(
+          (f.stateTime - SPECIAL_STARTUP - SPECIAL_ACTIVE) /
+            Math.max(0.01, SPECIAL_TOTAL - SPECIAL_STARTUP - SPECIAL_ACTIVE),
+          0,
+          1
+        );
+        const ease = 1 - p;
+        rot = f.facing * 0.18 * ease;
+        scaleX *= 1 + 0.1 * ease;
+        scaleY *= 1 - 0.07 * ease;
+      }
     } else if (f.state === 'hurt' || f.state === 'guard_break') {
-      rot = -f.facing * 0.22;
-      scaleX = 0.92;
-      scaleY = 1.06;
+      // Lean backward & stretch slightly on impact
+      rot = -f.facing * 0.28;
+      scaleX *= 0.88;
+      scaleY *= 1.12;
+      offsetX = -f.facing * 6;
     } else if (f.state === 'ko') {
-      scaleX = 1.12;
-      scaleY = 0.78;
+      scaleX = 1.14;
+      scaleY = 0.76;
       offsetY = 8;
     } else if (f.state === 'win') {
       offsetY = -Math.abs(Math.sin(this.elapsedSec * 7)) * 18;
     }
 
-    ctx.translate(0, offsetY);
+    ctx.translate(offsetX, offsetY);
     ctx.rotate(rot);
     ctx.scale(scaleX, scaleY);
 
     // Draw player's wardrobe pixel sprite!
+    // Calibrated directly against char_milo_walk.png & char_lin_walk.png:
+    // Row 0 = Front (KO/Win), Row 2 = Facing RIGHT (+1), Row 6 = Facing LEFT (-1)
     const sheet = this.hooks.getPreviewSpriteCanvas?.(f.character, f.costume, f.parts);
     const drawW = 104;
     const drawH = 130;
     if (sheet) {
-      const row =
-        f.state === 'ko' || f.state === 'win' ? 0 : f.facing === 1 ? 6 : 2;
+      const row = f.state === 'ko' || f.state === 'win' ? 0 : f.facing === 1 ? 2 : 6;
       const col = f.state === 'walk' || f.state === 'dash' ? Math.floor(f.walkCycle) % 4 : 0;
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(sheet, col * 64, row * 80, 64, 80, -drawW * 0.5, -drawH + 12, drawW, drawH);
+
+      // Clean sprite-only white hit-flash (no rectangular artifact over background!)
+      if (f.hurtFlash > 0) {
+        const fc = this.flashCtx;
+        fc.clearRect(0, 0, this.flashCanvas.width, this.flashCanvas.height);
+        fc.globalCompositeOperation = 'source-over';
+        fc.imageSmoothingEnabled = false;
+        fc.drawImage(sheet, col * 64, row * 80, 64, 80, 0, 0, drawW, drawH);
+        fc.globalCompositeOperation = 'source-atop';
+        fc.fillStyle = `rgba(255, 255, 255, ${clamp(f.hurtFlash * 3.4, 0, 0.88)})`;
+        fc.fillRect(0, 0, drawW, drawH);
+        fc.globalCompositeOperation = 'source-over';
+        ctx.drawImage(this.flashCanvas, 0, 0, drawW, drawH, -drawW * 0.5, -drawH + 12, drawW, drawH);
+      }
       ctx.imageSmoothingEnabled = true;
     } else {
       // Fallback cute capsule
-      ctx.fillStyle = f.slot === 'host' ? '#f5b78e' : '#b7d6f5';
+      ctx.fillStyle = f.hurtFlash > 0 ? '#ffffff' : f.slot === 'host' ? '#f5b78e' : '#b7d6f5';
       ctx.beginPath();
       ctx.roundRect(-24, -92, 48, 92, 18);
       ctx.fill();
-    }
-
-    // Hurt soft white flash tint
-    if (f.hurtFlash > 0) {
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = `rgba(255,255,255,${Math.min(0.6, f.hurtFlash * 2)})`;
-      ctx.fillRect(-60, -135, 120, 145);
-      ctx.globalCompositeOperation = 'source-over';
     }
 
     // Draw fluffy pillow / giant pillow / guard cushion prop!
@@ -3318,38 +3692,95 @@ export class PillowDuelGame {
     if (f.state === 'light') {
       const startup = f.swingHeavyGiant ? GIANT_STARTUP : LIGHT_STARTUP;
       const active = f.swingHeavyGiant ? GIANT_ACTIVE : LIGHT_ACTIVE;
+      const total = f.swingHeavyGiant ? GIANT_TOTAL : LIGHT_TOTAL;
       if (f.stateTime < startup) {
-        px = -f.facing * 12;
-        py = -62;
-        pRot = -f.facing * 0.6;
+        const t = f.stateTime / startup;
+        px = -f.facing * (8 + t * 12);
+        py = -60 - t * 8;
+        pRot = -f.facing * (0.45 + t * 0.35);
       } else if (f.stateTime <= startup + active) {
-        px = f.facing * (f.swingHeavyGiant ? 78 : 56);
-        py = -54;
-        pRot = f.facing * 0.15;
-        // Swing arc trail
-        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 88 : 58, f.swingHeavyGiant ? '#ffe49e' : '#ffffff');
+        const t = (f.stateTime - startup) / active;
+        px = f.facing * (f.swingHeavyGiant ? 82 : 62);
+        py = -56 + t * 10;
+        pRot = f.facing * (0.05 + t * 0.32);
+        this.drawSwingArc(
+          ctx,
+          f.facing,
+          f.swingHeavyGiant ? 94 : 64,
+          'horizontal',
+          f.swingHeavyGiant ? 'gold' : 'cream'
+        );
       } else {
-        px = f.facing * 38;
-        py = -40;
-        pRot = f.facing * 0.55;
+        const t = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
+        px = f.facing * (44 - t * 18);
+        py = -38 - t * 10;
+        pRot = f.facing * (0.62 - t * 0.42);
       }
     } else if (f.state === 'heavy') {
       const startup = f.swingHeavyGiant ? GIANT_STARTUP : HEAVY_STARTUP;
       const active = f.swingHeavyGiant ? GIANT_ACTIVE : HEAVY_ACTIVE;
+      const total = f.swingHeavyGiant ? GIANT_TOTAL : HEAVY_TOTAL;
       if (f.stateTime < startup) {
         const t = f.stateTime / startup;
-        px = -f.facing * (16 + t * 14);
-        py = -76 - t * 14;
-        pRot = -f.facing * (0.8 + t * 0.5);
+        px = -f.facing * (18 + t * 16);
+        py = -76 - t * 20;
+        pRot = -f.facing * (0.85 + t * 0.55);
       } else if (f.stateTime <= startup + active) {
-        px = f.facing * (f.swingHeavyGiant ? 88 : 68);
-        py = -46;
-        pRot = f.facing * 0.32;
-        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 98 : 74, '#ffcf7d');
+        const t = (f.stateTime - startup) / active;
+        px = f.facing * (f.swingHeavyGiant ? 94 : 76);
+        py = -50 + t * 12;
+        pRot = f.facing * (0.2 + t * 0.35);
+        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 106 : 82, 'horizontal', 'gold');
       } else {
-        px = f.facing * 44;
-        py = -28;
-        pRot = f.facing * 0.85;
+        const t = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
+        px = f.facing * (54 - t * 28);
+        py = -26 - t * 22;
+        pRot = f.facing * (0.9 - t * 0.7);
+      }
+    } else if (f.state === 'air_slam') {
+      if (f.stateTime < AIR_SLAM_STARTUP) {
+        const t = f.stateTime / AIR_SLAM_STARTUP;
+        px = -f.facing * (6 + t * 8);
+        py = -84 - t * 18;
+        pRot = -f.facing * (1.1 + t * 0.4);
+      } else if (f.stateTime <= AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE) {
+        const t = (f.stateTime - AIR_SLAM_STARTUP) / AIR_SLAM_ACTIVE;
+        px = f.facing * (f.swingHeavyGiant ? 72 : 56);
+        py = -74 + t * 54;
+        pRot = f.facing * (-0.3 + t * 1.15);
+        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 92 : 74, 'overhead', 'gold');
+      } else {
+        const t = clamp(
+          (f.stateTime - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE) /
+            Math.max(0.01, AIR_SLAM_TOTAL - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE),
+          0,
+          1
+        );
+        px = f.facing * (48 - t * 22);
+        py = -22 - t * 26;
+        pRot = f.facing * (0.85 - t * 0.65);
+      }
+    } else if (f.state === 'special') {
+      if (f.stateTime < SPECIAL_STARTUP) {
+        const t = f.stateTime / SPECIAL_STARTUP;
+        px = -f.facing * (18 + t * 12);
+        py = -66 - t * 12;
+        pRot = -f.facing * (0.7 + t * 0.5);
+      } else if (f.stateTime <= SPECIAL_STARTUP + SPECIAL_ACTIVE) {
+        px = f.facing * 72;
+        py = -52;
+        pRot = f.facing * 0.12;
+        this.drawSwingArc(ctx, f.facing, 96, 'horizontal', 'gold');
+      } else {
+        const t = clamp(
+          (f.stateTime - SPECIAL_STARTUP - SPECIAL_ACTIVE) /
+            Math.max(0.01, SPECIAL_TOTAL - SPECIAL_STARTUP - SPECIAL_ACTIVE),
+          0,
+          1
+        );
+        px = f.facing * (54 - t * 28);
+        py = -46;
+        pRot = f.facing * (0.4 - t * 0.2);
       }
     } else if (f.item === 'slipper') {
       // Holding plush slipper ready to toss!
@@ -3386,24 +3817,64 @@ export class PillowDuelGame {
     ctx.restore();
   }
 
+  /**
+   * Renders a lush multi-layered semi-transparent cream/gold curved smear arc
+   * (supports both horizontal swings and overhead air-slam cleaves).
+   */
   private drawSwingArc(
     ctx: CanvasRenderingContext2D,
     facing: 1 | -1,
     radius: number,
-    color: string
+    style: 'horizontal' | 'overhead',
+    tone: 'cream' | 'gold'
   ): void {
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 11;
+    // Mirror horizontally cleanly around center when facing left
+    ctx.scale(facing, 1);
+
+    const cx = style === 'overhead' ? 4 : 8;
+    const cy = style === 'overhead' ? -64 : -52;
+    const startAng = style === 'overhead' ? -Math.PI * 0.72 : -1.05;
+    const endAng = style === 'overhead' ? 0.58 : 0.52;
+
+    const outerGlow =
+      tone === 'gold' ? 'rgba(255, 206, 102, 0.36)' : 'rgba(255, 246, 224, 0.36)';
+    const midBand =
+      tone === 'gold' ? 'rgba(255, 226, 138, 0.66)' : 'rgba(255, 250, 236, 0.68)';
+    const coreRibbon =
+      tone === 'gold' ? 'rgba(255, 248, 214, 0.92)' : 'rgba(255, 255, 252, 0.92)';
+
+    // 1. Soft outer atmospheric glow band
+    ctx.strokeStyle = outerGlow;
+    ctx.lineWidth = 22;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    if (facing === 1) {
-      ctx.arc(10, -52, radius, -0.75, 0.45);
-    } else {
-      ctx.arc(-10, -52, radius, Math.PI - 0.45, Math.PI + 0.75);
-    }
+    ctx.arc(cx, cy, radius * 0.96, startAng, endAng);
     ctx.stroke();
+
+    // 2. Tapered crescent smear silhouette
+    ctx.fillStyle = midBand;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, startAng, endAng, false);
+    ctx.arc(cx - 12, cy + 4, radius * 0.72, endAng, startAng, true);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Crisp cream-white leading edge highlight
+    ctx.strokeStyle = coreRibbon;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.98, startAng + 0.16, endAng);
+    ctx.stroke();
+
+    // 4. Secondary motion speed streak
+    ctx.strokeStyle = outerGlow;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.78, startAng + 0.25, endAng - 0.1);
+    ctx.stroke();
+
     ctx.restore();
   }
 
