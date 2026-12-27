@@ -956,6 +956,10 @@ class VillaApp {
         this.partyGames?.handlePillowState(packet.state);
         break;
       }
+      case 'TONGXIN_STATE': {
+        this.partyGames?.handleTongxinState(packet.state);
+        break;
+      }
     }
   }
 
@@ -2110,6 +2114,9 @@ class VillaApp {
       },
       sendPillowState: (state) => {
         this.network.send({ type: 'PILLOW_STATE', state }, { reliable: false, qos: 0 });
+      },
+      sendTongxinState: (state) => {
+        this.network.send({ type: 'TONGXIN_STATE', state }, { reliable: false, qos: 0 });
       },
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),

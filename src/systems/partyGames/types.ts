@@ -18,7 +18,8 @@ export type PartyGameId =
   | 'bombgrid'
   | 'scooter'
   | 'energyclash'
-  | 'pillowduel';
+  | 'pillowduel'
+  | 'tongxin';
 export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
@@ -437,7 +438,76 @@ export type PartyGameMsg =
       reason: 'ko' | 'timeout';
     }
   | { game: 'pillowduel'; k: 'sync_req'; gameId: string; slot: PartySlot }
-  | { game: 'pillowduel'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'pillowduel'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 10. Tongxin Co-op Rope Platformer (同心闯关) ===
+  | {
+      game: 'tongxin';
+      k: 'start';
+      gameId: string;
+      levelIndex: number;
+      bgTheme: 'pixel_villa' | 'borobudur';
+      starterName: string;
+    }
+  | {
+      game: 'tongxin';
+      k: 'reset';
+      gameId: string;
+      levelIndex: number;
+    }
+  | {
+      game: 'tongxin';
+      k: 'bg';
+      gameId: string;
+      theme: 'pixel_villa' | 'borobudur';
+    }
+  | {
+      game: 'tongxin';
+      k: 'orb_sync';
+      gameId: string;
+      levelIndex: number;
+      orbs: Array<{
+        id: number;
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+        r: number;
+        kind: 'stone' | 'firefly';
+        color: 'amber' | 'jade' | 'gold';
+        bounces: number;
+        rotation: number;
+        vRot: number;
+        life: number;
+      }>;
+    }
+  | {
+      game: 'tongxin';
+      k: 'event';
+      gameId: string;
+      levelIndex: number;
+      eventKind: 'star' | 'switch' | 'tile_break' | 'victory';
+      targetId?: string;
+      stars?: number;
+    }
+  | { game: 'tongxin'; k: 'sync_req'; gameId: string }
+  | { game: 'tongxin'; k: 'exit'; gameId: string | null; byName: string };
+
+export interface TongxinStatePacket {
+  gameId: string;
+  slot: PartySlot;
+  levelIndex: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  grounded: boolean;
+  anchored: boolean;
+  dangling: boolean;
+  emote: string;
+  seq: number;
+}
 
 export interface PillowStatePacket {
   gameId: string;
@@ -482,6 +552,7 @@ export interface PartyGameHooks {
   sendPacket: (msg: PartyGameMsg) => void;
   sendScooterProgress?: (pkt: ScooterProgressPacket) => void;
   sendPillowState?: (pkt: PillowStatePacket) => void;
+  sendTongxinState?: (pkt: TongxinStatePacket) => void;
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
   onPlayComboChord: (combo: number) => void;

@@ -6,6 +6,7 @@ import { PillowDuelGame } from './pillowDuel';
 import { SateGrillGame } from './sateGrill';
 import { ScooterDashGame } from './scooterDash';
 import { SnakesLaddersGame } from './snakesLadders';
+import { TongxinGame } from './tongxinGame';
 import type {
   PartyGameHooks,
   PartyGameId,
@@ -13,11 +14,20 @@ import type {
   PillowDuelStage,
   PillowStatePacket,
   ScooterProgressPacket,
+  TongxinStatePacket,
 } from './types';
 import { WordChainGame } from './wordChain';
 import { WouldYouRatherGame } from './wouldYouRather';
 
-export type { PartyGameHooks, PartyGameId, PartyGameMsg, PillowDuelStage, PillowStatePacket, ScooterProgressPacket };
+export type {
+  PartyGameHooks,
+  PartyGameId,
+  PartyGameMsg,
+  PillowDuelStage,
+  PillowStatePacket,
+  ScooterProgressPacket,
+  TongxinStatePacket,
+};
 
 export interface PartyGamesHubHooks extends PartyGameHooks {
   onOpenClassicMiniGame: (tab: 'gomoku' | 'pictionary' | 'memory') => void;
@@ -36,6 +46,7 @@ export class PartyGamesHub {
   private scooterDash: ScooterDashGame;
   private energyClash: EnergyClashGame;
   private pillowDuel: PillowDuelGame;
+  private tongxin: TongxinGame;
 
   private hubOverlay: HTMLDivElement;
   private hubCard: HTMLDivElement;
@@ -52,6 +63,7 @@ export class PartyGamesHub {
     this.scooterDash = new ScooterDashGame(hooks);
     this.energyClash = new EnergyClashGame(hooks);
     this.pillowDuel = new PillowDuelGame(hooks);
+    this.tongxin = new TongxinGame(hooks);
 
     this.hubOverlay = document.createElement('div');
     this.hubOverlay.className = 'modal-overlay hidden';
@@ -78,7 +90,8 @@ export class PartyGamesHub {
       this.bombGrid.openState ||
       this.scooterDash.openState ||
       this.energyClash.openState ||
-      this.pillowDuel.openState
+      this.pillowDuel.openState ||
+      this.tongxin.openState
     );
   }
 
@@ -92,7 +105,8 @@ export class PartyGamesHub {
       this.bombGrid.isActiveMatch() ||
       this.scooterDash.isActiveMatch() ||
       this.energyClash.isActiveMatch() ||
-      this.pillowDuel.isActiveMatch()
+      this.pillowDuel.isActiveMatch() ||
+      this.tongxin.isActiveMatch()
     );
   }
 
@@ -121,6 +135,7 @@ export class PartyGamesHub {
     else if (this.scooterDash.openState) this.scooterDash.close();
     else if (this.energyClash.openState) this.energyClash.close();
     else if (this.pillowDuel.openState) this.pillowDuel.close();
+    else if (this.tongxin.openState) this.tongxin.close();
   }
 
   public openGame(id: PartyGameId, pillowStage?: PillowDuelStage): void {
@@ -152,6 +167,9 @@ export class PartyGamesHub {
         break;
       case 'pillowduel':
         this.pillowDuel.open(pillowStage);
+        break;
+      case 'tongxin':
+        this.tongxin.open();
         break;
     }
   }
@@ -185,6 +203,9 @@ export class PartyGamesHub {
       case 'pillowduel':
         this.pillowDuel.handleMessage(msg);
         break;
+      case 'tongxin':
+        this.tongxin.handleMessage(msg);
+        break;
     }
   }
 
@@ -194,6 +215,10 @@ export class PartyGamesHub {
 
   public handlePillowState(pkt: PillowStatePacket): void {
     this.pillowDuel.handleRemoteState(pkt);
+  }
+
+  public handleTongxinState(pkt: TongxinStatePacket): void {
+    this.tongxin.handleRemoteState(pkt);
   }
 
   public refreshConnectionState(): void {
@@ -207,6 +232,7 @@ export class PartyGamesHub {
     this.scooterDash.refreshConnectionState();
     this.energyClash.refreshConnectionState();
     this.pillowDuel.refreshConnectionState();
+    this.tongxin.refreshConnectionState();
   }
 
   public refreshLanguage(): void {
@@ -220,6 +246,7 @@ export class PartyGamesHub {
     this.scooterDash.refreshLanguage();
     this.energyClash.refreshLanguage();
     this.pillowDuel.refreshLanguage();
+    this.tongxin.refreshLanguage();
   }
 
   public resyncOnReconnect(): void {
@@ -232,6 +259,7 @@ export class PartyGamesHub {
     this.scooterDash.resyncOnReconnect();
     this.energyClash.resyncOnReconnect();
     this.pillowDuel.resyncOnReconnect();
+    this.tongxin.resyncOnReconnect();
   }
 
   private renderHub(): void {
@@ -262,6 +290,11 @@ export class PartyGamesHub {
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catAction()}</div>
           <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new" data-launch="tongxin">
+              <span class="pg-tile-ico">🪢</span>
+              <span class="pg-tile-name">${tx('同心闯关', 'Tali Kompak')}</span>
+              <span class="pg-tile-sub">${tx('4 关双人绳索合作', '4 Lv Ko-op')} · ${pillowNetTag}</span>
+            </button>
             <button type="button" class="pg-hub-tile new" data-launch="pillowduel">
               <span class="pg-tile-ico">🥊</span>
               <span class="pg-tile-name">${tx('枕头大乱斗', 'Perang Bantal')}</span>
@@ -364,7 +397,8 @@ export class PartyGamesHub {
           target === 'bombgrid' ||
           target === 'scooter' ||
           target === 'energyclash' ||
-          target === 'pillowduel'
+          target === 'pillowduel' ||
+          target === 'tongxin'
         ) {
           this.openGame(target);
         } else if (target === 'gomoku' || target === 'pictionary' || target === 'memory') {
