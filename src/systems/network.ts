@@ -32,6 +32,7 @@ import type {
 import type { HideSeekMsg } from './hideSeek';
 import type { WordSyncMsg } from './wordSync';
 import type {
+  LanternWalkStatePacket,
   PartyGameMsg,
   PillowStatePacket,
   ScooterProgressPacket,
@@ -187,6 +188,7 @@ const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
   'SCOOTER_PROGRESS',
   'PILLOW_STATE',
   'TONGXIN_STATE',
+  'LANTERN_WALK_STATE',
 ]);
 
 function getPacketQos(packet: NetPacket): 0 | 1 {
@@ -284,6 +286,7 @@ export type NetPacket =
   | { type: 'SCOOTER_PROGRESS'; progress: ScooterProgressPacket }
   | { type: 'PILLOW_STATE'; state: PillowStatePacket }
   | { type: 'TONGXIN_STATE'; state: TongxinStatePacket }
+  | { type: 'LANTERN_WALK_STATE'; state: LanternWalkStatePacket }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
   | { type: 'ACK'; seq: number; msgId?: string };

@@ -3,12 +3,14 @@ import { BombGridGame } from './bombGrid';
 import { EnergyClashGame } from './energyClash';
 import { GobbletGame } from './gobblet';
 import { LanternMansionGame } from './lanternMansion';
+import { LanternWalkMansionGame } from './lanternWalkMansion';
 import { PillowDuelGame } from './pillowDuel';
 import { SateGrillGame } from './sateGrill';
 import { ScooterDashGame } from './scooterDash';
 import { SnakesLaddersGame } from './snakesLadders';
 import { TongxinGame } from './tongxinGame';
 import type {
+  LanternWalkStatePacket,
   PartyGameHooks,
   PartyGameId,
   PartyGameMsg,
@@ -21,6 +23,7 @@ import { WordChainGame } from './wordChain';
 import { WouldYouRatherGame } from './wouldYouRather';
 
 export type {
+  LanternWalkStatePacket,
   PartyGameHooks,
   PartyGameId,
   PartyGameMsg,
@@ -49,6 +52,7 @@ export class PartyGamesHub {
   private pillowDuel: PillowDuelGame;
   private tongxin: TongxinGame;
   private lantern: LanternMansionGame;
+  private lanternWalk: LanternWalkMansionGame;
 
   private hubOverlay: HTMLDivElement;
   private hubCard: HTMLDivElement;
@@ -67,6 +71,7 @@ export class PartyGamesHub {
     this.pillowDuel = new PillowDuelGame(hooks);
     this.tongxin = new TongxinGame(hooks);
     this.lantern = new LanternMansionGame(hooks);
+    this.lanternWalk = new LanternWalkMansionGame(hooks);
 
     this.hubOverlay = document.createElement('div');
     this.hubOverlay.className = 'modal-overlay hidden';
@@ -95,7 +100,8 @@ export class PartyGamesHub {
       this.energyClash.openState ||
       this.pillowDuel.openState ||
       this.tongxin.openState ||
-      this.lantern.openState
+      this.lantern.openState ||
+      this.lanternWalk.openState
     );
   }
 
@@ -111,7 +117,8 @@ export class PartyGamesHub {
       this.energyClash.isActiveMatch() ||
       this.pillowDuel.isActiveMatch() ||
       this.tongxin.isActiveMatch() ||
-      this.lantern.isActiveMatch()
+      this.lantern.isActiveMatch() ||
+      this.lanternWalk.isActiveMatch()
     );
   }
 
@@ -142,6 +149,7 @@ export class PartyGamesHub {
     else if (this.pillowDuel.openState) this.pillowDuel.close();
     else if (this.tongxin.openState) this.tongxin.close();
     else if (this.lantern.openState) this.lantern.close();
+    else if (this.lanternWalk.openState) this.lanternWalk.close();
   }
 
   public openGame(id: PartyGameId, pillowStage?: PillowDuelStage): void {
@@ -179,6 +187,9 @@ export class PartyGamesHub {
         break;
       case 'lantern':
         this.lantern.open();
+        break;
+      case 'lanternWalk':
+        this.lanternWalk.open();
         break;
     }
   }
@@ -218,6 +229,9 @@ export class PartyGamesHub {
       case 'lantern':
         this.lantern.handleMessage(msg);
         break;
+      case 'lanternWalk':
+        this.lanternWalk.handleMessage(msg);
+        break;
     }
   }
 
@@ -233,6 +247,10 @@ export class PartyGamesHub {
     this.tongxin.handleRemoteState(pkt);
   }
 
+  public handleLanternWalkState(pkt: LanternWalkStatePacket): void {
+    this.lanternWalk.handleRemoteState(pkt);
+  }
+
   public refreshConnectionState(): void {
     if (this.hubOpen) this.renderHub();
     this.snakes.refreshConnectionState();
@@ -246,6 +264,7 @@ export class PartyGamesHub {
     this.pillowDuel.refreshConnectionState();
     this.tongxin.refreshConnectionState();
     this.lantern.refreshConnectionState();
+    this.lanternWalk.refreshConnectionState();
   }
 
   public refreshLanguage(): void {
@@ -261,6 +280,7 @@ export class PartyGamesHub {
     this.pillowDuel.refreshLanguage();
     this.tongxin.refreshLanguage();
     this.lantern.refreshLanguage();
+    this.lanternWalk.refreshLanguage();
   }
 
   public resyncOnReconnect(): void {
@@ -275,6 +295,7 @@ export class PartyGamesHub {
     this.pillowDuel.resyncOnReconnect();
     this.tongxin.resyncOnReconnect();
     this.lantern.resyncOnReconnect();
+    this.lanternWalk.resyncOnReconnect();
   }
 
   private renderHub(): void {
@@ -309,6 +330,11 @@ export class PartyGamesHub {
               <span class="pg-tile-ico">🕯️</span>
               <span class="pg-tile-name">${tx('雨夜守灯', 'Penjaga Lentera')}</span>
               <span class="pg-tile-sub">${tx('双人非对称 · 三幕微恐', '2P Asimetris · 3 Babak')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new pg-hub-tile-lantern-walk" data-launch="lanternWalk">
+              <span class="pg-tile-ico">🕯️</span>
+              <span class="pg-tile-name">${tx('雨夜守灯·漫步版', 'Penjaga Lentera · Eksplorasi')}</span>
+              <span class="pg-tile-sub">${tx('像素小人自由漫步 · 提灯隔屏探索', 'Karakter Piksel · Lentera 2P')}</span>
             </button>
           </div>
         </div>
@@ -425,7 +451,8 @@ export class PartyGamesHub {
           target === 'energyclash' ||
           target === 'pillowduel' ||
           target === 'tongxin' ||
-          target === 'lantern'
+          target === 'lantern' ||
+          target === 'lanternWalk'
         ) {
           this.openGame(target);
         } else if (target === 'gomoku' || target === 'pictionary' || target === 'memory') {

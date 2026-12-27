@@ -1,6 +1,7 @@
 import type {
   CharacterId,
   CostumeId,
+  Dir8,
   EmoteId,
   NetworkDiagnostics,
   OutfitParts,
@@ -20,12 +21,20 @@ export type PartyGameId =
   | 'energyclash'
   | 'pillowduel'
   | 'tongxin'
-  | 'lantern';
+  | 'lantern'
+  | 'lanternWalk';
 export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
 export type PillowDuelItemKind = 'giant_pillow' | 'slipper';
-export type PillowDuelMoveKind = 'light' | 'heavy' | 'air_slam' | 'giant' | 'slipper' | 'special';
+export type PillowDuelMoveKind =
+  | 'light'
+  | 'heavy'
+  | 'air_slam'
+  | 'giant'
+  | 'slipper'
+  | 'mini_pillow'
+  | 'special';
 export type PillowDuelFighterState =
   | 'idle'
   | 'walk'
@@ -38,6 +47,7 @@ export type PillowDuelFighterState =
   | 'parry'
   | 'special'
   | 'throw'
+  | 'mini_throw'
   | 'hurt'
   | 'guard_break'
   | 'ko'
@@ -387,7 +397,14 @@ export type PartyGameMsg =
       round: number;
       hitId: string;
       defenderSlot: PartySlot;
-      reflectedProj?: { id: string; x: number; y: number; vx: number; vy: number };
+      reflectedProj?: {
+        id: string;
+        kind?: 'slipper' | 'mini_pillow';
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+      };
     }
   | {
       game: 'pillowduel';
@@ -404,7 +421,7 @@ export type PartyGameMsg =
       round: number;
       projId: string;
       ownerSlot: PartySlot;
-      kind: 'slipper' | 'tornado' | 'cannon';
+      kind: 'slipper' | 'mini_pillow' | 'tornado' | 'cannon';
       x: number;
       y: number;
       vx: number;
@@ -585,7 +602,125 @@ export type PartyGameMsg =
       roles: Partial<Record<PartySlot, 'cn' | 'id'>>;
     }
   | { game: 'lantern'; k: 'reset'; gameId: string; starterName: string }
-  | { game: 'lantern'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'lantern'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 12. Rainy Night Lantern Walk Exploration (雨夜守灯·漫步版 · Penjaga Lentera · Eksplorasi) ===
+  | {
+      game: 'lanternWalk';
+      k: 'role_pick';
+      gameId: string;
+      role: 'cn' | 'id';
+      slot: PartySlot;
+      senderName: string;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'start';
+      gameId: string;
+      role: 'cn' | 'id';
+      starterName: string;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'pos';
+      gameId: string;
+      slot: PartySlot;
+      room: 'cn' | 'id' | 'morning';
+      act: 1 | 2 | 3 | 4;
+      x: number;
+      y: number;
+      dir: Dir8;
+      moving: boolean;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'abacus';
+      gameId: string;
+      rods: [number, number, number];
+      solved: boolean;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'teak_dial';
+      gameId: string;
+      hour: number;
+      minute: number;
+      icon: 'tea' | 'lantern' | 'bamboo' | 'jasmine';
+      solved: boolean;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'puppets';
+      gameId: string;
+      order: Array<'gunungan' | 'male' | 'female' | null>;
+      aligned: boolean;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'bookshelf';
+      gameId: string;
+      chars: [string, string, string];
+      solved: boolean;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'altar';
+      gameId: string;
+      slots: Partial<
+        Record<
+          'east' | 'south' | 'west' | 'north' | 'center',
+          'watch' | 'tea' | 'batik' | 'jasmine' | 'wayang' | null
+        >
+      >;
+    }
+  | {
+      game: 'lanternWalk';
+      k: 'altar_ignite';
+      gameId: string;
+      success: boolean;
+      completedAt?: number;
+      wrongDirs?: string[];
+    }
+  | { game: 'lanternWalk'; k: 'sync_req'; gameId: string }
+  | {
+      game: 'lanternWalk';
+      k: 'sync';
+      gameId: string;
+      act: 1 | 2 | 3 | 4;
+      abacus: [number, number, number];
+      abacusSolved: boolean;
+      dialHour: number;
+      dialMinute: number;
+      dialIcon: 'tea' | 'lantern' | 'bamboo' | 'jasmine';
+      dialSolved: boolean;
+      puppets: Array<'gunungan' | 'male' | 'female' | null>;
+      puppetsAligned: boolean;
+      bookshelfChars: [string, string, string];
+      bookshelfSolved: boolean;
+      altarSlots: Partial<
+        Record<
+          'east' | 'south' | 'west' | 'north' | 'center',
+          'watch' | 'tea' | 'batik' | 'jasmine' | 'wayang' | null
+        >
+      >;
+      completedAt: number | null;
+      roles: Partial<Record<PartySlot, 'cn' | 'id'>>;
+    }
+  | { game: 'lanternWalk'; k: 'reset'; gameId: string; starterName: string }
+  | { game: 'lanternWalk'; k: 'exit'; gameId: string | null; byName: string };
+
+export interface LanternWalkStatePacket {
+  gameId: string;
+  slot: PartySlot;
+  room: 'cn' | 'id' | 'morning';
+  act: 1 | 2 | 3 | 4;
+  x: number;
+  y: number;
+  dir: Dir8;
+  moving: boolean;
+  walkPhase: number;
+  seq: number;
+}
 
 export interface TongxinStatePacket {
   gameId: string;
@@ -647,6 +782,7 @@ export interface PartyGameHooks {
   sendScooterProgress?: (pkt: ScooterProgressPacket) => void;
   sendPillowState?: (pkt: PillowStatePacket) => void;
   sendTongxinState?: (pkt: TongxinStatePacket) => void;
+  sendLanternWalkState?: (pkt: LanternWalkStatePacket) => void;
   onToast: (msg: string) => void;
   onPlayPop: (pitch?: number) => void;
   onPlayComboChord: (combo: number) => void;

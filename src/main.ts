@@ -960,6 +960,10 @@ class VillaApp {
         this.partyGames?.handleTongxinState(packet.state);
         break;
       }
+      case 'LANTERN_WALK_STATE': {
+        this.partyGames?.handleLanternWalkState(packet.state);
+        break;
+      }
     }
   }
 
@@ -2117,6 +2121,9 @@ class VillaApp {
       },
       sendTongxinState: (state) => {
         this.network.send({ type: 'TONGXIN_STATE', state }, { reliable: false, qos: 0 });
+      },
+      sendLanternWalkState: (state) => {
+        this.network.send({ type: 'LANTERN_WALK_STATE', state }, { reliable: false, qos: 0 });
       },
       onToast: (msg) => this.toast(msg),
       onPlayPop: (pitch) => this.audio.playPop(pitch),
