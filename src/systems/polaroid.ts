@@ -41,6 +41,8 @@ export function detectPolaroidSceneName(
       return isId ? 'Dermaga Danau' : '湖畔栈桥';
     case 'road':
       return isId ? 'Jalan Pantai' : '椰林海滨大道';
+    case 'gameroom':
+      return isId ? 'Ruang Game Arkade' : '🎮 像素游戏室';
     default:
       return isId ? 'Villa Hangat' : '暖木别墅';
   }
