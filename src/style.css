@@ -12041,9 +12041,31 @@ body.window-view-active #hud-root {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   z-index: 10;
   pointer-events: none;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+}
+
+.tx-hud-scroll {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  white-space: nowrap;
+  pointer-events: auto;
+  padding-bottom: 1px;
+}
+
+.tx-hud-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .tx-hud-left,
@@ -12053,6 +12075,17 @@ body.window-view-active #hud-root {
   gap: 6px;
   pointer-events: auto;
   flex-wrap: nowrap;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.tx-hud-fixed {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  pointer-events: auto;
+  white-space: nowrap;
 }
 
 .tx-pill-btn {
@@ -12066,7 +12099,13 @@ body.window-view-active #hud-root {
   cursor: pointer;
   backdrop-filter: blur(6px);
   white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.tx-pill-btn.rotate.active {
+  background: rgba(74, 152, 134, 0.85);
+  border-color: rgba(164, 255, 228, 0.75);
 }
 
 .tx-pill-btn:active {
@@ -12088,6 +12127,8 @@ body.window-view-active #hud-root {
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.02em;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .tx-net-badge.solo {
@@ -12115,6 +12156,8 @@ body.window-view-active #hud-root {
   color: #ffe26a;
   font-size: 13px;
   letter-spacing: 1px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .tx-hint-strip {
@@ -12543,10 +12586,21 @@ body.window-view-active #hud-root {
     top: 6px;
     left: 8px;
     right: 8px;
+    max-width: calc(100% - 16px);
+    gap: 5px;
+  }
+  .tx-hud-scroll,
+  .tx-hud-left,
+  .tx-hud-right,
+  .tx-hud-fixed {
+    gap: 4px;
   }
   .tx-pill-btn {
     padding: 4px 8px;
     font-size: 11px;
+  }
+  .tx-pill-btn.icon {
+    padding: 4px 7px;
   }
   .tx-controls-layer {
     padding: 10px 12px 12px;

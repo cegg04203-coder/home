@@ -297,19 +297,23 @@ export class TongxinGame {
         <div class="tx-stage-wrap">
           <canvas id="tx-canvas" width="${TX_WORLD_W}" height="${TX_WORLD_H}"></canvas>
 
-          <!-- Compact Top HUD -->
+          <!-- Compact Top HUD: scrollable status strip + pinned rotate/menu/exit -->
           <div class="tx-hud-top">
-            <div class="tx-hud-left">
-              <button type="button" class="tx-pill-btn level" id="tx-level-pill">第 1 关</button>
-              <span class="tx-net-badge solo" id="tx-net-badge">AI</span>
-              <span class="tx-stars-pill" id="tx-stars-hud">☆☆☆</span>
+            <div class="tx-hud-scroll">
+              <div class="tx-hud-left">
+                <button type="button" class="tx-pill-btn level" id="tx-level-pill">第 1 关</button>
+                <span class="tx-net-badge solo" id="tx-net-badge">AI</span>
+                <span class="tx-stars-pill" id="tx-stars-hud">☆☆☆</span>
+              </div>
+              <div class="tx-hud-right">
+                <button type="button" class="tx-pill-btn" id="tx-ai-btn">🤖 智能协同</button>
+                <button type="button" class="tx-pill-btn" id="tx-bg-btn">🏡 像素</button>
+              </div>
             </div>
-            <div class="tx-hud-right">
-              <button type="button" class="tx-pill-btn" id="tx-ai-btn">🤖 智能协同</button>
-              <button type="button" class="tx-pill-btn" id="tx-bg-btn">🏡 像素</button>
-              <button type="button" class="tx-pill-btn icon" id="tx-rotate-btn" title="横屏">🔄</button>
-              <button type="button" class="tx-pill-btn icon" id="tx-menu-btn" title="菜单">☰</button>
-              <button type="button" class="tx-pill-btn exit" id="tx-exit-btn">✕</button>
+            <div class="tx-hud-fixed">
+              <button type="button" class="tx-pill-btn rotate" id="tx-rotate-btn" title="${tx('横屏', 'Lanskap')}">${tx('🔄 横屏', '🔄 Lanskap')}</button>
+              <button type="button" class="tx-pill-btn icon" id="tx-menu-btn" title="${tx('菜单', 'Menu')}">☰</button>
+              <button type="button" class="tx-pill-btn exit" id="tx-exit-btn" title="${tx('退出', 'Keluar')}">✕</button>
             </div>
           </div>
 
@@ -581,10 +585,112 @@ export class TongxinGame {
     return Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
   }
 
+  private onViewportChange = (): void => {
+    if (!this.openState) return;
+    this.updateViewportLayout();
+  };
+
+  private tryLockLandscape(): void {
+    const lockLandscape = () => {
+      try {
+        const ori = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+        ori?.lock?.('landscape').catch(() => {
+          // Fallback handled by CSS rotation (iOS Safari / WeChat / desktop)
+        });
+      } catch {
+        // ignore unsupported browsers
+      }
+    };
+
+    const reqFs =
+      this.overlay.requestFullscreen?.bind(this.overlay) ??
+      (this.overlay as unknown as { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen?.bind(
+        this.overlay
+      );
+    if (reqFs && !document.fullscreenElement) {
+      try {
+        const res = reqFs();
+        if (res && typeof (res as Promise<void>).then === 'function') {
+          (res as Promise<void>).then(() => lockLandscape()).catch(() => lockLandscape());
+        } else {
+          lockLandscape();
+        }
+      } catch {
+        lockLandscape();
+      }
+    } else {
+      lockLandscape();
+    }
+  }
+
+  private exitLandscapeFullscreen(): void {
+    try {
+      const ori = screen.orientation as unknown as { unlock?: () => void };
+      ori?.unlock?.();
+    } catch {
+      // ignore
+    }
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private updateViewportLayout(): void {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const isPortrait = vh > vw;
+
+    // If the device has rotated natively to landscape, clear CSS rotation to avoid double-rotating
+    if (!isPortrait && this.cssRotated) {
+      this.cssRotated = false;
+    }
+
+    if (this.cssRotated && isPortrait) {
+      this.shellEl.classList.add('css-rotated');
+      this.shellEl.style.width = `${vh}px`;
+      this.shellEl.style.height = `${vw}px`;
+    } else {
+      this.shellEl.classList.remove('css-rotated');
+      this.shellEl.style.width = '';
+      this.shellEl.style.height = '';
+    }
+
+    this.updateRotateButton();
+  }
+
+  private updateRotateButton(): void {
+    const isPortrait = window.innerHeight > window.innerWidth;
+    if (this.cssRotated) {
+      this.rotateBtnEl.textContent = tx('↩ 竖屏', '↩ Potret');
+      this.rotateBtnEl.title = tx('切回竖屏', 'Kembali Potret');
+      this.rotateBtnEl.classList.add('active');
+    } else if (isPortrait) {
+      this.rotateBtnEl.textContent = tx('🔄 横屏', '🔄 Lanskap');
+      this.rotateBtnEl.title = tx('强制横屏', 'Mode Lanskap');
+      this.rotateBtnEl.classList.remove('active');
+    } else {
+      this.rotateBtnEl.textContent = tx('🔄 横屏', '🔄 Lanskap');
+      this.rotateBtnEl.title = tx('横屏模式', 'Lanskap');
+      this.rotateBtnEl.classList.remove('active');
+    }
+  }
+
   private toggleCssRotate(): void {
-    this.cssRotated = !this.cssRotated;
-    this.shellEl.classList.toggle('css-rotated', this.cssRotated);
-    this.hooks.onPlayPop(560);
+    const isPortrait = window.innerHeight > window.innerWidth;
+    if (!this.cssRotated) {
+      this.cssRotated = isPortrait;
+      this.tryLockLandscape();
+      this.hooks.onPlayPop(640);
+    } else {
+      this.cssRotated = false;
+      this.exitLandscapeFullscreen();
+      this.hooks.onPlayPop(480);
+    }
+    this.updateViewportLayout();
   }
 
   public open(initialLevel?: number): void {
@@ -595,13 +701,16 @@ export class TongxinGame {
     this.menuPopEl.classList.add('hidden');
     this.sfx.unlock();
 
-    // Auto-hint CSS rotate on narrow portrait touch phones
+    window.addEventListener('resize', this.onViewportChange);
+    window.addEventListener('orientationchange', this.onViewportChange);
+
+    // Auto-apply CSS rotate on narrow portrait touch phones
     const portrait = window.innerHeight > window.innerWidth && window.innerWidth < 680;
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     if (portrait && isTouch && !this.cssRotated) {
       this.cssRotated = true;
-      this.shellEl.classList.add('css-rotated');
     }
+    this.updateViewportLayout();
 
     this.world.loadLevel(this.levelIndex);
     this.showLobby();
@@ -619,6 +728,13 @@ export class TongxinGame {
   public close(): void {
     if (!this.openState) return;
     this.openState = false;
+    window.removeEventListener('resize', this.onViewportChange);
+    window.removeEventListener('orientationchange', this.onViewportChange);
+    this.cssRotated = false;
+    this.shellEl.classList.remove('css-rotated');
+    this.shellEl.style.width = '';
+    this.shellEl.style.height = '';
+    this.exitLandscapeFullscreen();
     this.overlay.classList.add('hidden');
     this.stopLoop();
     this.keys.clear();
@@ -911,6 +1027,7 @@ export class TongxinGame {
           : '🪂 主动跟跳';
 
     this.bgBtnEl.textContent = this.bgTheme === 'pixel_villa' ? '🏡 像素' : '🏛️ 浮屠';
+    this.updateRotateButton();
 
     const diag = this.hooks.getNetworkDiagnostics?.();
     if (!online) {
