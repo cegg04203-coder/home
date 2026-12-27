@@ -12035,16 +12035,16 @@ body.window-view-active #hud-root {
 
 .tx-hud-top {
   position: absolute;
-  top: 10px;
-  left: 12px;
-  right: 12px;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   z-index: 10;
   pointer-events: none;
-  max-width: calc(100% - 24px);
+  max-width: 100%;
   box-sizing: border-box;
 }
 
@@ -12058,6 +12058,8 @@ body.window-view-active #hud-root {
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  -ms-overflow-style: none;
   scrollbar-width: none;
   white-space: nowrap;
   pointer-events: auto;
@@ -12083,7 +12085,10 @@ body.window-view-active #hud-root {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex: 0 0 auto;
   flex-shrink: 0;
+  position: relative;
+  z-index: 2;
   pointer-events: auto;
   white-space: nowrap;
 }
@@ -12101,6 +12106,12 @@ body.window-view-active #hud-root {
   white-space: nowrap;
   flex-shrink: 0;
   transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.tx-pill-btn.rotate,
+.tx-pill-btn.exit {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .tx-pill-btn.rotate.active {
@@ -12583,10 +12594,9 @@ body.window-view-active #hud-root {
 
 @media (max-width: 780px), (max-height: 460px) {
   .tx-hud-top {
-    top: 6px;
-    left: 8px;
-    right: 8px;
-    max-width: calc(100% - 16px);
+    top: max(6px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
     gap: 5px;
   }
   .tx-hud-scroll,

@@ -11,8 +11,10 @@ import {
   type TxOrbSpawner,
   type TxPlatform,
   type TxPressurePlate,
+  type TxRelayDoor,
   type TxSeesaw,
   type TxStar,
+  type TxUpdraft,
   type TongxinAiMode,
   type TongxinAiPhase,
   type TongxinPlayerId,
@@ -49,6 +51,8 @@ export interface TxPlayer {
   grounded: boolean;
   anchored: boolean;
   dangling: boolean;
+  inUpdraft: boolean;
+  isKiting: boolean;
   inMist: boolean;
   onGoal: boolean;
   coyoteTimer: number;
@@ -225,6 +229,8 @@ function createPlayer(id: TongxinPlayerId, x: number, y: number): TxPlayer {
     grounded: true,
     anchored: false,
     dangling: false,
+    inUpdraft: false,
+    isKiting: false,
     inMist: false,
     onGoal: false,
     coyoteTimer: 0,
@@ -303,6 +309,8 @@ export class TongxinWorld {
   public fragileTiles: TxFragileTile[] = [];
   public plates: TxPressurePlate[] = [];
   public gates: TxGate[] = [];
+  public updrafts: TxUpdraft[] = [];
+  public relayDoors: TxRelayDoor[] = [];
   public seesaws: TxSeesaw[] = [];
   public switches: TxAirSwitch[] = [];
   public stars: TxStar[] = [];
@@ -366,6 +374,29 @@ export class TongxinWorld {
       open: false,
       openAnim: 0,
     }));
+    this.updrafts = this.level.updrafts.map((u) => ({
+      ...u,
+      active: !u.cyclePeriod || u.cyclePeriod <= 0,
+      intensity: !u.cyclePeriod || u.cyclePeriod <= 0 ? 1 : 0,
+    }));
+    this.relayDoors = this.level.relayDoors.map((rd) => ({
+      id: rd.id,
+      x: rd.x,
+      y: rd.y,
+      w: rd.w,
+      h: rd.h,
+      liftHeight: rd.liftHeight,
+      graceDelay: rd.graceDelay ?? 2.0,
+      color: rd.color,
+      pads: [
+        { ...rd.pads[0], pressed: false, pressAnim: 0 },
+        { ...rd.pads[1], pressed: false, pressAnim: 0 },
+      ],
+      open: false,
+      openAnim: 0,
+      graceTimer: 0,
+      anyPressed: false,
+    }));
     this.seesaws = this.level.seesaws.map((ss) => ({
       ...ss,
       angle: 0,
@@ -416,6 +447,7 @@ export class TongxinWorld {
     if (this.aiPhase === 'shoulder_wait') return 'P2 · 垫脚';
     if (this.aiPhase === 'rescue_pull' || this.aiPhase === 'anchor_support') return 'P2 · ⚓';
     if (this.aiPhase === 'plate_hold') return 'P2 · 压板';
+    if (this.aiPhase === 'relay_hold') return 'P2 · 守门';
     if (this.aiPhase === 'orb_string') return 'P2 · 拉弦';
     return 'P2 · 🤖';
   }
@@ -534,12 +566,18 @@ export class TongxinWorld {
     if (!p1Remote) this.integratePlayer(this.p1, in1, dt);
     if (!p2Remote) this.integratePlayer(this.p2, in2, dt);
 
-    // Rope coupling & active anchor pull
+    // Morning mist updrafts (buoyancy, damping & kite hover)
+    this.updateUpdrafts(dt);
+    if (!p1Remote) this.applyUpdrafts(this.p1, this.p2, dt);
+    if (!p2Remote) this.applyUpdrafts(this.p2, this.p1, dt);
+
+    // Rope coupling & active anchor pull (plus kite tether synergy)
     this.solveRopeCoupling(dt, in1, in2, p1Remote, p2Remote);
 
-    // Update fragile tiles, plates, gates, seesaws
+    // Update fragile tiles, plates, gates, relay doors, seesaws
     this.updateFragileTiles(dt);
     this.updatePlatesAndGates(dt);
+    this.updateRelayDoors(dt);
     this.updateSeesaws(dt, p1Remote, p2Remote);
 
     // Platform collisions (solid platforms + open bridges + solid/shaking fragile tiles)
@@ -667,8 +705,18 @@ export class TongxinWorld {
     this.rope.tension = Math.max(0, Math.min(1, (dist - TX_ROPE_FREE_LENGTH) / 170));
     this.rope.pulsePhase += dt * (2.6 + this.rope.tension * 7.2);
 
-    p1.dangling = !p1.grounded && dist > TX_ROPE_TENSION_START * 0.92 && (p2.grounded || p2.anchored) && p1.y > 495;
-    p2.dangling = !p2.grounded && dist > TX_ROPE_TENSION_START * 0.92 && (p1.grounded || p1.anchored) && p2.y > 495;
+    p1.dangling =
+      !p1.grounded &&
+      !p1.inUpdraft &&
+      dist > TX_ROPE_TENSION_START * 0.92 &&
+      (p2.grounded || p2.anchored) &&
+      p1.y > 495;
+    p2.dangling =
+      !p2.grounded &&
+      !p2.inUpdraft &&
+      dist > TX_ROPE_TENSION_START * 0.92 &&
+      (p1.grounded || p1.anchored) &&
+      p2.y > 495;
 
     if (this.rope.taut && !wasTaut && this.time - this.rope.lastTwangTime > 0.28) {
       this.rope.lastTwangTime = this.time;
@@ -695,17 +743,22 @@ export class TongxinWorld {
       const w1 = invM1 / sumInv;
       const w2 = invM2 / sumInv;
 
+      // Kite synergy: when a player floats inside an updraft while partner anchors,
+      // soften downward vertical tether pull so they hover effortlessly like a kite!
+      const p1KiteLift = p1.isKiting && ny > 0 ? 0.2 : 1.0;
+      const p2KiteLift = p2.isKiting && ny < 0 ? 0.2 : 1.0;
+
       p1.vx += nx * impulse * w1;
-      p1.vy += ny * impulse * w1;
+      p1.vy += ny * impulse * w1 * p1KiteLift;
       p2.vx -= nx * impulse * w2;
-      p2.vy -= ny * impulse * w2;
+      p2.vy -= ny * impulse * w2 * p2KiteLift;
 
       if (dist > TX_ROPE_MAX_STRETCH) {
         const excess = dist - TX_ROPE_MAX_STRETCH;
         p1.x += nx * excess * w1;
-        p1.y += ny * excess * w1;
+        p1.y += ny * excess * w1 * p1KiteLift;
         p2.x -= nx * excess * w2;
-        p2.y -= ny * excess * w2;
+        p2.y -= ny * excess * w2 * p2KiteLift;
       }
 
       if (Math.random() < 0.14 + this.rope.tension * 0.2) {
@@ -750,14 +803,21 @@ export class TongxinWorld {
     }
   }
 
-  private getSolidRects(): Array<{ x: number; y: number; w: number; h: number; safeSave: boolean; tile?: TxFragileTile }> {
-    const rects: Array<{ x: number; y: number; w: number; h: number; safeSave: boolean; tile?: TxFragileTile }> = [];
+  private getSolidRects(): Array<{ x: number; y: number; w: number; h: number; safeSave: boolean; tile?: TxFragileTile; isDoor?: boolean }> {
+    const rects: Array<{ x: number; y: number; w: number; h: number; safeSave: boolean; tile?: TxFragileTile; isDoor?: boolean }> = [];
     for (const p of this.level.platforms) {
       rects.push({ x: p.x, y: p.y, w: p.w, h: p.h, safeSave: true });
     }
     for (const g of this.gates) {
       if (g.kind === 'bridge' && g.openAnim > 0.55) {
         rects.push({ x: g.x, y: g.y, w: g.w, h: g.h, safeSave: false });
+      }
+    }
+    for (const rd of this.relayDoors) {
+      // Only block once door is lower than ~72% open so players can walk freely underneath
+      if (rd.openAnim < 0.72) {
+        const curY = rd.y - rd.openAnim * rd.liftHeight;
+        rects.push({ x: rd.x, y: curY, w: rd.w, h: rd.h, safeSave: false, isDoor: true });
       }
     }
     for (const ft of this.fragileTiles) {
@@ -823,6 +883,12 @@ export class TongxinWorld {
       }
 
       if (plat.h > 26 && p.y > plat.y + 16 && p.y - p.h < plat.y + plat.h) {
+        if (plat.isDoor && p.y - p.h > plat.y + plat.h - 26) {
+          // Gentle safety nudge if a closing relay door touches top of head
+          const doorMid = plat.x + plat.w * 0.5;
+          p.x = p.x < doorMid ? plat.x - halfW : plat.x + plat.w + halfW;
+          continue;
+        }
         const distLeft = Math.abs(p.x + halfW - plat.x);
         const distRight = Math.abs(p.x - halfW - (plat.x + plat.w));
         if (distLeft < distRight && prevX <= plat.x + halfW) {
@@ -979,6 +1045,151 @@ export class TongxinWorld {
       }
 
       g.openAnim += ((g.open ? 1 : 0) - g.openAnim) * Math.min(1, dt * 4.5);
+    }
+  }
+
+  private updateUpdrafts(dt: number): void {
+    for (const u of this.updrafts) {
+      if (!u.cyclePeriod || u.cyclePeriod <= 0) {
+        u.active = true;
+      } else {
+        const offset = u.phaseOffset ?? 0;
+        const phase = (((this.time + offset) % u.cyclePeriod) + u.cyclePeriod) % u.cyclePeriod;
+        const ratio = u.activeRatio ?? 0.72;
+        u.active = phase < u.cyclePeriod * ratio;
+      }
+      const target = u.active ? 1 : 0;
+      u.intensity += (target - u.intensity) * Math.min(1, dt * (u.active ? 5.5 : 3.5));
+    }
+  }
+
+  private applyUpdrafts(p: TxPlayer, partner: TxPlayer, dt: number): void {
+    let activeLift = 0;
+    const bodyCy = p.y - p.h * 0.5;
+    for (const u of this.updrafts) {
+      if (u.intensity <= 0.12) continue;
+      const inX = p.x + p.w * 0.4 > u.x && p.x - p.w * 0.4 < u.x + u.w;
+      const inY = bodyCy >= u.y && bodyCy <= u.y + u.h;
+      if (inX && inY) {
+        activeLift = Math.max(activeLift, u.strength * u.intensity);
+      }
+    }
+
+    p.inUpdraft = activeLift > 0;
+    p.isKiting = p.inUpdraft && !p.grounded && partner.anchored;
+
+    if (!p.inUpdraft) return;
+
+    // Buoyant upward lift against gravity
+    p.vy -= activeLift * dt;
+
+    // Slight horizontal air damping inside the golden mist column (still easily steerable)
+    p.vx *= Math.max(0, 1 - 0.92 * dt);
+
+    if (p.isKiting) {
+      // Kite cooperative hover: stabilizes vertical velocity near mid-air so teammate can grab high stars
+      if (p.vy > -35) {
+        p.vy -= 260 * dt;
+      }
+      p.vy *= Math.pow(0.42, dt);
+      if (Math.random() < 0.08) {
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 26,
+          y: p.y - 6,
+          vx: (Math.random() - 0.5) * 22,
+          vy: -60 - Math.random() * 55,
+          r: 2 + Math.random() * 1.8,
+          life: 0.42,
+          maxLife: 0.42,
+          color: '#fff0a8',
+          alpha: 0.85,
+          gravity: -40,
+          additive: true,
+        });
+      }
+    }
+
+    // Smooth terminal upward float cap so players rise gracefully instead of rocketing out of view
+    const maxRise = p.isKiting ? -235 : -275;
+    if (p.vy < maxRise) {
+      p.vy += (maxRise - p.vy) * Math.min(1, dt * 6);
+    }
+
+    // Occasional golden mist trail while buoyed upward
+    if (!p.grounded && Math.random() < 0.05) {
+      this.particles.push({
+        x: p.x + (Math.random() - 0.5) * 22,
+        y: p.y - Math.random() * 24,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -85 - Math.random() * 65,
+        r: 1.6 + Math.random() * 1.8,
+        life: 0.36,
+        maxLife: 0.36,
+        color: '#ffe594',
+        alpha: 0.72,
+        gravity: -50,
+        additive: true,
+      });
+    }
+  }
+
+  private updateRelayDoors(dt: number): void {
+    for (const rd of this.relayDoors) {
+      let anyPressed = false;
+      for (const pad of rd.pads) {
+        const was = pad.pressed;
+        const p1On =
+          this.p1.grounded &&
+          Math.abs(this.p1.y - pad.y) < 12 &&
+          this.p1.x >= pad.x - 12 &&
+          this.p1.x <= pad.x + pad.w + 12;
+        const p2On =
+          this.p2.grounded &&
+          Math.abs(this.p2.y - pad.y) < 12 &&
+          this.p2.x >= pad.x - 12 &&
+          this.p2.x <= pad.x + pad.w + 12;
+        pad.pressed = p1On || p2On;
+        pad.pressAnim += ((pad.pressed ? 1 : 0) - pad.pressAnim) * Math.min(1, dt * 16);
+        if (pad.pressed !== was) {
+          this.sfx.onPlateToggle(pad.pressed);
+          if (pad.pressed) {
+            this.spawnSparkBurst(
+              pad.x + pad.w * 0.5,
+              pad.y - 6,
+              rd.color === 'jade' ? '#7ff7d4' : '#ffd26b',
+              7
+            );
+          }
+        }
+        if (pad.pressed) anyPressed = true;
+      }
+
+      const wasOpen = rd.open;
+      rd.anyPressed = anyPressed;
+      if (anyPressed) {
+        rd.graceTimer = rd.graceDelay;
+        rd.open = true;
+      } else if (rd.graceTimer > 0) {
+        rd.graceTimer = Math.max(0, rd.graceTimer - dt);
+        rd.open = true;
+      } else {
+        rd.open = false;
+      }
+
+      if (rd.open && !wasOpen) {
+        this.sfx.onGateOpen();
+        this.shake = Math.max(this.shake, 2.8);
+        this.spawnSparkBurst(rd.x + rd.w * 0.5, rd.y + rd.h * 0.5, '#ffe696', 10);
+      }
+
+      // Smooth lift upward (~4.2/s), gentle slow descent (~1.25/s) after 2.0s grace delay
+      const target = rd.open ? 1 : 0;
+      const rate = rd.open ? 4.2 : 1.25;
+      if (rd.openAnim < target) {
+        rd.openAnim = Math.min(target, rd.openAnim + rate * dt);
+      } else if (rd.openAnim > target) {
+        rd.openAnim = Math.max(target, rd.openAnim - rate * dt);
+      }
     }
   }
 
@@ -1411,6 +1622,57 @@ export class TongxinWorld {
       return input;
     }
 
+    // (c2) Relay door cooperation: hold outside stone drum pad while partner crosses through,
+    // then release once partner reaches the far side (AI walks through during the 2.0s grace delay).
+    for (const rd of this.relayDoors) {
+      const doorCenterX = rd.x + rd.w * 0.5;
+      const leftPad = rd.pads.find((p) => p.side === 'left') ?? rd.pads[0];
+      const rightPad = rd.pads.find((p) => p.side === 'right') ?? rd.pads[1];
+      const sameElevation = Math.abs(me.y - leftPad.y) < 18 && Math.abs(partner.y - leftPad.y) < 88;
+      if (!sameElevation) continue;
+
+      const meOnLeft = me.x < doorCenterX;
+      if (meOnLeft) {
+        // Partner approaching/crossing left -> right, hasn't arrived past rightPad yet
+        const partnerCrossing =
+          partner.x > leftPad.x - 90 &&
+          partner.x < rightPad.x + rightPad.w * 0.5 &&
+          (partner.x > me.x - 36 || rd.open || partner.vx > 20);
+        const closeToDoor = Math.abs(me.x - (leftPad.x + leftPad.w * 0.5)) < 170;
+        if (partnerCrossing && closeToDoor) {
+          this.aiPhase = 'relay_hold';
+          const tx = leftPad.x + leftPad.w * 0.5;
+          const dx = tx - me.x;
+          if (Math.abs(dx) > 12) {
+            if (dx > 0) input.right = true;
+            else input.left = true;
+          } else {
+            input.anchor = true;
+          }
+          return input;
+        }
+      } else {
+        // Mirror: partner crossing right -> left, hasn't arrived past leftPad yet
+        const partnerCrossing =
+          partner.x < rightPad.x + rightPad.w + 90 &&
+          partner.x > leftPad.x + leftPad.w * 0.5 &&
+          (partner.x < me.x + 36 || rd.open || partner.vx < -20);
+        const closeToDoor = Math.abs(me.x - (rightPad.x + rightPad.w * 0.5)) < 170;
+        if (partnerCrossing && closeToDoor) {
+          this.aiPhase = 'relay_hold';
+          const tx = rightPad.x + rightPad.w * 0.5;
+          const dx = tx - me.x;
+          if (Math.abs(dx) > 12) {
+            if (dx > 0) input.right = true;
+            else input.left = true;
+          } else {
+            input.anchor = true;
+          }
+          return input;
+        }
+      }
+    }
+
     // (d) Orb string cooperation: spread rope horizontally under falling orb
     const activeOrb = this.orbs.find((o) => o.y < 430 && o.vy > 0);
     if (activeOrb && this.switches.some((sw) => !sw.activated) && me.grounded && Math.abs(partner.x - activeOrb.x) < 220) {
@@ -1426,11 +1688,16 @@ export class TongxinWorld {
       return input;
     }
 
-    // (e) Auto-anchor fulcrum while partner is swinging or airborne far away
-    if (!partner.grounded && me.grounded && myPlat !== null && (this.rope.distance > TX_ROPE_FREE_LENGTH * 0.9 || partner.y < me.y - 36)) {
+    // (e) Auto-anchor fulcrum while partner is kiting in an updraft, swinging, or airborne far away
+    if (
+      !partner.grounded &&
+      me.grounded &&
+      myPlat !== null &&
+      (partner.inUpdraft || this.rope.distance > TX_ROPE_FREE_LENGTH * 0.9 || partner.y < me.y - 36)
+    ) {
       this.aiPhase = 'anchor_support';
       input.anchor = true;
-      if (this.rope.taut) {
+      if (this.rope.taut && !partner.inUpdraft) {
         if (partner.x > me.x) input.left = true;
         else input.right = true;
       }

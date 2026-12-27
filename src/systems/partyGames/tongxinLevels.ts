@@ -8,6 +8,7 @@ export type TongxinAiPhase =
   | 'follow_jump'
   | 'shoulder_wait'
   | 'plate_hold'
+  | 'relay_hold'
   | 'seesaw_ready'
   | 'orb_string';
 
@@ -118,6 +119,60 @@ export interface TxOrbSpawner {
   color: 'amber' | 'jade' | 'gold';
 }
 
+export interface TxUpdraft {
+  id: string;
+  /** Left X of the updraft column */
+  x: number;
+  /** Top Y of the updraft column */
+  y: number;
+  /** Column width */
+  w: number;
+  /** Column height (bottom = y + h) */
+  h: number;
+  /** Upward lift acceleration in px/s^2 when active */
+  strength: number;
+  /** Intermittent on/off cycle period in seconds (0 or omitted = always on) */
+  cyclePeriod?: number;
+  /** Fraction of cycle spent active (0..1, default 0.72) */
+  activeRatio?: number;
+  /** Phase offset in seconds */
+  phaseOffset?: number;
+  /** Runtime state */
+  active: boolean;
+  /** Smoothed intensity 0..1 */
+  intensity: number;
+}
+
+export interface TxRelayPad {
+  id: string;
+  x: number;
+  y: number; // ground surface y
+  w: number;
+  side: 'left' | 'right';
+  pressed: boolean;
+  pressAnim: number; // 0..1
+}
+
+export interface TxRelayDoor {
+  id: string;
+  /** Closed door bounds */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Upward travel distance when open */
+  liftHeight: number;
+  /** Grace delay (seconds) after all pads released before closing */
+  graceDelay: number;
+  color: 'amber' | 'jade' | 'gold';
+  pads: [TxRelayPad, TxRelayPad];
+  /** Runtime state */
+  open: boolean;
+  openAnim: number; // 0..1 (0 = closed, 1 = lifted open)
+  graceTimer: number;
+  anyPressed: boolean;
+}
+
 export interface TxStele {
   x: number;
   y: number;
@@ -151,6 +206,21 @@ export interface TxLevelDef {
   switches: Array<Pick<TxAirSwitch, 'id' | 'x' | 'y' | 'r' | 'color' | 'gateId' | 'exitLamp'>>;
   stars: Array<{ id: string; x: number; y: number }>;
   orbSpawners: TxOrbSpawner[];
+  updrafts: Array<Omit<TxUpdraft, 'active' | 'intensity'>>;
+  relayDoors: Array<{
+    id: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    liftHeight: number;
+    graceDelay?: number;
+    color: 'amber' | 'jade' | 'gold';
+    pads: [
+      Pick<TxRelayPad, 'id' | 'x' | 'y' | 'w' | 'side'>,
+      Pick<TxRelayPad, 'id' | 'x' | 'y' | 'w' | 'side'>
+    ];
+  }>;
   stele: TxStele;
   /** Optional hint zone telling AI to crouch for shoulder boost */
   shoulderHintZones?: Array<{ standX: number; standY: number; targetX: number; targetY: number }>;
@@ -166,17 +236,17 @@ export const TX_ROPE_SEGMENTS = 18;
 
 export const TONGXIN_LEVELS: TxLevelDef[] = [
   // =========================================================================
-  // Level 1: 晨雾藤阶 — Basic rope swing + pull rescue across chasm
+  // Level 1: 晨雾藤阶 — Basic rope swing + pull rescue + morning updraft kite
   // =========================================================================
   {
     index: 0,
     id: 'mist-vines',
     titleZh: '第 1 关 · 晨雾藤阶',
     titleId: 'Lv 1 · Tangga Kabut',
-    subtitleZh: '基础荡绳 · 互拉过深渊',
-    subtitleId: 'Ayun tali & tarik penyelamatan',
-    hintZh: '长按「锚定」化身支点，队友可借绳索摆荡或被拉起！',
-    hintId: 'Tahan Jangkar jadi poros, tarik teman melewati jurang!',
+    subtitleZh: '荡绳互救 · 晨雾风洞放风筝',
+    subtitleId: 'Ayun tali & angin kabut layang-layang',
+    hintZh: '长按「锚定」化身支点，队友进金色晨雾风洞可像风筝般悬停拿高星！',
+    hintId: 'Tahan Jangkar, teman di angin kabut melayang bak layang-layang!',
     width: TX_WORLD_W,
     height: TX_WORLD_H,
     mistY: 575,
@@ -193,6 +263,11 @@ export const TONGXIN_LEVELS: TxLevelDef[] = [
     orbSpawners: [
       { id: 'l1-orb-1', x: 520, y: 74, interval: 6.0, cooldown: 3.5, kind: 'firefly', color: 'gold' },
     ],
+    updrafts: [
+      { id: 'l1-upd-1', x: 422, y: 168, w: 132, h: 492, strength: 1780 },
+      { id: 'l1-upd-2', x: 720, y: 215, w: 124, h: 445, strength: 1720, cyclePeriod: 5.5, activeRatio: 0.72, phaseOffset: 0 },
+    ],
+    relayDoors: [],
     platforms: [
       { id: 'l1-step', x: 12, y: 446, w: 120, h: 290, kind: 'step', mossSeed: 11 },
       { id: 'l1-main', x: 0, y: 492, w: 386, h: 260, kind: 'main', mossSeed: 23 },
@@ -205,24 +280,24 @@ export const TONGXIN_LEVELS: TxLevelDef[] = [
     seesaws: [],
     switches: [],
     stars: [
-      { id: 'l1-s1', x: 492, y: 392 },
+      { id: 'l1-s1', x: 492, y: 278 },
       { id: 'l1-s2', x: 640, y: 430 },
       { id: 'l1-s3', x: 960, y: 360 },
     ],
   },
 
   // =========================================================================
-  // Level 2: 潮汐栈道 — Shoulder boost + dual pressure plates raising bridge
+  // Level 2: 潮汐栈道 — Shoulder boost + dual pressure plates + relay door
   // =========================================================================
   {
     index: 1,
     id: 'tidal-boardwalk',
     titleZh: '第 2 关 · 潮汐栈道',
     titleId: 'Lv 2 · Jembatan Pasang',
-    subtitleZh: '踩肩垫脚 · 双人压力板开桥',
-    subtitleId: 'Injak bahu & pelat tekan ganda',
-    hintZh: '一人锚定蹲下，另一人跳上头顶触发弹性高跳；双人同压石板升起潮汐桥！',
-    hintId: 'Satu berjangkar, satu lompat di kepala; injak dua pelat buka jembatan!',
+    subtitleZh: '踩肩双板 · 交替石门接力',
+    subtitleId: 'Injak bahu, pelat ganda & pintu estafet',
+    hintZh: '踩肩高跳与双人压力板开桥；门前踏板松开后有 2s 宽容延迟，快接力穿门！',
+    hintId: 'Injak dua pelat buka jembatan; pintu batu memberi jeda 2 detik!',
     width: TX_WORLD_W,
     height: TX_WORLD_H,
     mistY: 592,
@@ -230,13 +305,30 @@ export const TONGXIN_LEVELS: TxLevelDef[] = [
     spawnP1: { x: 112, y: 516 },
     spawnP2: { x: 196, y: 516 },
     stele: {
-      x: 1152,
+      x: 1212,
       y: 386,
-      radius: 78,
+      radius: 68,
       w: 58,
       h: 136,
     },
     orbSpawners: [],
+    updrafts: [],
+    relayDoors: [
+      {
+        id: 'l2-rd-1',
+        x: 1056,
+        y: 274,
+        w: 22,
+        h: 112,
+        liftHeight: 84,
+        graceDelay: 2.0,
+        color: 'jade',
+        pads: [
+          { id: 'l2-rd-1-l', x: 978, y: 386, w: 50, side: 'left' },
+          { id: 'l2-rd-1-r', x: 1094, y: 386, w: 50, side: 'right' },
+        ],
+      },
+    ],
     platforms: [
       // Start lower boardwalk
       { id: 'l2-start', x: 0, y: 516, w: 332, h: 240, kind: 'wood', mossSeed: 19 },
@@ -282,17 +374,17 @@ export const TONGXIN_LEVELS: TxLevelDef[] = [
   },
 
   // =========================================================================
-  // Level 3: 悬空回廊 — Seesaw launch + fragile tiles + rope orb switch
+  // Level 3: 悬空回廊 — Seesaw launch + fragile tiles + updrafts + rope orb switch
   // =========================================================================
   {
     index: 2,
     id: 'sky-corridor',
     titleZh: '第 3 关 · 悬空回廊',
     titleId: 'Lv 3 · Koridor Langit',
-    subtitleZh: '跷跷板弹射 · 脆弱石砖 · 弹球开桥',
-    subtitleId: 'Jungkat-jungkit · batu rapuh · bola',
-    hintZh: '从高处落向跷跷板一端弹飞队友；拉紧绳索把落石弹向空中开关！',
-    hintId: 'Lompat ke jungkat-jungkit untuk lempar teman; pantulkan bola ke sakelar!',
+    subtitleZh: '跷跷板 · 晨雾风洞 · 弹球开桥',
+    subtitleId: 'Jungkat-jungkit · angin kabut · bola',
+    hintZh: '跷跷板弹飞队友；深渊间歇晨雾风洞可放风筝拿高星，拉紧绳索弹球开桥！',
+    hintId: 'Manfaatkan angin kabut menuju bintang tinggi, pantulkan bola ke sakelar!',
     width: TX_WORLD_W,
     height: TX_WORLD_H,
     mistY: 598,
@@ -309,6 +401,11 @@ export const TONGXIN_LEVELS: TxLevelDef[] = [
     orbSpawners: [
       { id: 'l3-orb-1', x: 752, y: 82, interval: 4.0, cooldown: 1.6, kind: 'stone', color: 'gold' },
     ],
+    updrafts: [
+      { id: 'l3-upd-1', x: 890, y: 152, w: 122, h: 518, strength: 1780, cyclePeriod: 5.0, activeRatio: 0.72, phaseOffset: 0 },
+      { id: 'l3-upd-2', x: 576, y: 196, w: 74, h: 470, strength: 1700, cyclePeriod: 5.8, activeRatio: 0.68, phaseOffset: 2.0 },
+    ],
+    relayDoors: [],
     platforms: [
       // Left elevated diving ledge to slam the seesaw
       { id: 'l3-dive', x: 0, y: 356, w: 126, h: 164, kind: 'step', mossSeed: 7 },
@@ -353,22 +450,22 @@ export const TONGXIN_LEVELS: TxLevelDef[] = [
     stars: [
       { id: 'l3-s1', x: 356, y: 228 },
       { id: 'l3-s2', x: 730, y: 354 },
-      { id: 'l3-s3', x: 944, y: 300 },
+      { id: 'l3-s3', x: 951, y: 234 },
     ],
   },
 
   // =========================================================================
-  // Level 4: 舍利星台 — Finale: fragile + seesaw + plate + dual-color lamps
+  // Level 4: 舍利星台 — Finale: fragile + seesaw + plate + dual lamps + relay door
   // =========================================================================
   {
     index: 3,
     id: 'stupa-star-terrace',
     titleZh: '第 4 关 · 舍利星台',
     titleId: 'Lv 4 · Altar Bintang',
-    subtitleZh: '综合机关 · 弹球点亮双色终点灯',
-    subtitleId: 'Aksi lengkap & nyalakan 2 lentera!',
-    hintZh: '配合穿过脆弱石砖与跷跷板，拉紧绳索弹飞光球点亮琥珀与翡翠双色灯即可通关！',
-    hintId: 'Lewati batu rapuh, lalu pantulkan bola untuk menyalakan lentera Emas & Giok!',
+    subtitleZh: '综合机关 · 弹球双灯 · 交替石门',
+    subtitleId: 'Aksi lengkap, 2 lentera & pintu estafet!',
+    hintZh: '弹球点亮双色灯，最后踩住石鼓接力穿过交替石门即可通关！',
+    hintId: 'Nyalakan 2 lentera lalu lewati pintu batu estafet bersama!',
     width: TX_WORLD_W,
     height: TX_WORLD_H,
     mistY: 602,
@@ -376,16 +473,33 @@ export const TONGXIN_LEVELS: TxLevelDef[] = [
     spawnP1: { x: 80, y: 512 },
     spawnP2: { x: 162, y: 512 },
     stele: {
-      x: 1138,
+      x: 1218,
       y: 356,
-      radius: 82,
-      w: 62,
-      h: 142,
+      radius: 70,
+      w: 60,
+      h: 140,
       requiresLamps: true,
     },
     orbSpawners: [
       { id: 'l4-orb-amber', x: 706, y: 74, interval: 3.8, cooldown: 1.4, kind: 'firefly', color: 'amber' },
       { id: 'l4-orb-jade', x: 866, y: 74, interval: 4.3, cooldown: 2.8, kind: 'stone', color: 'jade' },
+    ],
+    updrafts: [],
+    relayDoors: [
+      {
+        id: 'l4-rd-1',
+        x: 1086,
+        y: 244,
+        w: 22,
+        h: 112,
+        liftHeight: 84,
+        graceDelay: 2.0,
+        color: 'gold',
+        pads: [
+          { id: 'l4-rd-1-l', x: 1028, y: 356, w: 46, side: 'left' },
+          { id: 'l4-rd-1-r', x: 1120, y: 356, w: 46, side: 'right' },
+        ],
+      },
     ],
     platforms: [
       { id: 'l4-start', x: 0, y: 512, w: 230, h: 240, kind: 'main', mossSeed: 13 },

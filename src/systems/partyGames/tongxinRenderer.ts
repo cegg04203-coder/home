@@ -7,8 +7,11 @@ import type {
   TxGate,
   TxPlatform,
   TxPressurePlate,
+  TxRelayDoor,
+  TxRelayPad,
   TxSeesaw,
   TxStar,
+  TxUpdraft,
 } from './tongxinLevels';
 
 export interface TxSpriteInfo {
@@ -149,6 +152,11 @@ export class TongxinRenderer {
     // 5. Back mist band
     this.drawMistBand(ctx, w, h, world.level.mistY, world.time, 0.36, 1.0);
 
+    // 5b. Morning mist updraft columns (translucent golden bands rising from abyss)
+    for (const u of world.updrafts) {
+      this.drawUpdraft(ctx, u, world.time);
+    }
+
     // 6. Energy conduit lines connecting plates/switches to gates/stele
     this.drawConduits(ctx, world);
 
@@ -157,9 +165,12 @@ export class TongxinRenderer {
       this.drawPlatform(ctx, plat);
     }
 
-    // 8. Retractable bridges / gates
+    // 8. Retractable bridges / gates & relay doors
     for (const g of world.gates) {
       this.drawGate(ctx, g, world.time);
+    }
+    for (const rd of world.relayDoors) {
+      this.drawRelayDoor(ctx, rd, world.time);
     }
 
     // 9. Fragile stone tiles
@@ -523,7 +534,277 @@ export class TongxinRenderer {
         ctx.stroke();
       }
     }
+    // Relay door paired pad conduits
+    for (const rd of world.relayDoors) {
+      const col = colorHexFor(rd.color);
+      const topX = rd.x + rd.w * 0.5;
+      const topY = rd.y - rd.liftHeight + 12;
+      for (const pad of rd.pads) {
+        const px = pad.x + pad.w * 0.5;
+        const py = pad.y - 6;
+        ctx.strokeStyle = pad.pressed
+          ? col.glow
+          : rd.open
+            ? 'rgba(255, 226, 148, 0.42)'
+            : 'rgba(220, 210, 180, 0.24)';
+        ctx.lineWidth = pad.pressed ? 3.2 : 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px, topY);
+        ctx.lineTo(topX, topY);
+        ctx.stroke();
+      }
+    }
     ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  private drawUpdraft(ctx: CanvasRenderingContext2D, u: TxUpdraft, time: number): void {
+    const inten = u.intensity;
+    ctx.save();
+
+    // Subtle telegraph shimmer when intermittent wind is off/charging
+    if (inten < 0.08) {
+      const ghostAlpha = 0.06 + Math.sin(time * 6 + u.x) * 0.03;
+      const gg = ctx.createLinearGradient(0, u.y + u.h, 0, u.y);
+      gg.addColorStop(0, `rgba(255, 222, 132, ${ghostAlpha * 1.8})`);
+      gg.addColorStop(0.5, `rgba(255, 228, 152, ${ghostAlpha})`);
+      gg.addColorStop(1, 'rgba(255, 228, 152, 0)');
+      ctx.fillStyle = gg;
+      ctx.fillRect(u.x, u.y, u.w, u.h);
+      ctx.restore();
+      return;
+    }
+
+    // 1. Soft translucent golden morning mist column gradient
+    ctx.globalCompositeOperation = 'screen';
+    const colGrad = ctx.createLinearGradient(0, u.y + u.h, 0, u.y);
+    colGrad.addColorStop(0, `rgba(255, 218, 128, ${0.34 * inten})`);
+    colGrad.addColorStop(0.38, `rgba(255, 232, 158, ${0.22 * inten})`);
+    colGrad.addColorStop(0.78, `rgba(255, 240, 188, ${0.11 * inten})`);
+    colGrad.addColorStop(1, 'rgba(255, 244, 200, 0)');
+
+    // Taper top edges gently
+    ctx.fillStyle = colGrad;
+    ctx.beginPath();
+    ctx.moveTo(u.x - 8, u.y + u.h);
+    ctx.lineTo(u.x + 8, u.y);
+    ctx.lineTo(u.x + u.w - 8, u.y);
+    ctx.lineTo(u.x + u.w + 8, u.y + u.h);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Flowing undulating golden light ribbons rising continuously
+    const ribbonCount = Math.max(3, Math.floor(u.w / 30));
+    for (let i = 0; i < ribbonCount; i++) {
+      const baseX = u.x + ((i + 0.5) / ribbonCount) * u.w;
+      const phase = time * 3.1 + i * 1.45 + u.x * 0.01;
+      const sway = 8 + (i % 2) * 5;
+      ctx.strokeStyle = `rgba(255, 236, 168, ${(0.18 + (i % 2) * 0.1) * inten})`;
+      ctx.lineWidth = 4 + (i % 2) * 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const segs = 10;
+      for (let s = 0; s <= segs; s++) {
+        const t = s / segs;
+        const ry = u.y + u.h * (1 - t);
+        const rx = baseX + Math.sin(t * 7.5 - phase) * sway * (0.45 + t * 0.55);
+        if (s === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.stroke();
+    }
+
+    // 3. Upward drifting golden chevron breeze streaks
+    const streakCount = Math.max(4, Math.floor(u.w / 24));
+    ctx.lineWidth = 2;
+    for (let i = 0; i < streakCount; i++) {
+      const seed = (i * 0.618 + u.x * 0.003) % 1;
+      const speed = 0.38 + (i % 3) * 0.12;
+      const progress = ((time * speed + seed) % 1 + 1) % 1;
+      const py = u.y + u.h * (1 - progress);
+      const px = u.x + 12 + ((i * 37) % Math.max(12, u.w - 24)) + Math.sin(progress * 6 + i) * 6;
+      const alpha = Math.sin(progress * Math.PI) * 0.56 * inten;
+      ctx.strokeStyle = `rgba(255, 246, 198, ${alpha})`;
+      const len = 18 + (i % 3) * 8;
+      ctx.beginPath();
+      ctx.moveTo(px, py + len);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+    }
+
+    // 4. Upward floating golden pollen/mist particles
+    const moteCount = Math.max(10, Math.floor(u.w / 10));
+    for (let i = 0; i < moteCount; i++) {
+      const seed = (i * 0.371 + u.x * 0.013) % 1;
+      const speed = 0.24 + (i % 4) * 0.08;
+      const progress = ((time * speed + seed) % 1 + 1) % 1;
+      const py = u.y + u.h * (1 - progress);
+      const px =
+        u.x +
+        10 +
+        (((i * 53 + Math.sin(time * 1.4 + i) * 14) % Math.max(16, u.w - 20)) + Math.max(16, u.w - 20)) %
+          Math.max(16, u.w - 20);
+      const r = 1.6 + (i % 3) * 1.1;
+      const alpha = Math.sin(progress * Math.PI) * 0.78 * inten;
+      ctx.fillStyle = i % 3 === 0 ? `rgba(255, 250, 224, ${alpha})` : `rgba(255, 214, 112, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft glowing base rim emerging from the mist
+    const baseRim = ctx.createRadialGradient(
+      u.x + u.w * 0.5,
+      u.y + u.h,
+      8,
+      u.x + u.w * 0.5,
+      u.y + u.h,
+      u.w * 0.72
+    );
+    baseRim.addColorStop(0, `rgba(255, 228, 148, ${0.42 * inten})`);
+    baseRim.addColorStop(1, 'rgba(255, 218, 128, 0)');
+    ctx.fillStyle = baseRim;
+    ctx.fillRect(u.x - 24, u.y + u.h - 46, u.w + 48, 56);
+
+    // Subtle rising arrow cue near lower third so mechanic reads instantly
+    const arrowProgress = (time * 0.65) % 1;
+    const arrowY = u.y + u.h * 0.76 - arrowProgress * 36;
+    const arrowAlpha = Math.sin(arrowProgress * Math.PI) * 0.55 * inten;
+    const cx = u.x + u.w * 0.5;
+    ctx.strokeStyle = `rgba(255, 248, 214, ${arrowAlpha})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, arrowY + 7);
+    ctx.lineTo(cx, arrowY);
+    ctx.lineTo(cx + 10, arrowY + 7);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawRelayDoor(ctx: CanvasRenderingContext2D, rd: TxRelayDoor, time: number): void {
+    const col = colorHexFor(rd.color);
+    const curY = rd.y - rd.openAnim * rd.liftHeight;
+    const frameTopY = rd.y - rd.liftHeight - 10;
+
+    ctx.save();
+
+    // 1. Paired stone drum pads
+    for (const pad of rd.pads) {
+      this.drawRelayPad(ctx, pad, rd.color, time);
+    }
+
+    // 2. Temple doorway vertical rail frame
+    ctx.fillStyle = 'rgba(42, 48, 44, 0.78)';
+    ctx.fillRect(rd.x - 5, frameTopY, rd.w + 10, rd.y + rd.h - frameTopY);
+    ctx.fillStyle = 'rgba(20, 24, 22, 0.65)';
+    ctx.fillRect(rd.x - 1, frameTopY + 12, rd.w + 2, rd.y + rd.h - frameTopY - 12);
+
+    // 3. Lifting carved stone door slab
+    ctx.save();
+    if (rd.open) {
+      ctx.shadowColor = col.glow;
+      ctx.shadowBlur = rd.anyPressed ? 16 : 10 + Math.sin(time * 9) * 3;
+    }
+    const dg = ctx.createLinearGradient(rd.x, 0, rd.x + rd.w, 0);
+    dg.addColorStop(0, '#727870');
+    dg.addColorStop(0.5, '#565c54');
+    dg.addColorStop(1, '#313832');
+    ctx.fillStyle = dg;
+    ctx.beginPath();
+    ctx.roundRect(rd.x, curY, rd.w, rd.h, 4);
+    ctx.fill();
+
+    // Horizontal stone relief lines
+    ctx.strokeStyle = 'rgba(22, 28, 24, 0.65)';
+    ctx.lineWidth = 2;
+    for (let ry = curY + 22; ry < curY + rd.h - 10; ry += 24) {
+      ctx.beginPath();
+      ctx.moveTo(rd.x + 2, ry);
+      ctx.lineTo(rd.x + rd.w - 2, ry);
+      ctx.stroke();
+    }
+
+    // Glowing vertical energy rune strip inside the door
+    ctx.fillStyle = rd.open ? col.main : col.dark;
+    ctx.fillRect(rd.x + rd.w * 0.5 - 2.5, curY + 10, 5, rd.h - 20);
+
+    ctx.strokeStyle = rd.open ? '#fff6d6' : col.main + '99';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(rd.x, curY, rd.w, rd.h);
+    ctx.restore();
+
+    // 4. Overhead carved lintel cap
+    ctx.fillStyle = '#484f48';
+    ctx.beginPath();
+    ctx.roundRect(rd.x - 10, frameTopY - 6, rd.w + 20, 16, 4);
+    ctx.fill();
+    ctx.strokeStyle = rd.open ? col.main : 'rgba(244, 224, 178, 0.42)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // 5. Generous 2.0s grace delay countdown bar & text above lintel when released
+    if (rd.open && !rd.anyPressed && rd.graceTimer > 0) {
+      const pct = Math.max(0, Math.min(1, rd.graceTimer / rd.graceDelay));
+      const bw = 46;
+      const bx = rd.x + rd.w * 0.5 - bw * 0.5;
+      const by = frameTopY - 18;
+      ctx.fillStyle = 'rgba(18, 26, 22, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, 7, 3.5);
+      ctx.fill();
+      ctx.fillStyle = pct > 0.35 ? '#ffe16e' : '#ff8f5c';
+      ctx.beginPath();
+      ctx.roundRect(bx + 1, by + 1, Math.max(2, (bw - 2) * pct), 5, 2.5);
+      ctx.fill();
+
+      ctx.font = 'bold 11px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff5cf';
+      ctx.strokeStyle = 'rgba(16, 20, 18, 0.85)';
+      ctx.lineWidth = 3;
+      const lbl = `${rd.graceTimer.toFixed(1)}s`;
+      ctx.strokeText(lbl, rd.x + rd.w * 0.5, by - 4);
+      ctx.fillText(lbl, rd.x + rd.w * 0.5, by - 4);
+    }
+
+    ctx.restore();
+  }
+
+  private drawRelayPad(
+    ctx: CanvasRenderingContext2D,
+    pad: TxRelayPad,
+    color: 'amber' | 'jade' | 'gold',
+    time: number
+  ): void {
+    const col = colorHexFor(color);
+    const h = 15 - pad.pressAnim * 7;
+    ctx.save();
+    if (pad.pressed) {
+      ctx.shadowColor = col.glow;
+      ctx.shadowBlur = 16 + Math.sin(time * 7) * 3;
+    }
+    // Stone drum base rim
+    ctx.fillStyle = '#3b423c';
+    ctx.beginPath();
+    ctx.roundRect(pad.x - 4, pad.y - 4, pad.w + 8, 6, 3);
+    ctx.fill();
+
+    // Drum body
+    ctx.fillStyle = pad.pressed ? col.main : '#6e6a5c';
+    ctx.beginPath();
+    ctx.roundRect(pad.x, pad.y - h, pad.w, h, [6, 6, 2, 2]);
+    ctx.fill();
+
+    // Bright glowing drum head strip
+    ctx.fillStyle = pad.pressed ? '#ffffff' : col.main;
+    ctx.fillRect(pad.x + 5, pad.y - h + 2, pad.w - 10, 3.5);
+
+    ctx.strokeStyle = pad.pressed ? '#fffce8' : 'rgba(255, 244, 210, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1196,6 +1477,18 @@ export class TongxinRenderer {
       ctx.fill();
       ctx.restore();
     }
+
+    // Kite hover aura when floating inside morning mist updraft while partner anchors!
+    if (p.isKiting) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.strokeStyle = 'rgba(255, 232, 146, 0.85)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, -2, 24 + Math.sin(time * 9) * 3, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.restore();
 
     // Small crisp player badge above head
@@ -1289,6 +1582,8 @@ export class TongxinRenderer {
     };
     if (world.p1DangleHint) drawHint(world.p1, '按住锚定拉起!');
     if (world.p2DangleHint) drawHint(world.p2, '拉住队友!');
+    if (world.p1.isKiting) drawHint(world.p1, '🪁 放风筝悬停中!');
+    if (world.p2.isKiting) drawHint(world.p2, '🪁 放风筝悬停中!');
   }
 
   private drawFireflies(ctx: CanvasRenderingContext2D, world: TongxinWorld): void {
