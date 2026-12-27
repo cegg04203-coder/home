@@ -156,6 +156,7 @@ export const PARTY_TEXT = {
   catBoard: () => tx('♟️ 棋牌对弈', '♟️ Permainan Papan'),
   catWord: () => tx('💬 默契与文字', '💬 Kompak & Kata'),
   catAction: () => tx('⚔️ 动作与派对', '⚔️ Aksi & Pesta'),
+  catStory: () => tx('🕯️ 剧情解密', '🕯️ Misteri Cerita'),
   playAgain: () => tx('🔄 再来一局', '🔄 Main Lagi'),
   exitGame: () => tx('退出返回别墅', 'Keluar ke Vila'),
   onlineTag: (partner: string) => tx(`🟢 1v1 联机中 · 对手：${partner}`, `🟢 Online 1v1 · Lawan: ${partner}`),

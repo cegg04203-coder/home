@@ -2,6 +2,7 @@ import { PARTY_TEXT, tx } from '../../i18n';
 import { BombGridGame } from './bombGrid';
 import { EnergyClashGame } from './energyClash';
 import { GobbletGame } from './gobblet';
+import { LanternMansionGame } from './lanternMansion';
 import { PillowDuelGame } from './pillowDuel';
 import { SateGrillGame } from './sateGrill';
 import { ScooterDashGame } from './scooterDash';
@@ -47,6 +48,7 @@ export class PartyGamesHub {
   private energyClash: EnergyClashGame;
   private pillowDuel: PillowDuelGame;
   private tongxin: TongxinGame;
+  private lantern: LanternMansionGame;
 
   private hubOverlay: HTMLDivElement;
   private hubCard: HTMLDivElement;
@@ -64,6 +66,7 @@ export class PartyGamesHub {
     this.energyClash = new EnergyClashGame(hooks);
     this.pillowDuel = new PillowDuelGame(hooks);
     this.tongxin = new TongxinGame(hooks);
+    this.lantern = new LanternMansionGame(hooks);
 
     this.hubOverlay = document.createElement('div');
     this.hubOverlay.className = 'modal-overlay hidden';
@@ -91,7 +94,8 @@ export class PartyGamesHub {
       this.scooterDash.openState ||
       this.energyClash.openState ||
       this.pillowDuel.openState ||
-      this.tongxin.openState
+      this.tongxin.openState ||
+      this.lantern.openState
     );
   }
 
@@ -106,7 +110,8 @@ export class PartyGamesHub {
       this.scooterDash.isActiveMatch() ||
       this.energyClash.isActiveMatch() ||
       this.pillowDuel.isActiveMatch() ||
-      this.tongxin.isActiveMatch()
+      this.tongxin.isActiveMatch() ||
+      this.lantern.isActiveMatch()
     );
   }
 
@@ -136,6 +141,7 @@ export class PartyGamesHub {
     else if (this.energyClash.openState) this.energyClash.close();
     else if (this.pillowDuel.openState) this.pillowDuel.close();
     else if (this.tongxin.openState) this.tongxin.close();
+    else if (this.lantern.openState) this.lantern.close();
   }
 
   public openGame(id: PartyGameId, pillowStage?: PillowDuelStage): void {
@@ -170,6 +176,9 @@ export class PartyGamesHub {
         break;
       case 'tongxin':
         this.tongxin.open();
+        break;
+      case 'lantern':
+        this.lantern.open();
         break;
     }
   }
@@ -206,6 +215,9 @@ export class PartyGamesHub {
       case 'tongxin':
         this.tongxin.handleMessage(msg);
         break;
+      case 'lantern':
+        this.lantern.handleMessage(msg);
+        break;
     }
   }
 
@@ -233,6 +245,7 @@ export class PartyGamesHub {
     this.energyClash.refreshConnectionState();
     this.pillowDuel.refreshConnectionState();
     this.tongxin.refreshConnectionState();
+    this.lantern.refreshConnectionState();
   }
 
   public refreshLanguage(): void {
@@ -247,6 +260,7 @@ export class PartyGamesHub {
     this.energyClash.refreshLanguage();
     this.pillowDuel.refreshLanguage();
     this.tongxin.refreshLanguage();
+    this.lantern.refreshLanguage();
   }
 
   public resyncOnReconnect(): void {
@@ -260,6 +274,7 @@ export class PartyGamesHub {
     this.energyClash.resyncOnReconnect();
     this.pillowDuel.resyncOnReconnect();
     this.tongxin.resyncOnReconnect();
+    this.lantern.resyncOnReconnect();
   }
 
   private renderHub(): void {
@@ -287,6 +302,17 @@ export class PartyGamesHub {
       <p class="modal-desc">${PARTY_TEXT.hubDesc()}</p>
 
       <div class="pg-hub-sections">
+        <div class="pg-hub-sec">
+          <div class="pg-hub-sec-title">${PARTY_TEXT.catStory()}</div>
+          <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new pg-hub-tile-lantern" data-launch="lantern">
+              <span class="pg-tile-ico">🕯️</span>
+              <span class="pg-tile-name">${tx('雨夜守灯', 'Penjaga Lentera')}</span>
+              <span class="pg-tile-sub">${tx('双人非对称 · 三幕微恐', '2P Asimetris · 3 Babak')}</span>
+            </button>
+          </div>
+        </div>
+
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catAction()}</div>
           <div class="pg-hub-grid">
@@ -398,7 +424,8 @@ export class PartyGamesHub {
           target === 'scooter' ||
           target === 'energyclash' ||
           target === 'pillowduel' ||
-          target === 'tongxin'
+          target === 'tongxin' ||
+          target === 'lantern'
         ) {
           this.openGame(target);
         } else if (target === 'gomoku' || target === 'pictionary' || target === 'memory') {

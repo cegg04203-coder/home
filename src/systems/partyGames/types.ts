@@ -19,7 +19,8 @@ export type PartyGameId =
   | 'scooter'
   | 'energyclash'
   | 'pillowduel'
-  | 'tongxin';
+  | 'tongxin'
+  | 'lantern';
 export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
@@ -491,7 +492,100 @@ export type PartyGameMsg =
       stars?: number;
     }
   | { game: 'tongxin'; k: 'sync_req'; gameId: string }
-  | { game: 'tongxin'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'tongxin'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 11. Rainy Night Lantern Keeper (雨夜守灯 · Penjaga Lentera) ===
+  | {
+      game: 'lantern';
+      k: 'role_pick';
+      gameId: string;
+      role: 'cn' | 'id';
+      slot: PartySlot;
+      senderName: string;
+    }
+  | {
+      game: 'lantern';
+      k: 'start';
+      gameId: string;
+      role: 'cn' | 'id';
+      starterName: string;
+    }
+  | {
+      game: 'lantern';
+      k: 'abacus';
+      gameId: string;
+      rods: [number, number, number];
+      solved: boolean;
+    }
+  | {
+      game: 'lantern';
+      k: 'teak_dial';
+      gameId: string;
+      hour: number;
+      minute: number;
+      icon: 'tea' | 'lantern' | 'bamboo' | 'jasmine';
+      solved: boolean;
+    }
+  | {
+      game: 'lantern';
+      k: 'puppets';
+      gameId: string;
+      order: Array<'gunungan' | 'male' | 'female' | null>;
+      aligned: boolean;
+    }
+  | {
+      game: 'lantern';
+      k: 'bookshelf';
+      gameId: string;
+      chars: [string, string, string];
+      solved: boolean;
+    }
+  | {
+      game: 'lantern';
+      k: 'altar';
+      gameId: string;
+      slots: Partial<
+        Record<
+          'east' | 'south' | 'west' | 'north' | 'center',
+          'watch' | 'tea' | 'batik' | 'jasmine' | 'wayang' | null
+        >
+      >;
+    }
+  | {
+      game: 'lantern';
+      k: 'altar_ignite';
+      gameId: string;
+      success: boolean;
+      completedAt?: number;
+      wrongDirs?: string[];
+    }
+  | { game: 'lantern'; k: 'sync_req'; gameId: string }
+  | {
+      game: 'lantern';
+      k: 'sync';
+      gameId: string;
+      act: 1 | 2 | 3 | 4;
+      abacus: [number, number, number];
+      abacusSolved: boolean;
+      dialHour: number;
+      dialMinute: number;
+      dialIcon: 'tea' | 'lantern' | 'bamboo' | 'jasmine';
+      dialSolved: boolean;
+      puppets: Array<'gunungan' | 'male' | 'female' | null>;
+      puppetsAligned: boolean;
+      bookshelfChars: [string, string, string];
+      bookshelfSolved: boolean;
+      altarSlots: Partial<
+        Record<
+          'east' | 'south' | 'west' | 'north' | 'center',
+          'watch' | 'tea' | 'batik' | 'jasmine' | 'wayang' | null
+        >
+      >;
+      completedAt: number | null;
+      roles: Partial<Record<PartySlot, 'cn' | 'id'>>;
+    }
+  | { game: 'lantern'; k: 'reset'; gameId: string; starterName: string }
+  | { game: 'lantern'; k: 'exit'; gameId: string | null; byName: string };
 
 export interface TongxinStatePacket {
   gameId: string;
