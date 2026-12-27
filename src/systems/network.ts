@@ -84,7 +84,7 @@ export const ROOM_PREFIX = 'villa150/room/';
 /** 固定 1v1 专属高随机度默认房间频道（兼容 URL ?room= 覆盖） */
 export const DEFAULT_ROOM_CODE = 'warmwood_villa_7x9k2m_cegg';
 /** Cloudflare Workers + Durable Objects 专属 WebSocket 房间主力信令与兜底通道（支持 localStorage 或 URL ?relay= 覆盖） */
-export const RELAY_WS_URL = 'wss://villia-relay.你的子域.workers.dev/ws';
+export const RELAY_WS_URL = 'wss://villia-relay.cegg04203.workers.dev/ws';
 export const RELAY_WS_STORAGE_KEY = 'villa150_relay_ws_url';
 /** CF 专属房间保活心跳间隔：每 15 秒发送 {"type":"__ping"} */
 const CF_HEARTBEAT_INTERVAL_MS = 15000;
