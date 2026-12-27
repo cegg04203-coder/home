@@ -10,10 +10,132 @@ import type {
   PillowDuelItemKind,
   PillowDuelMoveKind,
   PillowDuelStage,
+  PillowSkinId,
   PillowStatePacket,
 } from './types';
 
 type MatchPhase = 'lobby' | 'round_intro' | 'fighting' | 'round_over' | 'match_over';
+
+const PILLOW_SKIN_STORAGE_KEY = 'villia_pillow_skin_v1';
+const PILLOW_SKIN_IDS: readonly PillowSkinId[] = ['cloud', 'batik', 'porcelain', 'cyber', 'baguette'];
+
+type SkinParticleKind = 'feather' | 'petal' | 'porcelain' | 'pixel_sq' | 'crumb';
+
+interface PillowSkinMeta {
+  id: PillowSkinId;
+  label: () => string;
+  particleKind: SkinParticleKind;
+  particleColors: string[];
+  accentColors: string[];
+  arcOuter: string;
+  arcMid: string;
+  arcCore: string;
+  shockwaveColor: string;
+  popupFill: string;
+  popupStroke: string;
+  popupBigFill: string;
+  popupBigStroke: string;
+}
+
+const PILLOW_SKIN_META: Record<PillowSkinId, PillowSkinMeta> = {
+  cloud: {
+    id: 'cloud',
+    label: () => PARTY_TEXT.pdSkinCloud(),
+    particleKind: 'feather',
+    particleColors: ['#ffffff', '#fff8ee', '#ffe8f0', '#e8f5ff', '#fff2cc'],
+    accentColors: ['#ffd95e', '#ff9ec7', '#7ee4ff', '#a8f0a5'],
+    arcOuter: 'rgba(255, 246, 224, 0.36)',
+    arcMid: 'rgba(255, 250, 236, 0.68)',
+    arcCore: 'rgba(255, 255, 252, 0.92)',
+    shockwaveColor: '#fff4d6',
+    popupFill: '#fff7dc',
+    popupStroke: '#b86c36',
+    popupBigFill: '#ffe57f',
+    popupBigStroke: '#c4462b',
+  },
+  batik: {
+    id: 'batik',
+    label: () => PARTY_TEXT.pdSkinBatik(),
+    particleKind: 'petal',
+    particleColors: ['#fffef2', '#f7f1d5', '#ffd85e', '#e6a938', '#fff5cc'],
+    accentColors: ['#ffd95e', '#f5b83d', '#fff9d6', '#c98428'],
+    arcOuter: 'rgba(138, 86, 36, 0.4)',
+    arcMid: 'rgba(235, 184, 72, 0.68)',
+    arcCore: 'rgba(255, 244, 190, 0.94)',
+    shockwaveColor: '#f5c451',
+    popupFill: '#fff2ba',
+    popupStroke: '#5c3114',
+    popupBigFill: '#ffd95e',
+    popupBigStroke: '#6b3410',
+  },
+  porcelain: {
+    id: 'porcelain',
+    label: () => PARTY_TEXT.pdSkinPorcelain(),
+    particleKind: 'porcelain',
+    particleColors: ['#eef8ff', '#9ad9ff', '#4da3e8', '#1f62b5', '#d6f0ff'],
+    accentColors: ['#7ee4ff', '#3a88d8', '#ffffff', '#1e5aa8'],
+    arcOuter: 'rgba(30, 90, 168, 0.38)',
+    arcMid: 'rgba(77, 163, 232, 0.68)',
+    arcCore: 'rgba(232, 248, 255, 0.94)',
+    shockwaveColor: '#5cb8ff',
+    popupFill: '#e6f7ff',
+    popupStroke: '#154485',
+    popupBigFill: '#9ce0ff',
+    popupBigStroke: '#0e3269',
+  },
+  cyber: {
+    id: 'cyber',
+    label: () => PARTY_TEXT.pdSkinCyber(),
+    particleKind: 'pixel_sq',
+    particleColors: ['#00f5ff', '#ff38c7', '#b46bff', '#ffffff', '#63ffea'],
+    accentColors: ['#00f5ff', '#ff38c7', '#ffe84d', '#b46bff'],
+    arcOuter: 'rgba(255, 56, 199, 0.36)',
+    arcMid: 'rgba(0, 245, 255, 0.66)',
+    arcCore: 'rgba(255, 255, 255, 0.94)',
+    shockwaveColor: '#00f5ff',
+    popupFill: '#7efcff',
+    popupStroke: '#8f1473',
+    popupBigFill: '#ff70e0',
+    popupBigStroke: '#1a0a3d',
+  },
+  baguette: {
+    id: 'baguette',
+    label: () => PARTY_TEXT.pdSkinBaguette(),
+    particleKind: 'crumb',
+    particleColors: ['#f5c878', '#d99340', '#ffe3a8', '#b86e24', '#f2ba63'],
+    accentColors: ['#ffe08a', '#e8a245', '#fff2cc', '#c47424'],
+    arcOuter: 'rgba(200, 121, 40, 0.36)',
+    arcMid: 'rgba(242, 184, 92, 0.68)',
+    arcCore: 'rgba(255, 244, 206, 0.94)',
+    shockwaveColor: '#f5be64',
+    popupFill: '#ffe9ad',
+    popupStroke: '#8c4912',
+    popupBigFill: '#ffd066',
+    popupBigStroke: '#6e3208',
+  },
+};
+
+function isValidPillowSkin(v: unknown): v is PillowSkinId {
+  return typeof v === 'string' && (PILLOW_SKIN_IDS as readonly string[]).includes(v);
+}
+
+function loadSavedPillowSkin(): PillowSkinId {
+  try {
+    const raw = window.localStorage.getItem(PILLOW_SKIN_STORAGE_KEY);
+    if (isValidPillowSkin(raw)) return raw;
+  } catch {
+    // ignore storage restriction
+  }
+  return 'cloud';
+}
+
+function savePillowSkin(skin: PillowSkinId): void {
+  try {
+    window.localStorage.setItem(PILLOW_SKIN_STORAGE_KEY, skin);
+  } catch {
+    // ignore storage restriction
+  }
+}
 
 interface Fighter {
   slot: PartySlot;
@@ -49,8 +171,12 @@ interface Fighter {
   squashTimer: number;
   squashKind: 'none' | 'takeoff' | 'land';
   airSlamPlunged: boolean;
+  airSlamLanded: boolean;
+  airSlamRecoverTimer: number;
+  wallBouncedThisHurt: boolean;
   miniThrowCooldown: number;
   miniThrowShake: number;
+  pillowSkin: PillowSkinId;
 }
 
 interface BalloonItem {
@@ -76,6 +202,7 @@ interface Projectile {
   spin: number;
   reflected: boolean;
   hitDone: boolean;
+  pillowSkin?: PillowSkinId;
 }
 
 interface FeatherParticle {
@@ -90,7 +217,20 @@ interface FeatherParticle {
   maxLife: number;
   size: number;
   color: string;
-  kind: 'feather' | 'star' | 'puff' | 'ring';
+  kind:
+    | 'feather'
+    | 'star'
+    | 'puff'
+    | 'ring'
+    | 'petal'
+    | 'gold_flake'
+    | 'porcelain'
+    | 'pixel_sq'
+    | 'crumb'
+    | 'shockwave'
+    | 'afterimage';
+  w?: number;
+  h?: number;
 }
 
 interface ComicPopup {
@@ -133,9 +273,14 @@ const HEAVY_STARTUP = 0.255;
 const HEAVY_ACTIVE = 0.135;
 const HEAVY_TOTAL = 0.64;
 
-const AIR_SLAM_STARTUP = 0.1;
-const AIR_SLAM_ACTIVE = 0.24;
-const AIR_SLAM_TOTAL = 0.46;
+const AIR_SLAM_STARTUP = 0.095;
+const AIR_SLAM_ACTIVE = 0.42;
+const AIR_SLAM_TOTAL = 0.72;
+const AIR_SLAM_WHIFF_RECOVER = 0.22;
+
+const UPPERCUT_STARTUP = 0.08;
+const UPPERCUT_ACTIVE = 0.19;
+const UPPERCUT_TOTAL = 0.56;
 
 const GIANT_STARTUP = 0.16;
 const GIANT_ACTIVE = 0.15;
@@ -154,7 +299,8 @@ const SPECIAL_TOTAL = 0.62;
 
 const LIGHT_WORDS = ['POOF!', 'FLUFF!', 'BOP!'];
 const HEAVY_WORDS = ['BONK!', 'WHAM!', 'BOOF!'];
-const AIR_SLAM_WORDS = ['SLAM!', 'CRASH!', 'BONK!'];
+const AIR_SLAM_WORDS = ['SLAM!', 'CRASH!', 'BOOM!'];
+const UPPERCUT_WORDS = ['RISING!', 'UPPER!', 'SOAR!'];
 const GIANT_WORDS = ['MEGA POOF!', 'SUPER FLUFF!', 'BIG BONK!'];
 const MINI_PILLOW_WORDS = ['POOF!', 'BOOP!', 'FLUFF!'];
 
@@ -167,7 +313,8 @@ function makeFighter(
   name: string,
   character: CharacterId,
   costume: CostumeId,
-  parts?: OutfitParts
+  parts?: OutfitParts,
+  pillowSkin: PillowSkinId = 'cloud'
 ): Fighter {
   const startX = slot === 'host' ? 250 : ARENA_W - 250;
   return {
@@ -204,8 +351,12 @@ function makeFighter(
     squashTimer: 0,
     squashKind: 'none',
     airSlamPlunged: false,
+    airSlamLanded: false,
+    airSlamRecoverTimer: 0,
+    wallBouncedThisHurt: false,
     miniThrowCooldown: 0,
     miniThrowShake: 0,
+    pillowSkin,
   };
 }
 
@@ -221,6 +372,7 @@ export class PillowDuelGame {
   private rotateBtn: HTMLButtonElement;
   private portraitTipEl: HTMLDivElement;
   private stageChipsEl: HTMLDivElement;
+  private skinStripEl: HTMLDivElement;
   private netBadgeEl: HTMLSpanElement;
   private exitBtn: HTMLButtonElement;
 
@@ -285,9 +437,15 @@ export class PillowDuelGame {
   private specialBannerTimer = 0;
   private elapsedSec = 0;
 
+  // Skin state
+  private localPillowSkin: PillowSkinId = loadSavedPillowSkin();
+  private remotePillowSkin: PillowSkinId = 'cloud';
+
   // Input state
   private inputLeft = false;
   private inputRight = false;
+  private inputUp = false;
+  private inputUpBias = false;
   private inputGuard = false;
   private lastTapLeftAt = 0;
   private lastTapRightAt = 0;
@@ -299,6 +457,11 @@ export class PillowDuelGame {
   private aiGuardUntil = 0;
   private aiAggression = 0.55;
   private aiNextMiniThrowAt = 0;
+  private aiNextAirSlamAt = 0;
+  private aiNextUppercutAt = 0;
+  private aiPendingAirSlam = false;
+  private aiPlayerGuardHoldSec = 0;
+  private aiPlayerAirRecentSec = 0;
 
   // Loop & Listeners
   private rafId: number | null = null;
@@ -331,6 +494,15 @@ export class PillowDuelGame {
                 <button type="button" class="pd-chip active" data-stage="living">${PARTY_TEXT.pdStageLiving()}</button>
                 <button type="button" class="pd-chip" data-stage="terrace">${PARTY_TEXT.pdStageTerrace()}</button>
                 <button type="button" class="pd-chip" data-stage="beach">${PARTY_TEXT.pdStageBeach()}</button>
+              </div>
+              <div class="pd-skin-strip" id="pd-skin-strip" aria-label="${PARTY_TEXT.pdSkinLabel()}">
+                <span class="pd-skin-strip-lbl">${PARTY_TEXT.pdSkinLabel()}</span>
+                ${PILLOW_SKIN_IDS.map(
+                  (id) =>
+                    `<button type="button" class="pd-skin-swatch${
+                      id === this.localPillowSkin ? ' active' : ''
+                    }" data-skin="${id}" title="${PILLOW_SKIN_META[id].label()}" aria-label="${PILLOW_SKIN_META[id].label()}"></button>`
+                ).join('')}
               </div>
               <div class="pd-top-right-tools">
                 <div class="pd-portrait-tip hidden" id="pd-portrait-tip">${PARTY_TEXT.pdLandscapeTip()}</div>
@@ -453,6 +625,7 @@ export class PillowDuelGame {
     this.rotateBtn = this.overlay.querySelector('#pd-rotate-btn')!;
     this.portraitTipEl = this.overlay.querySelector('#pd-portrait-tip')!;
     this.stageChipsEl = this.overlay.querySelector('#pd-stage-chips')!;
+    this.skinStripEl = this.overlay.querySelector('#pd-skin-strip')!;
     this.netBadgeEl = this.overlay.querySelector('#pd-net-badge')!;
     this.exitBtn = this.overlay.querySelector('#pd-exit-btn')!;
 
@@ -545,12 +718,45 @@ export class PillowDuelGame {
       ? remoteP.name
       : `${tx('AI 伙伴', 'Partner AI')} · ${partnerChar === 'lin' ? 'Lin' : 'Milo'}`;
 
+    const aiPartnerSkin: PillowSkinId =
+      this.soloAiMode
+        ? PILLOW_SKIN_IDS[(PILLOW_SKIN_IDS.indexOf(this.localPillowSkin) + 1) % PILLOW_SKIN_IDS.length]
+        : this.remotePillowSkin;
+
     if (!this.soloAiMode && role === 'guest') {
-      this.hostFighter = makeFighter('host', partnerName, partnerChar, partnerCostume, partnerParts);
-      this.guestFighter = makeFighter('guest', localName, localChar, localCostume, localParts);
+      this.hostFighter = makeFighter(
+        'host',
+        partnerName,
+        partnerChar,
+        partnerCostume,
+        partnerParts,
+        aiPartnerSkin
+      );
+      this.guestFighter = makeFighter(
+        'guest',
+        localName,
+        localChar,
+        localCostume,
+        localParts,
+        this.localPillowSkin
+      );
     } else {
-      this.hostFighter = makeFighter('host', localName, localChar, localCostume, localParts);
-      this.guestFighter = makeFighter('guest', partnerName, partnerChar, partnerCostume, partnerParts);
+      this.hostFighter = makeFighter(
+        'host',
+        localName,
+        localChar,
+        localCostume,
+        localParts,
+        this.localPillowSkin
+      );
+      this.guestFighter = makeFighter(
+        'guest',
+        partnerName,
+        partnerChar,
+        partnerCostume,
+        partnerParts,
+        aiPartnerSkin
+      );
     }
   }
 
@@ -596,11 +802,21 @@ export class PillowDuelGame {
 
     this.overlay.classList.remove('hidden');
     this.syncStageChipUI();
+    this.syncSkinUi();
     this.updateNetworkBadge();
     this.refreshHudLabels();
     this.renderLobbyCard();
     this.syncBarsUI();
     this.updateViewportLayout();
+    if (this.isOnlineAvailable()) {
+      this.hooks.sendPacket({
+        game: 'pillowduel',
+        k: 'skin',
+        gameId: this.gameId || null,
+        slot: this.getMySlot(),
+        pillowSkin: this.localPillowSkin,
+      });
+    }
 
     window.addEventListener('keydown', this.boundKeyDown, { passive: false });
     window.addEventListener('keyup', this.boundKeyUp);
@@ -747,6 +963,17 @@ export class PillowDuelGame {
     return clamp((clientX - rect.left) / denom, 0, 1);
   }
 
+  private mapClientToRectProgressY(clientX: number, clientY: number, el: HTMLElement): number {
+    const rect = el.getBoundingClientRect();
+    if (this.cssRotated) {
+      // Element is rotated +90deg clockwise: its visual local +Y runs along screen -X (right -> left)
+      const denom = Math.max(1, rect.width);
+      return clamp((rect.right - clientX) / denom, 0, 1);
+    }
+    const denom = Math.max(1, rect.height);
+    return clamp((clientY - rect.top) / denom, 0, 1);
+  }
+
   public refreshConnectionState(): void {
     if (!this.isOpen) return;
     this.updateNetworkBadge();
@@ -796,6 +1023,17 @@ export class PillowDuelGame {
     const throwLbl = this.btnThrow.querySelector('.pd-throw-mini-lbl');
     if (throwLbl) throwLbl.textContent = PARTY_TEXT.pdThrowMini();
     this.btnThrow.title = PARTY_TEXT.pdThrowRule();
+    const skinLbl = this.skinStripEl.querySelector('.pd-skin-strip-lbl');
+    if (skinLbl) skinLbl.textContent = PARTY_TEXT.pdSkinLabel();
+    this.skinStripEl.setAttribute('aria-label', PARTY_TEXT.pdSkinLabel());
+    this.skinStripEl.querySelectorAll<HTMLButtonElement>('[data-skin]').forEach((btn) => {
+      const id = btn.dataset.skin as PillowSkinId;
+      if (isValidPillowSkin(id)) {
+        const lbl = PILLOW_SKIN_META[id].label();
+        btn.title = lbl;
+        btn.setAttribute('aria-label', lbl);
+      }
+    });
     this.syncActionButtonsUI();
   }
 
@@ -803,6 +1041,37 @@ export class PillowDuelGame {
     this.stageChipsEl.querySelectorAll<HTMLButtonElement>('[data-stage]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.stage === this.stage);
     });
+  }
+
+  private syncSkinUi(): void {
+    this.skinStripEl.querySelectorAll<HTMLButtonElement>('[data-skin]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.skin === this.localPillowSkin);
+    });
+    this.lobbyCardEl.querySelectorAll<HTMLButtonElement>('[data-lobby-skin]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.lobbySkin === this.localPillowSkin);
+    });
+  }
+
+  private setLocalPillowSkin(skin: PillowSkinId, broadcast = true): void {
+    if (!isValidPillowSkin(skin)) return;
+    this.localPillowSkin = skin;
+    savePillowSkin(skin);
+    const local = this.getLocalFighter();
+    if (local) {
+      local.pillowSkin = skin;
+      this.spawnSkinParticles(local.x + local.facing * 24, local.y - 54, 8, skin, false);
+    }
+    this.syncSkinUi();
+    this.hooks.onPlayPop(600);
+    if (broadcast && this.isOnlineAvailable()) {
+      this.hooks.sendPacket({
+        game: 'pillowduel',
+        k: 'skin',
+        gameId: this.gameId || null,
+        slot: this.getMySlot(),
+        pillowSkin: skin,
+      });
+    }
   }
 
   private bindUiEvents(): void {
@@ -833,6 +1102,14 @@ export class PillowDuelGame {
       });
     });
 
+    this.skinStripEl.querySelectorAll<HTMLButtonElement>('[data-skin]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSkin = btn.dataset.skin as PillowSkinId;
+        if (!isValidPillowSkin(nextSkin) || nextSkin === this.localPillowSkin) return;
+        this.setLocalPillowSkin(nextSkin, true);
+      });
+    });
+
     // Thoroughly prevent long-press text selection & context menus across fullscreen arena & touch pads
     this.overlay.addEventListener('contextmenu', (e) => e.preventDefault());
     this.overlay.addEventListener('selectstart', (e) => e.preventDefault());
@@ -858,17 +1135,21 @@ export class PillowDuelGame {
       el.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
     }
     const applyLrFromPointer = (e: PointerEvent, isInitialDown: boolean) => {
-      const ratio = this.mapClientToRectProgressX(e.clientX, e.clientY, lrRow);
-      const wantLeft = ratio < 0.5;
+      const ratioX = this.mapClientToRectProgressX(e.clientX, e.clientY, lrRow);
+      const ratioY = this.mapClientToRectProgressY(e.clientX, e.clientY, lrRow);
+      const wantLeft = ratioX < 0.5;
       const wantRight = !wantLeft;
+      const upBiased = ratioY < 0.28;
       if (isInitialDown) {
         if (wantLeft) this.handleDirTap(-1);
         else this.handleDirTap(1);
       }
       this.inputLeft = wantLeft;
       this.inputRight = wantRight;
+      this.inputUpBias = upBiased;
       this.btnLeft.classList.toggle('pressed', wantLeft);
       this.btnRight.classList.toggle('pressed', wantRight);
+      this.btnJump.classList.toggle('up-bias', upBiased);
     };
 
     lrRow.addEventListener('pointerdown', (e) => {
@@ -891,19 +1172,25 @@ export class PillowDuelGame {
       this.dpadPointerId = null;
       this.inputLeft = false;
       this.inputRight = false;
+      this.inputUpBias = false;
       this.btnLeft.classList.remove('pressed');
       this.btnRight.classList.remove('pressed');
+      this.btnJump.classList.remove('up-bias');
     };
     lrRow.addEventListener('pointerup', endLr);
     lrRow.addEventListener('pointercancel', endLr);
 
-    // Jump button
+    // Jump button (also holds inputUp for ↑+Heavy uppercut!)
     this.btnJump.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      this.inputUp = true;
       this.btnJump.classList.add('pressed');
       this.triggerJump();
     });
-    const releaseJump = () => this.btnJump.classList.remove('pressed');
+    const releaseJump = () => {
+      this.inputUp = false;
+      this.btnJump.classList.remove('pressed');
+    };
     this.btnJump.addEventListener('pointerup', releaseJump);
     this.btnJump.addEventListener('pointercancel', releaseJump);
 
@@ -965,11 +1252,13 @@ export class PillowDuelGame {
   private clearHeldInputs(): void {
     this.inputLeft = false;
     this.inputRight = false;
+    this.inputUp = false;
+    this.inputUpBias = false;
     this.inputGuard = false;
     this.dpadPointerId = null;
     this.btnLeft.classList.remove('pressed');
     this.btnRight.classList.remove('pressed');
-    this.btnJump.classList.remove('pressed');
+    this.btnJump.classList.remove('pressed', 'up-bias');
     this.btnLight.classList.remove('pressed');
     this.btnHeavy.classList.remove('pressed');
     this.btnGuard.classList.remove('pressed');
@@ -1012,6 +1301,7 @@ export class PillowDuelGame {
       this.inputRight = true;
       this.btnRight.classList.add('pressed');
     } else if (code === 'KeyW' || code === 'ArrowUp' || code === 'Space') {
+      if (code === 'KeyW' || code === 'ArrowUp') this.inputUp = true;
       this.btnJump.classList.add('pressed');
       this.triggerJump();
     } else if (code === 'KeyJ') {
@@ -1042,6 +1332,7 @@ export class PillowDuelGame {
       this.inputRight = false;
       this.btnRight.classList.remove('pressed');
     } else if (code === 'KeyW' || code === 'ArrowUp' || code === 'Space') {
+      if (code === 'KeyW' || code === 'ArrowUp') this.inputUp = false;
       this.btnJump.classList.remove('pressed');
     } else if (code === 'KeyJ') {
       this.btnLight.classList.remove('pressed');
@@ -1145,14 +1436,55 @@ export class PillowDuelGame {
     f.hitConfirmedThisSwing = false;
     f.swingHeavyGiant = usingGiant;
     f.airSlamPlunged = false;
-    // Brief hang anticipation before diving downward toward opponent
-    f.vy = Math.min(f.vy, -135);
-    f.vx = f.facing * MOVE_SPEED * 0.72;
+    f.airSlamLanded = false;
+    f.airSlamRecoverTimer = 0;
+    // Brief mid-air coil before plunging fast downward
+    f.vy = Math.min(f.vy, -110);
+    f.vx = f.facing * MOVE_SPEED * 0.56;
     if (usingGiant) {
       f.itemCharges -= 1;
       if (f.itemCharges <= 0) f.item = null;
     }
     this.hooks.onPlayPillowWhoosh?.(true);
+    this.syncActionButtonsUI();
+  }
+
+  private triggerUppercut(f: Fighter): void {
+    const opp = this.getOpponentOf(f);
+    this.updateAutoFacing(f, opp, true);
+    const usingGiant = f.item === 'giant_pillow' && f.itemCharges > 0;
+    f.state = 'uppercut';
+    f.stateTime = 0;
+    f.hitConfirmedThisSwing = false;
+    f.swingHeavyGiant = usingGiant;
+    f.airSlamPlunged = false;
+    f.airSlamLanded = false;
+    f.airSlamRecoverTimer = 0;
+    // Slight rising hop + forward momentum for anti-air uppercut arc
+    f.vy = -445;
+    f.vx = f.facing * 150;
+    f.squashKind = 'takeoff';
+    f.squashTimer = 0.16;
+    if (usingGiant) {
+      f.itemCharges -= 1;
+      if (f.itemCharges <= 0) f.item = null;
+    }
+    this.hooks.onPlayPillowWhoosh?.(true);
+    this.spawnUppercutLaunchVfx(f.x, f.y, f.facing, f.pillowSkin);
+    if (this.isOnlineMatch() && f.slot === this.getMySlot()) {
+      this.hooks.sendPacket({
+        game: 'pillowduel',
+        k: 'vfx',
+        gameId: this.gameId,
+        round: this.round,
+        slot: f.slot,
+        kind: 'uppercut_launch',
+        x: Math.round(f.x),
+        y: Math.round(f.y),
+        facing: f.facing,
+        pillowSkin: f.pillowSkin,
+      });
+    }
     this.syncActionButtonsUI();
   }
 
@@ -1174,12 +1506,6 @@ export class PillowDuelGame {
     // If holding plush slipper, throw it!
     if (f.item === 'slipper') {
       this.performSlipperThrow(f);
-      return;
-    }
-
-    // Airborne light attack triggers tactical overhead Air Slam!
-    if (f.y < GROUND_Y - 18) {
-      this.triggerAirSlam(f);
       return;
     }
 
@@ -1206,7 +1532,17 @@ export class PillowDuelGame {
     const opp = this.getOpponentOf(f);
     this.updateAutoFacing(f, opp, true);
 
-    // Airborne heavy attack triggers tactical overhead Air Slam!
+    // Move B: ↑ (held or mobile D-pad up-bias, including early jump startup kara-cancel) + Heavy -> 升龙甩枕!
+    if (!fighter && (this.inputUp || this.inputUpBias)) {
+      const groundedOrJustJumped =
+        f.y >= GROUND_Y - 18 || (f.state === 'jump' && f.stateTime <= 0.15 && f.y >= GROUND_Y - 76);
+      if (groundedOrJustJumped) {
+        this.triggerUppercut(f);
+        return;
+      }
+    }
+
+    // Move A: Airborne Heavy -> 空中泰山压顶!
     if (f.y < GROUND_Y - 18) {
       this.triggerAirSlam(f);
       return;
@@ -1355,6 +1691,8 @@ export class PillowDuelGame {
         gameId: this.gameId,
         stage: this.stage,
         starterName: this.hooks.getLocalName(),
+        starterSlot: this.getMySlot(),
+        pillowSkin: this.localPillowSkin,
       });
     }
 
@@ -1401,12 +1739,21 @@ export class PillowDuelGame {
       f.squashTimer = 0;
       f.squashKind = 'none';
       f.airSlamPlunged = false;
+      f.airSlamLanded = false;
+      f.airSlamRecoverTimer = 0;
+      f.wallBouncedThisHurt = false;
       f.miniThrowCooldown = 0;
       f.miniThrowShake = 0;
     };
     resetFighter(this.hostFighter);
     resetFighter(this.guestFighter);
-    this.aiNextMiniThrowAt = performance.now() + 3500 + Math.random() * 2500;
+    const nowInit = performance.now();
+    this.aiNextMiniThrowAt = nowInit + 3500 + Math.random() * 2500;
+    this.aiNextAirSlamAt = nowInit + 4500 + Math.random() * 2500;
+    this.aiNextUppercutAt = nowInit + 4000 + Math.random() * 2500;
+    this.aiPendingAirSlam = false;
+    this.aiPlayerGuardHoldSec = 0;
+    this.aiPlayerAirRecentSec = 0;
     this.btnThrow.classList.remove('cd-shake');
 
     this.showBanner(PARTY_TEXT.pdRoundLabel(roundNo), 1.0);
@@ -1567,9 +1914,25 @@ export class PillowDuelGame {
       <div class="pd-card-rules">
         <span>☁️ <b>${PARTY_TEXT.pdLight()}</b> ${tx('快攻打断', 'Cepat')}</span>
         <span>💥 <b>${PARTY_TEXT.pdHeavy()}</b> ${tx('前摇破防', 'Tembus')}</span>
+        <span>⬇️ <b>${PARTY_TEXT.pdAirSlamRule()}</b></span>
+        <span>⬆️ <b>${PARTY_TEXT.pdUppercutRule()}</b></span>
         <span>🛡️ <b>${PARTY_TEXT.pdGuard()}</b> ${tx('瞬按弹反', 'Tangkis')}</span>
         <span>🧸 <b>${PARTY_TEXT.pdThrowRule()}</b></span>
         <span>🌟 <b>${PARTY_TEXT.pdSpecial()}</b> ${tx('满气一键', 'Penuh')}</span>
+      </div>
+      <div class="pd-lobby-skins">
+        <div class="pd-lobby-skins-head">🎨 ${PARTY_TEXT.pdSkinLabel()}</div>
+        <div class="pd-lobby-skins-row">
+          ${PILLOW_SKIN_IDS.map(
+            (id) => `
+            <button type="button" class="pd-lobby-skin-btn${
+              id === this.localPillowSkin ? ' active' : ''
+            }" data-lobby-skin="${id}">
+              <span class="pd-skin-swatch" data-skin="${id}"></span>
+              <span>${PILLOW_SKIN_META[id].label()}</span>
+            </button>`
+          ).join('')}
+        </div>
       </div>
       <div class="pd-card-items-note">
         🎈 ${PARTY_TEXT.pdItemGiant()} · ${PARTY_TEXT.pdItemSlipper()}
@@ -1590,6 +1953,13 @@ export class PillowDuelGame {
     `;
 
     this.lobbyCardEl.classList.remove('hidden');
+    this.lobbyCardEl.querySelectorAll<HTMLButtonElement>('[data-lobby-skin]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSkin = btn.dataset.lobbySkin as PillowSkinId;
+        if (!isValidPillowSkin(nextSkin) || nextSkin === this.localPillowSkin) return;
+        this.setLocalPillowSkin(nextSkin, true);
+      });
+    });
     this.lobbyCardEl.querySelector('#pd-start-online')?.addEventListener('click', () => {
       this.startMatch(false);
     });
@@ -1609,9 +1979,25 @@ export class PillowDuelGame {
         this.soloAiMode = false;
         this.gameId = msg.gameId;
         this.stage = msg.stage;
+        if (isValidPillowSkin(msg.pillowSkin)) {
+          this.remotePillowSkin = msg.pillowSkin;
+        }
         this.wins = { host: 0, guest: 0 };
         this.initFighters();
+        if (isValidPillowSkin(msg.pillowSkin)) {
+          const opp = this.getOpponentFighter();
+          opp.pillowSkin = msg.pillowSkin;
+        }
         this.syncStageChipUI();
+        this.syncSkinUi();
+        // Reply immediately with our own pillow skin so starter sees it right away
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'skin',
+          gameId: this.gameId,
+          slot: this.getMySlot(),
+          pillowSkin: this.localPillowSkin,
+        });
         this.hooks.onToast(
           tx(`🥊 ${msg.starterName} 发起了枕头大乱斗！`, `🥊 ${msg.starterName} memulai Perang Bantal!`)
         );
@@ -1622,6 +2008,29 @@ export class PillowDuelGame {
         if (this.gameId && msg.gameId !== this.gameId) return;
         this.stage = msg.stage;
         this.syncStageChipUI();
+        break;
+      }
+      case 'skin': {
+        if (msg.gameId && this.gameId && msg.gameId !== this.gameId) return;
+        if (!isValidPillowSkin(msg.pillowSkin)) return;
+        if (msg.slot === this.getMySlot()) return;
+        this.remotePillowSkin = msg.pillowSkin;
+        const opp = msg.slot === 'host' ? this.hostFighter : this.guestFighter;
+        if (opp) {
+          opp.pillowSkin = msg.pillowSkin;
+          this.spawnSkinParticles(opp.x + opp.facing * 24, opp.y - 54, 7, msg.pillowSkin, false);
+        }
+        break;
+      }
+      case 'vfx': {
+        if (msg.gameId !== this.gameId || msg.round !== this.round) return;
+        if (msg.slot === this.getMySlot()) return;
+        const skin = isValidPillowSkin(msg.pillowSkin) ? msg.pillowSkin : 'cloud';
+        if (msg.kind === 'air_slam_land') {
+          this.spawnAirSlamShockwave(msg.x, msg.y, skin);
+        } else if (msg.kind === 'uppercut_launch') {
+          this.spawnUppercutLaunchVfx(msg.x, msg.y, msg.facing, skin);
+        }
         break;
       }
       case 'round_start': {
@@ -1636,6 +2045,10 @@ export class PillowDuelGame {
         if (msg.gameId !== this.gameId || msg.round !== this.round) return;
         if (msg.ownerSlot === this.getMySlot()) return;
         if (this.projectiles.some((p) => p.id === msg.projId)) return;
+        const projOwner = msg.ownerSlot === 'host' ? this.hostFighter : this.guestFighter;
+        const projSkin = isValidPillowSkin(msg.pillowSkin)
+          ? msg.pillowSkin
+          : projOwner?.pillowSkin ?? 'cloud';
         this.projectiles.push({
           id: msg.projId,
           owner: msg.ownerSlot,
@@ -1649,10 +2062,11 @@ export class PillowDuelGame {
           spin: 0,
           reflected: false,
           hitDone: false,
+          pillowSkin: projSkin,
         });
         if (msg.kind === 'mini_pillow') {
           this.hooks.onPlayPillowWhoosh?.(false);
-          this.spawnFeathers(msg.x, msg.y, 5, false);
+          this.spawnSkinParticles(msg.x, msg.y, 5, projSkin, false);
         } else if (msg.kind === 'tornado' || msg.kind === 'cannon') {
           this.hooks.onPlayPillowSpecial?.();
           this.specialBannerText =
@@ -1727,6 +2141,7 @@ export class PillowDuelGame {
             spin: 0,
             reflected: true,
             hitDone: false,
+            pillowSkin: isValidPillowSkin(r.pillowSkin) ? r.pillowSkin : defender.pillowSkin,
           });
         }
         break;
@@ -1753,6 +2168,13 @@ export class PillowDuelGame {
       }
       case 'sync_req': {
         if (!this.isOpen || !this.isOnlineMatch() || !this.gameId) return;
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'skin',
+          gameId: this.gameId,
+          slot: this.getMySlot(),
+          pillowSkin: this.localPillowSkin,
+        });
         if (this.getMySlot() === 'host') {
           this.hooks.sendPacket({
             game: 'pillowduel',
@@ -1798,6 +2220,10 @@ export class PillowDuelGame {
     remote.energy = clamp(pkt.energy, 0, MAX_ENERGY);
     remote.item = pkt.item;
     remote.itemCharges = pkt.itemCharges;
+    if (isValidPillowSkin(pkt.pillowSkin)) {
+      remote.pillowSkin = pkt.pillowSkin;
+      this.remotePillowSkin = pkt.pillowSkin;
+    }
   }
 
   private handleIncomingHitOnLocal(
@@ -1821,7 +2247,15 @@ export class PillowDuelGame {
       this.spawnParryEffect(local.x, local.y - 54);
 
       let reflectedProj:
-        | { id: string; kind?: 'slipper' | 'mini_pillow'; x: number; y: number; vx: number; vy: number }
+        | {
+            id: string;
+            kind?: 'slipper' | 'mini_pillow';
+            pillowSkin?: PillowSkinId;
+            x: number;
+            y: number;
+            vx: number;
+            vy: number;
+          }
         | undefined;
       if (msg.moveKind === 'slipper' || msg.moveKind === 'mini_pillow') {
         if (msg.projId) {
@@ -1836,6 +2270,7 @@ export class PillowDuelGame {
         reflectedProj = {
           id: rId,
           kind: isMini ? 'mini_pillow' : 'slipper',
+          pillowSkin: isMini ? local.pillowSkin : undefined,
           x: local.x + dir * 36,
           y: local.y - 50,
           vx: dir * (isMini ? 640 : 670),
@@ -1854,6 +2289,7 @@ export class PillowDuelGame {
           spin: 0,
           reflected: true,
           hitDone: false,
+          pillowSkin: isMini ? local.pillowSkin : undefined,
         });
       }
 
@@ -1895,11 +2331,15 @@ export class PillowDuelGame {
     let dmg = msg.damage;
     let brokeGuard = false;
     if (holdingGuard && (msg.guardBreak || isOverheadBypass)) {
-      dmg = isOverheadBypass ? Math.round(msg.damage * 0.85) : Math.round(msg.damage * 0.65);
+      dmg = isOverheadBypass ? Math.round(msg.damage * 0.92) : Math.round(msg.damage * 0.65);
       brokeGuard = true;
     } else if (holdingGuard && msg.moveKind === 'special') {
       dmg = Math.max(6, Math.round(msg.damage * 0.28));
     }
+
+    const oppSkin = isValidPillowSkin(msg.attackerSkin)
+      ? msg.attackerSkin
+      : this.getOpponentFighter().pillowSkin;
 
     this.applyDamageToFighter(
       local,
@@ -1907,7 +2347,9 @@ export class PillowDuelGame {
       msg.knockbackX,
       msg.knockbackY,
       msg.moveKind,
-      brokeGuard
+      brokeGuard,
+      oppSkin,
+      !!msg.antiAir
     );
   }
 
@@ -2131,6 +2573,7 @@ export class PillowDuelGame {
           energy: Math.round(local.energy),
           item: local.item,
           itemCharges: local.itemCharges,
+          pillowSkin: local.pillowSkin,
           seq: this.stateSendSeq++,
         });
       }
@@ -2175,11 +2618,32 @@ export class PillowDuelGame {
     if (f.dashCooldown > 0) f.dashCooldown = Math.max(0, f.dashCooldown - dt);
     if (f.miniThrowCooldown > 0) f.miniThrowCooldown = Math.max(0, f.miniThrowCooldown - dt);
 
-    // Air slam dive impulse once anticipation completes
+    // Air slam dive impulse once anticipation completes (fast vertical slam + acceleration)
     if (f.state === 'air_slam' && !f.airSlamPlunged && f.stateTime >= AIR_SLAM_STARTUP) {
       f.airSlamPlunged = true;
-      f.vy = Math.max(f.vy, 540);
-      f.vx = f.facing * MOVE_SPEED * 1.18;
+      f.vy = Math.max(f.vy, 660);
+      f.vx = f.facing * MOVE_SPEED * 0.65;
+    }
+
+    // Downward plunge trail particles for air_slam & rising trail for uppercut
+    if (f.state === 'air_slam' && f.airSlamPlunged && !f.airSlamLanded && f.y < GROUND_Y - 6) {
+      if (Math.random() < Math.min(0.85, dt * 34)) {
+        this.spawnSkinParticles(f.x + (Math.random() - 0.5) * 26, f.y - 44, 1, f.pillowSkin, false);
+      }
+      if (f.pillowSkin === 'cyber' && Math.random() < Math.min(0.6, dt * 22)) {
+        this.spawnCyberAfterimage(f.x, f.y - 54, f.facing * 0.4, 46, 26);
+      }
+    } else if (
+      f.state === 'uppercut' &&
+      f.stateTime >= UPPERCUT_STARTUP &&
+      f.stateTime <= UPPERCUT_STARTUP + UPPERCUT_ACTIVE
+    ) {
+      if (Math.random() < Math.min(0.8, dt * 30)) {
+        this.spawnSkinParticles(f.x + f.facing * 26, f.y - 68, 1, f.pillowSkin, false);
+      }
+      if (f.pillowSkin === 'cyber' && Math.random() < Math.min(0.6, dt * 22)) {
+        this.spawnCyberAfterimage(f.x + f.facing * 28, f.y - 76, -f.facing * 0.8, 46, 26);
+      }
     }
 
     // Friction on ground during attacks/hurt
@@ -2188,6 +2652,7 @@ export class PillowDuelGame {
       (f.state === 'light' ||
         f.state === 'heavy' ||
         f.state === 'air_slam' ||
+        f.state === 'uppercut' ||
         f.state === 'throw' ||
         f.state === 'mini_throw' ||
         f.state === 'special' ||
@@ -2203,11 +2668,38 @@ export class PillowDuelGame {
     // Gravity
     const wasAirborne = f.y < GROUND_Y - 1;
     if (f.y < GROUND_Y || f.vy < 0) {
-      const gravMul = f.state === 'air_slam' && !f.airSlamPlunged ? 0.35 : 1;
+      const gravMul =
+        f.state === 'air_slam'
+          ? !f.airSlamPlunged
+            ? 0.35
+            : 1.48
+          : f.state === 'hurt' && f.vy < 0
+            ? 0.88
+            : 1;
       f.vy += GRAVITY * gravMul * dt;
     }
 
-    f.x = clamp(f.x + f.vx * dt, LEFT_WALL, RIGHT_WALL);
+    const rawNextX = f.x + f.vx * dt;
+    // Wall bounce when launched airborne in hurt state (pairs with Uppercut anti-air!)
+    if (
+      advanceStates &&
+      f.state === 'hurt' &&
+      f.y < GROUND_Y - 16 &&
+      !f.wallBouncedThisHurt &&
+      ((rawNextX <= LEFT_WALL + 2 && f.vx < -210) || (rawNextX >= RIGHT_WALL - 2 && f.vx > 210))
+    ) {
+      f.wallBouncedThisHurt = true;
+      const wallX = rawNextX <= LEFT_WALL + 2 ? LEFT_WALL + 6 : RIGHT_WALL - 6;
+      f.vx = -f.vx * 0.56;
+      f.vy = Math.min(f.vy, -250);
+      f.stunDur = Math.max(f.stunDur, f.stateTime + 0.34);
+      this.shakeAmp = Math.max(this.shakeAmp, 4.5);
+      this.hooks.onPlayEnergyBlock?.();
+      this.spawnPuffBurst(wallX, f.y - 46, 7, '#fff7e8');
+      this.spawnPopup(wallX, f.y - 86, 'BOING!', '#ffe57f', '#9c4c1c', 0.96);
+    }
+
+    f.x = clamp(rawNextX, LEFT_WALL, RIGHT_WALL);
     f.y += f.vy * dt;
 
     if (f.y >= GROUND_Y) {
@@ -2222,9 +2714,54 @@ export class PillowDuelGame {
           f.state = 'idle';
           f.stateTime = 0;
           this.updateAutoFacing(f, this.getOpponentOf(f), true);
-        } else if (f.state === 'air_slam' && f.stateTime < AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE) {
-          // Brief touchdown shockwave recovery after landing an air slam
-          f.stateTime = Math.max(f.stateTime, AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE - 0.05);
+        } else if (f.state === 'air_slam' && !f.airSlamLanded) {
+          f.airSlamLanded = true;
+          f.vx *= 0.25;
+          // Shockwave burst using fighter's pillow skin palette!
+          this.spawnAirSlamShockwave(f.x, GROUND_Y - 4, f.pillowSkin);
+          if (this.isOnlineMatch() && f.slot === this.getMySlot()) {
+            this.hooks.sendPacket({
+              game: 'pillowduel',
+              k: 'vfx',
+              gameId: this.gameId,
+              round: this.round,
+              slot: f.slot,
+              kind: 'air_slam_land',
+              x: Math.round(f.x),
+              y: GROUND_Y - 4,
+              facing: f.facing,
+              pillowSkin: f.pillowSkin,
+            });
+          }
+          // Small landing shockwave splash hitbox if mid-air dive didn't already hit
+          if (advanceStates && !f.hitConfirmedThisSwing && (this.soloAiMode || f.slot === this.getMySlot())) {
+            const def = this.getOpponentOf(f);
+            if (
+              def.state !== 'ko' &&
+              def.invulnTimer <= 0 &&
+              Math.abs(def.x - f.x) <= 132 &&
+              def.y >= GROUND_Y - 58
+            ) {
+              f.hitConfirmedThisSwing = true;
+              const dir: 1 | -1 = def.x >= f.x ? 1 : -1;
+              const isGiant = f.swingHeavyGiant;
+              const dmg = isGiant ? 24 : 16;
+              f.energy = Math.min(MAX_ENERGY, f.energy + 15);
+              this.resolveHitByAttacker(
+                f,
+                def,
+                isGiant ? 'giant' : 'air_slam',
+                dmg,
+                dir * (isGiant ? 410 : 295),
+                isGiant ? -260 : -190,
+                true,
+                def.x,
+                GROUND_Y - 38
+              );
+            }
+          }
+          // Whiffed air slam has ~0.22s brief landing recovery; landed hit recovers snappier
+          f.airSlamRecoverTimer = f.hitConfirmedThisSwing ? 0.1 : AIR_SLAM_WHIFF_RECOVER;
         }
       }
     }
@@ -2254,11 +2791,26 @@ export class PillowDuelGame {
         f.swingHeavyGiant = false;
       }
     } else if (f.state === 'air_slam') {
-      if (f.stateTime >= AIR_SLAM_TOTAL) {
+      if (f.airSlamLanded) {
+        f.airSlamRecoverTimer = Math.max(0, f.airSlamRecoverTimer - dt);
+        if (f.airSlamRecoverTimer <= 0) {
+          f.state = 'idle';
+          f.stateTime = 0;
+          f.swingHeavyGiant = false;
+          f.airSlamPlunged = false;
+          f.airSlamLanded = false;
+        }
+      } else if (f.stateTime >= AIR_SLAM_TOTAL + 0.5) {
         f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
         f.stateTime = 0;
         f.swingHeavyGiant = false;
         f.airSlamPlunged = false;
+      }
+    } else if (f.state === 'uppercut') {
+      if (f.stateTime >= UPPERCUT_TOTAL) {
+        f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
+        f.stateTime = 0;
+        f.swingHeavyGiant = false;
       }
     } else if (f.state === 'throw' && f.stateTime >= THROW_TOTAL) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
@@ -2275,13 +2827,15 @@ export class PillowDuelGame {
     } else if (f.state === 'hurt' && f.stateTime >= f.stunDur) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
+      f.wallBouncedThisHurt = false;
       // Grant wakeup / recovery invulnerability (~0.42s) to prevent infinite corner traps
       f.invulnTimer = Math.max(f.invulnTimer, WAKEUP_INVULN_SEC);
       f.comboHitsTaken = 0;
       this.updateAutoFacing(f, this.getOpponentOf(f), true);
-    } else if (f.state === 'guard_break' && f.stateTime >= 0.52) {
+    } else if (f.state === 'guard_break' && f.stateTime >= f.stunDur) {
       f.state = 'idle';
       f.stateTime = 0;
+      f.wallBouncedThisHurt = false;
       f.invulnTimer = Math.max(f.invulnTimer, WAKEUP_INVULN_SEC);
       f.comboHitsTaken = 0;
       this.updateAutoFacing(f, this.getOpponentOf(f), true);
@@ -2295,6 +2849,45 @@ export class PillowDuelGame {
     const dirToPlayer: 1 | -1 = dx >= 0 ? 1 : -1;
     const playerCornered = player.x < LEFT_WALL + 110 || player.x > RIGHT_WALL - 110;
     this.updateAutoFacing(ai, player);
+
+    // Track player tendencies (turtling guard / frequent jumping) for low-frequency smart counters
+    if (player.state === 'guard') {
+      this.aiPlayerGuardHoldSec = Math.min(3, this.aiPlayerGuardHoldSec + dt);
+    } else {
+      this.aiPlayerGuardHoldSec = Math.max(0, this.aiPlayerGuardHoldSec - dt * 1.4);
+    }
+    if (player.y < GROUND_Y - 26) {
+      this.aiPlayerAirRecentSec = Math.min(3, this.aiPlayerAirRecentSec + dt * 1.6);
+    } else {
+      this.aiPlayerAirRecentSec = Math.max(0, this.aiPlayerAirRecentSec - dt * 0.45);
+    }
+
+    // Complete a queued AI Air Slam near the apex of its jump
+    if (this.aiPendingAirSlam) {
+      if (ai.state === 'jump' && ai.y < GROUND_Y - 76 && (ai.vy > -180 || dist < 125)) {
+        this.aiPendingAirSlam = false;
+        this.triggerAirSlam(ai);
+        return;
+      } else if (ai.y >= GROUND_Y - 4 && ai.state !== 'jump') {
+        this.aiPendingAirSlam = false;
+      }
+    }
+
+    // Low-frequency AI anti-air Uppercut when player jumps or dives in close!
+    if (
+      ai.y >= GROUND_Y - 4 &&
+      this.canAct(ai) &&
+      nowMs >= this.aiNextUppercutAt &&
+      dist < 142 &&
+      (player.state === 'air_slam' || (player.y < GROUND_Y - 46 && this.aiPlayerAirRecentSec > 0.35))
+    ) {
+      this.aiNextUppercutAt = nowMs + 5500 + Math.random() * 3500;
+      if (Math.random() < (player.state === 'air_slam' ? 0.42 : 0.28)) {
+        ai.facing = dirToPlayer;
+        this.triggerUppercut(ai);
+        return;
+      }
+    }
 
     // React to incoming slipper or giant cannon!
     const incomingProj = this.projectiles.find(
@@ -2348,6 +2941,22 @@ export class PillowDuelGame {
         } else if (ai.item === 'slipper' && dist > 170 && dist < 560 && this.canAct(ai) && Math.random() < 0.5) {
           ai.facing = dirToPlayer;
           this.triggerLight(ai);
+          return;
+        } else if (
+          dist >= 100 &&
+          dist <= 230 &&
+          ai.y >= GROUND_Y - 4 &&
+          nowMs >= this.aiNextAirSlamAt &&
+          (player.state === 'guard' || this.aiPlayerGuardHoldSec > 0.55) &&
+          this.canAct(ai) &&
+          Math.random() < 0.3
+        ) {
+          // Low-frequency jump -> Air Slam to crack a turtling/guarding player
+          ai.facing = dirToPlayer;
+          this.aiNextAirSlamAt = nowMs + 6000 + Math.random() * 3500;
+          ai.vx = dirToPlayer * MOVE_SPEED * 0.95;
+          this.triggerJump(ai);
+          this.aiPendingAirSlam = true;
           return;
         } else if (
           dist >= 210 &&
@@ -2484,9 +3093,10 @@ export class PillowDuelGame {
           spin: 0,
           reflected: false,
           hitDone: false,
+          pillowSkin: atk.pillowSkin,
         });
         this.hooks.onPlayPillowWhoosh?.(false);
-        this.spawnFeathers(px, py, 5, false);
+        this.spawnSkinParticles(px, py, 5, atk.pillowSkin, false);
         if (this.isOnlineMatch() && atk.slot === this.getMySlot()) {
           this.hooks.sendPacket({
             game: 'pillowduel',
@@ -2496,6 +3106,7 @@ export class PillowDuelGame {
             projId,
             ownerSlot: atk.slot,
             kind: 'mini_pillow',
+            pillowSkin: atk.pillowSkin,
             x: px,
             y: py,
             vx,
@@ -2526,6 +3137,7 @@ export class PillowDuelGame {
           spin: 0,
           reflected: false,
           hitDone: false,
+          pillowSkin: atk.pillowSkin,
         });
         this.shakeAmp = 5;
         if (this.isOnlineMatch() && atk.slot === this.getMySlot()) {
@@ -2537,6 +3149,7 @@ export class PillowDuelGame {
             projId,
             ownerSlot: atk.slot,
             kind,
+            pillowSkin: atk.pillowSkin,
             x: px,
             y: py,
             vx,
@@ -2546,30 +3159,77 @@ export class PillowDuelGame {
         continue;
       }
 
-      // Melee & Air Slam active window checks
+      // Melee, Air Slam & Uppercut active window checks
       if (atk.hitConfirmedThisSwing) continue;
-      if (atk.state !== 'light' && atk.state !== 'heavy' && atk.state !== 'air_slam') continue;
+      if (
+        atk.state !== 'light' &&
+        atk.state !== 'heavy' &&
+        atk.state !== 'air_slam' &&
+        atk.state !== 'uppercut'
+      ) {
+        continue;
+      }
       if (def.invulnTimer > 0) continue;
 
       const isGiant = atk.swingHeavyGiant;
       const isAirSlam = atk.state === 'air_slam';
+      const isUppercut = atk.state === 'uppercut';
       const isHeavy = atk.state === 'heavy';
       const startup = isAirSlam
         ? AIR_SLAM_STARTUP
-        : isGiant
-          ? GIANT_STARTUP
-          : isHeavy
-            ? HEAVY_STARTUP
-            : LIGHT_STARTUP;
+        : isUppercut
+          ? UPPERCUT_STARTUP
+          : isGiant
+            ? GIANT_STARTUP
+            : isHeavy
+              ? HEAVY_STARTUP
+              : LIGHT_STARTUP;
       const active = isAirSlam
         ? AIR_SLAM_ACTIVE
-        : isGiant
-          ? GIANT_ACTIVE
-          : isHeavy
-            ? HEAVY_ACTIVE
-            : LIGHT_ACTIVE;
+        : isUppercut
+          ? UPPERCUT_ACTIVE
+          : isGiant
+            ? GIANT_ACTIVE
+            : isHeavy
+              ? HEAVY_ACTIVE
+              : LIGHT_ACTIVE;
 
       if (atk.stateTime < startup || atk.stateTime > startup + active) continue;
+
+      if (isUppercut) {
+        // Overhead + front-diagonal semicircle anti-air hitbox
+        const reach = isGiant ? 148 : 118;
+        const signedDx = (def.x - atk.x) * atk.facing;
+        const dySigned = def.y - atk.y; // negative when opponent is above attacker!
+        const inArcX = signedDx >= -32 && signedDx <= reach + 24;
+        const inArcY = dySigned >= -178 && dySigned <= 38;
+        if (inArcX && inArcY && def.state !== 'ko') {
+          atk.hitConfirmedThisSwing = true;
+          const isAntiAir = def.y < GROUND_Y - 14 || def.state === 'air_slam' || def.state === 'jump';
+          const moveKind: PillowDuelMoveKind = isGiant ? 'giant' : 'uppercut';
+          const damage = isGiant ? 24 : isAntiAir ? 20 : 15;
+          const kbX = atk.facing * (isAntiAir ? 325 : 235);
+          const kbY = isAntiAir ? -565 : -435;
+          const guardBreak = isGiant;
+          const hitX = (atk.x + def.x) * 0.5;
+          const hitY = Math.min(atk.y, def.y) - 62;
+          atk.energy = Math.min(MAX_ENERGY, atk.energy + (isAntiAir ? 18 : 14));
+          this.resolveHitByAttacker(
+            atk,
+            def,
+            moveKind,
+            damage,
+            kbX,
+            kbY,
+            guardBreak,
+            hitX,
+            hitY,
+            undefined,
+            isAntiAir
+          );
+        }
+        continue;
+      }
 
       const reach = isGiant ? 168 : isHeavy ? 124 : isAirSlam ? 116 : 98;
       const hitCenterX = atk.x + atk.facing * (reach * 0.52);
@@ -2617,8 +3277,13 @@ export class PillowDuelGame {
       } else if (p.kind === 'mini_pillow') {
         p.vy += (p.reflected ? 120 : 145) * dt;
         p.spin += dt * (p.reflected ? 19 : 13.5) * (p.vx >= 0 ? 1 : -1);
-        // Fluffy feather trail behind spinning throw pillow
+        const pSkin: PillowSkinId = p.pillowSkin ?? 'cloud';
+        const skinMeta = PILLOW_SKIN_META[pSkin];
+        // Skin-matched trail particles behind spinning throw pillow
         if (Math.random() < Math.min(0.85, dt * 26)) {
+          const pCol = p.reflected
+            ? '#fff0a6'
+            : skinMeta.particleColors[Math.floor(Math.random() * skinMeta.particleColors.length)];
           this.particles.push({
             x: p.x - Math.sign(p.vx || 1) * 10 + (Math.random() - 0.5) * 8,
             y: p.y + (Math.random() - 0.5) * 8,
@@ -2630,8 +3295,8 @@ export class PillowDuelGame {
             life: 0,
             maxLife: 0.42 + Math.random() * 0.25,
             size: 5 + Math.random() * 3.5,
-            color: p.reflected ? '#fff0a6' : p.owner === 'host' ? '#fff7eb' : '#ffeef5',
-            kind: 'feather',
+            color: pCol,
+            kind: skinMeta.particleKind,
           });
         }
         if (p.reflected && Math.random() < Math.min(0.5, dt * 14)) {
@@ -2655,16 +3320,16 @@ export class PillowDuelGame {
           if (Math.abs(p.vy) > 95) {
             p.vy = -Math.abs(p.vy) * 0.36;
             p.vx *= 0.82;
-            this.spawnPuffBurst(p.x, GROUND_Y - 8, 4, '#fff7e8');
+            this.spawnPuffBurst(p.x, GROUND_Y - 8, 4, skinMeta.shockwaveColor);
           } else {
             p.hitDone = true;
-            this.spawnFeathers(p.x, GROUND_Y - 12, 5, false);
+            this.spawnSkinParticles(p.x, GROUND_Y - 12, 5, pSkin, false);
           }
         }
       } else {
         p.spin += dt * 12;
         if (Math.random() < 0.65) {
-          this.spawnFeathers(p.x, p.y, 1, false);
+          this.spawnSkinParticles(p.x, p.y, 1, p.pillowSkin ?? 'cloud', false);
         }
       }
 
@@ -2734,7 +3399,7 @@ export class PillowDuelGame {
           );
         } else {
           // Visual puff on non-owner client while waiting for qos:1 hit packet
-          this.spawnFeathers(p.x, p.y, 8, false);
+          this.spawnSkinParticles(p.x, p.y, 8, p.pillowSkin ?? 'cloud', false);
         }
       }
     }
@@ -2754,8 +3419,12 @@ export class PillowDuelGame {
     guardBreak: boolean,
     hitX: number,
     hitY: number,
-    proj?: Projectile
+    proj?: Projectile,
+    antiAir = false
   ): void {
+    const atkSkin: PillowSkinId = proj?.pillowSkin ?? atk.pillowSkin ?? 'cloud';
+    const skinMeta = PILLOW_SKIN_META[atkSkin];
+
     if (!this.soloAiMode) {
       // Online: attacker immediately plays juicy feedback & broadcasts qos:1 hit event
       const hitId = `${atk.slot}-h-${this.hitSeq++}-${Date.now().toString(36)}`;
@@ -2766,43 +3435,60 @@ export class PillowDuelGame {
         round: this.round,
         hitId,
         attackerSlot: atk.slot,
+        attackerSkin: atkSkin,
         moveKind,
         damage,
         knockbackX: kbX,
         knockbackY: kbY,
         guardBreak,
+        antiAir,
         hitX,
         hitY,
         projId: proj?.id,
       });
 
       const isBig =
-        moveKind === 'heavy' || moveKind === 'air_slam' || moveKind === 'giant' || moveKind === 'special';
+        moveKind === 'heavy' ||
+        moveKind === 'air_slam' ||
+        moveKind === 'uppercut' ||
+        moveKind === 'giant' ||
+        moveKind === 'special';
       this.hitStopMs = isBig ? 70 : 50;
       this.shakeAmp = moveKind === 'special' || moveKind === 'giant' ? 8 : isBig ? 6 : 3;
       this.hooks.onPlayPillowHit?.(
         moveKind === 'slipper' || moveKind === 'mini_pillow'
           ? 'light'
-          : moveKind === 'air_slam'
+          : moveKind === 'air_slam' || moveKind === 'uppercut'
             ? 'heavy'
             : moveKind
       );
-      this.spawnFeathers(hitX, hitY, moveKind === 'giant' ? 32 : isBig ? 18 : 10, isBig);
+      this.spawnSkinParticles(hitX, hitY, moveKind === 'giant' ? 32 : isBig ? 18 : 10, atkSkin, isBig);
       const word =
-        moveKind === 'giant'
-          ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
-          : moveKind === 'air_slam'
-            ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
-            : moveKind === 'slipper'
-              ? 'BONK!'
-              : moveKind === 'mini_pillow'
-                ? damage >= 12
+        antiAir && moveKind === 'uppercut'
+          ? PARTY_TEXT.pdAntiAirPop()
+          : moveKind === 'uppercut'
+            ? UPPERCUT_WORDS[Math.floor(Math.random() * UPPERCUT_WORDS.length)]
+            : moveKind === 'giant'
+              ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
+              : moveKind === 'air_slam'
+                ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
+                : moveKind === 'slipper'
                   ? 'BONK!'
-                  : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
-                : isBig
-                  ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-                  : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
-      this.spawnPopup(hitX, hitY - 24, word, '#fff7cf', '#c45836', isBig ? 1.2 : 0.95);
+                  : moveKind === 'mini_pillow'
+                    ? damage >= 12
+                      ? 'BONK!'
+                      : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
+                    : isBig
+                      ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                      : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+      this.spawnPopup(
+        hitX,
+        hitY - 24,
+        word,
+        isBig ? skinMeta.popupBigFill : skinMeta.popupFill,
+        isBig ? skinMeta.popupBigStroke : skinMeta.popupStroke,
+        isBig ? 1.2 : 0.95
+      );
       return;
     }
 
@@ -2822,7 +3508,7 @@ export class PillowDuelGame {
       this.hitStopMs = 70;
       this.shakeAmp = 6;
       this.hooks.onPlayPillowParry?.();
-      this.spawnParryEffect(def.x, def.y - 54);
+      this.spawnParryEffect(def.x, def.y - 54, def.pillowSkin);
 
       if (proj && (proj.kind === 'slipper' || proj.kind === 'mini_pillow')) {
         const dir: 1 | -1 = atk.x >= def.x ? 1 : -1;
@@ -2841,6 +3527,7 @@ export class PillowDuelGame {
           spin: 0,
           reflected: true,
           hitDone: false,
+          pillowSkin: isMini ? def.pillowSkin : undefined,
         });
       } else if (!proj) {
         // Bounce melee attacker back
@@ -2867,13 +3554,13 @@ export class PillowDuelGame {
     let finalDmg = damage;
     let brokeGuard = false;
     if (defGuarding && (guardBreak || isOverheadBypass)) {
-      finalDmg = isOverheadBypass ? Math.round(damage * 0.85) : Math.round(damage * 0.65);
+      finalDmg = isOverheadBypass ? Math.round(damage * 0.92) : Math.round(damage * 0.65);
       brokeGuard = true;
     } else if (defGuarding && moveKind === 'special') {
       finalDmg = Math.max(6, Math.round(damage * 0.28));
     }
 
-    this.applyDamageToFighter(def, finalDmg, kbX, kbY, moveKind, brokeGuard);
+    this.applyDamageToFighter(def, finalDmg, kbX, kbY, moveKind, brokeGuard, atkSkin, antiAir);
   }
 
   private applyDamageToFighter(
@@ -2882,10 +3569,17 @@ export class PillowDuelGame {
     kbX: number,
     kbY: number,
     moveKind: PillowDuelMoveKind,
-    brokeGuard: boolean
+    brokeGuard: boolean,
+    attackerSkin: PillowSkinId = 'cloud',
+    antiAir = false
   ): void {
+    const skinMeta = PILLOW_SKIN_META[attackerSkin] ?? PILLOW_SKIN_META.cloud;
     const isBig =
-      moveKind === 'heavy' || moveKind === 'air_slam' || moveKind === 'giant' || moveKind === 'special';
+      moveKind === 'heavy' ||
+      moveKind === 'air_slam' ||
+      moveKind === 'uppercut' ||
+      moveKind === 'giant' ||
+      moveKind === 'special';
     target.comboHitsTaken =
       target.state === 'hurt' || target.state === 'guard_break' ? target.comboHitsTaken + 1 : 1;
     target.hp = Math.max(0, target.hp - damage);
@@ -2895,6 +3589,9 @@ export class PillowDuelGame {
     target.hurtFlash = 0.26;
     target.swingHeavyGiant = false;
     target.airSlamPlunged = false;
+    target.airSlamLanded = false;
+    target.airSlamRecoverTimer = 0;
+    target.wallBouncedThisHurt = false;
 
     const nearCorner = target.x < LEFT_WALL + 115 || target.x > RIGHT_WALL - 115;
 
@@ -2904,55 +3601,90 @@ export class PillowDuelGame {
     } else if (brokeGuard) {
       target.state = 'guard_break';
       target.stateTime = 0;
+      target.stunDur = moveKind === 'air_slam' ? 0.68 : 0.52;
       this.hooks.onPlayEnergyBreak?.();
     } else {
       target.state = 'hurt';
       target.stateTime = 0;
-      target.stunDur = isBig ? 0.32 : moveKind === 'mini_pillow' ? 0.2 : 0.22;
+      target.stunDur =
+        moveKind === 'uppercut' && antiAir
+          ? 0.58
+          : moveKind === 'uppercut'
+            ? 0.42
+            : isBig
+              ? 0.32
+              : moveKind === 'mini_pillow'
+                ? 0.2
+                : 0.22;
       // Corner combo escape protection: after 2 consecutive hits in a combo, grant immediate brief invuln window!
-      if (target.comboHitsTaken >= 2 && nearCorner) {
+      if (target.comboHitsTaken >= 2 && nearCorner && !antiAir) {
         target.invulnTimer = Math.max(target.invulnTimer, WAKEUP_INVULN_SEC);
         target.stunDur = 0.24;
       }
     }
 
     this.hitStopMs = isBig || brokeGuard ? 70 : 50;
-    this.shakeAmp = moveKind === 'giant' || moveKind === 'special' ? 8.5 : isBig ? 6 : 3.2;
+    this.shakeAmp =
+      moveKind === 'giant' || moveKind === 'special'
+        ? 8.5
+        : moveKind === 'uppercut' && antiAir
+          ? 7.5
+          : isBig
+            ? 6
+            : 3.2;
 
     this.hooks.onPlayPillowHit?.(
       moveKind === 'slipper' || moveKind === 'mini_pillow'
         ? 'light'
-        : moveKind === 'air_slam'
+        : moveKind === 'air_slam' || moveKind === 'uppercut'
           ? 'heavy'
           : moveKind
     );
-    const featherCount = moveKind === 'giant' ? 38 : moveKind === 'special' ? 28 : isBig ? 18 : 10;
-    this.spawnFeathers(target.x, target.y - 54, featherCount, isBig || brokeGuard);
+    const particleCount = moveKind === 'giant' ? 38 : moveKind === 'special' ? 28 : isBig ? 20 : 10;
+    this.spawnSkinParticles(target.x, target.y - 54, particleCount, attackerSkin, isBig || brokeGuard);
 
     if (brokeGuard) {
       const popTxt = moveKind === 'air_slam' ? PARTY_TEXT.pdAirSlamPop() : PARTY_TEXT.pdGuardBreakPop();
-      this.spawnPopup(target.x, target.y - 106, popTxt, '#ffdf6b', '#a82c2c', 1.25);
+      this.spawnPopup(
+        target.x,
+        target.y - 106,
+        popTxt,
+        skinMeta.popupBigFill,
+        skinMeta.popupBigStroke,
+        1.25
+      );
+    } else if (moveKind === 'uppercut' && antiAir) {
+      this.spawnPopup(
+        target.x,
+        target.y - 108,
+        PARTY_TEXT.pdAntiAirPop(),
+        skinMeta.popupBigFill,
+        skinMeta.popupBigStroke,
+        1.26
+      );
     } else {
       const word =
         moveKind === 'giant'
           ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
           : moveKind === 'air_slam'
             ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
-            : moveKind === 'slipper'
-              ? 'BONK!'
-              : moveKind === 'mini_pillow'
-                ? damage >= 12
-                  ? 'BONK!'
-                  : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
-                : isBig
-                  ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-                  : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+            : moveKind === 'uppercut'
+              ? UPPERCUT_WORDS[Math.floor(Math.random() * UPPERCUT_WORDS.length)]
+              : moveKind === 'slipper'
+                ? 'BONK!'
+                : moveKind === 'mini_pillow'
+                  ? damage >= 12
+                    ? 'BONK!'
+                    : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
+                  : isBig
+                    ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                    : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
       this.spawnPopup(
         target.x + (Math.random() - 0.5) * 24,
         target.y - 96,
         word,
-        isBig ? '#ffe57f' : '#fff7dc',
-        isBig ? '#c4462b' : '#b86c36',
+        isBig ? skinMeta.popupBigFill : skinMeta.popupFill,
+        isBig ? skinMeta.popupBigStroke : skinMeta.popupStroke,
         isBig ? 1.22 : 0.96
       );
     }
@@ -2961,27 +3693,38 @@ export class PillowDuelGame {
   // === Particles & Juice ===
 
   private spawnFeathers(x: number, y: number, count: number, includeStars: boolean): void {
-    const featherColors = ['#ffffff', '#fff8ee', '#ffe8f0', '#e8f5ff', '#fff2cc'];
+    this.spawnSkinParticles(x, y, count, 'cloud', includeStars);
+  }
+
+  private spawnSkinParticles(
+    x: number,
+    y: number,
+    count: number,
+    skin: PillowSkinId,
+    includeStars: boolean
+  ): void {
+    const meta = PILLOW_SKIN_META[skin] ?? PILLOW_SKIN_META.cloud;
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 70 + Math.random() * 230;
+      const pKind =
+        skin === 'batik' && i % 2 === 1 ? 'gold_flake' : meta.particleKind;
       this.particles.push({
         x: x + (Math.random() - 0.5) * 24,
         y: y + (Math.random() - 0.5) * 24,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 90,
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 6,
+        vrot: (Math.random() - 0.5) * 7,
         swayPhase: Math.random() * Math.PI * 2,
         life: 0,
-        maxLife: 1.0 + Math.random() * 0.85,
-        size: 7 + Math.random() * 6,
-        color: featherColors[i % featherColors.length],
-        kind: 'feather',
+        maxLife: 0.78 + Math.random() * 0.72,
+        size: pKind === 'crumb' || pKind === 'pixel_sq' ? 5 + Math.random() * 4.5 : 7 + Math.random() * 5.5,
+        color: meta.particleColors[i % meta.particleColors.length],
+        kind: pKind,
       });
     }
     if (includeStars) {
-      const starColors = ['#ffd95e', '#ff9ec7', '#7ee4ff', '#a8f0a5'];
       const n = Math.min(10, Math.max(4, Math.round(count * 0.35)));
       for (let i = 0; i < n; i++) {
         const ang = (Math.PI * 2 * i) / n + Math.random() * 0.3;
@@ -2995,13 +3738,60 @@ export class PillowDuelGame {
           vrot: (Math.random() - 0.5) * 8,
           swayPhase: 0,
           life: 0,
-          maxLife: 0.5 + Math.random() * 0.3,
+          maxLife: 0.48 + Math.random() * 0.28,
           size: 7 + Math.random() * 5,
-          color: starColors[i % starColors.length],
-          kind: 'star',
+          color: meta.accentColors[i % meta.accentColors.length],
+          kind: skin === 'cyber' ? 'pixel_sq' : 'star',
         });
       }
     }
+  }
+
+  private spawnAirSlamShockwave(x: number, y: number, skin: PillowSkinId): void {
+    const meta = PILLOW_SKIN_META[skin] ?? PILLOW_SKIN_META.cloud;
+    this.shakeAmp = Math.max(this.shakeAmp, 6.5);
+    this.hooks.onPlayLowThud();
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      rot: 0,
+      vrot: 0,
+      swayPhase: 0,
+      life: 0,
+      maxLife: 0.34,
+      size: 28,
+      color: meta.shockwaveColor,
+      kind: 'shockwave',
+    });
+    this.spawnSkinParticles(x, y - 14, 14, skin, true);
+    this.spawnPopup(x, y - 54, 'SLAM!', meta.popupBigFill, meta.popupBigStroke, 1.08);
+  }
+
+  private spawnUppercutLaunchVfx(x: number, y: number, facing: 1 | -1, skin: PillowSkinId): void {
+    const meta = PILLOW_SKIN_META[skin] ?? PILLOW_SKIN_META.cloud;
+    this.spawnPuffBurst(x, y - 6, 7, meta.shockwaveColor);
+    this.spawnSkinParticles(x + facing * 18, y - 56, 8, skin, false);
+  }
+
+  private spawnCyberAfterimage(x: number, y: number, rot: number, w: number, h: number): void {
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      rot,
+      vrot: 0,
+      swayPhase: 0,
+      life: 0,
+      maxLife: 0.22,
+      size: 1,
+      color: Math.random() < 0.5 ? '#00f5ff' : '#ff38c7',
+      kind: 'afterimage',
+      w,
+      h,
+    });
   }
 
   private spawnPuffBurst(x: number, y: number, count: number, color: string): void {
@@ -3025,7 +3815,7 @@ export class PillowDuelGame {
     }
   }
 
-  private spawnParryEffect(x: number, y: number): void {
+  private spawnParryEffect(x: number, y: number, skin: PillowSkinId = 'cloud'): void {
     this.particles.push({
       x,
       y,
@@ -3040,7 +3830,7 @@ export class PillowDuelGame {
       color: '#ffe066',
       kind: 'ring',
     });
-    this.spawnFeathers(x, y, 8, true);
+    this.spawnSkinParticles(x, y, 8, skin, true);
     this.spawnPopup(x, y - 48, PARTY_TEXT.pdParryPop(), '#fff48f', '#b56c00', 1.25);
   }
 
@@ -3068,11 +3858,23 @@ export class PillowDuelGame {
   private updateParticles(dt: number): void {
     for (const p of this.particles) {
       p.life += dt;
-      if (p.kind === 'feather') {
+      if (p.kind === 'feather' || p.kind === 'petal') {
         p.swayPhase += dt * 4.2;
         p.vx *= Math.max(0, 1 - dt * 3.8);
         p.vy = Math.min(72, p.vy + 220 * dt);
         p.x += (p.vx + Math.sin(p.swayPhase) * 34) * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vrot * dt;
+      } else if (p.kind === 'gold_flake' || p.kind === 'porcelain' || p.kind === 'crumb') {
+        p.vx *= Math.max(0, 1 - dt * 2.8);
+        p.vy = Math.min(260, p.vy + 420 * dt);
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vrot * dt;
+      } else if (p.kind === 'pixel_sq') {
+        p.vx *= Math.max(0, 1 - dt * 3.6);
+        p.vy *= Math.max(0, 1 - dt * 3.2);
+        p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.rot += p.vrot * dt;
       } else if (p.kind === 'star' || p.kind === 'puff') {
@@ -3083,6 +3885,8 @@ export class PillowDuelGame {
         p.rot += p.vrot * dt;
       } else if (p.kind === 'ring') {
         p.size += dt * 290;
+      } else if (p.kind === 'shockwave') {
+        p.size += dt * 410;
       }
     }
     this.particles = this.particles.filter((p) => p.life < p.maxLife);
@@ -3210,6 +4014,7 @@ export class PillowDuelGame {
       this.hostFighter.state === 'light' ||
       this.hostFighter.state === 'heavy' ||
       this.hostFighter.state === 'air_slam' ||
+      this.hostFighter.state === 'uppercut' ||
       this.hostFighter.state === 'mini_throw' ||
       this.hostFighter.state === 'special';
     if (hostOnTop) {
@@ -3664,6 +4469,24 @@ export class PillowDuelGame {
     ctx.ellipse(drawX, GROUND_Y + 4, 34 * heightRatio, 10 * heightRatio, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Downward plunge speed lines during Air Slam!
+    if (f.state === 'air_slam' && f.airSlamPlunged && !f.airSlamLanded && f.y < GROUND_Y - 8) {
+      const skinMeta = PILLOW_SKIN_META[f.pillowSkin] ?? PILLOW_SKIN_META.cloud;
+      ctx.save();
+      ctx.strokeStyle = skinMeta.arcMid;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i++) {
+        const lx = drawX + i * 22;
+        const ly = drawY - 78 - Math.abs(i) * 14;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx, ly - 44);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Special / Heavy anticipation charge aura
     if (
       (f.state === 'heavy' && f.stateTime < HEAVY_STARTUP) ||
@@ -3817,24 +4640,47 @@ export class PillowDuelGame {
         scaleX *= 0.92;
         scaleY *= 1.12;
         offsetY = -6 * p;
-      } else if (f.stateTime <= AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE) {
-        // Phase 2: Downward overhead cleave!
-        rot = f.facing * 0.3;
-        scaleX *= 1.12;
-        scaleY *= 0.9;
-        offsetX = f.facing * 10;
+      } else if (!f.airSlamLanded) {
+        // Phase 2: Fast vertical downward slam!
+        rot = f.facing * 0.24;
+        scaleX *= 0.94;
+        scaleY *= 1.14;
+        offsetX = f.facing * 6;
       } else {
-        // Phase 3: Elastic recovery
+        // Phase 3: Grounded shockwave squash & brief 0.22s whiff recovery
+        const p = clamp(f.airSlamRecoverTimer / AIR_SLAM_WHIFF_RECOVER, 0, 1);
+        rot = f.facing * 0.16 * p;
+        scaleX *= 1 + 0.14 * p;
+        scaleY *= 1 - 0.12 * p;
+      }
+    } else if (f.state === 'uppercut') {
+      if (f.stateTime < UPPERCUT_STARTUP) {
+        // Phase 1: Quick low coil before rising uppercut!
+        const p = f.stateTime / UPPERCUT_STARTUP;
+        rot = -f.facing * (0.16 * p);
+        scaleX *= 1 + 0.12 * p;
+        scaleY *= 1 - 0.14 * p;
+        offsetY = 6 * p;
+      } else if (f.stateTime <= UPPERCUT_STARTUP + UPPERCUT_ACTIVE) {
+        // Phase 2: Explosive upward anti-air swing!
+        const p = (f.stateTime - UPPERCUT_STARTUP) / UPPERCUT_ACTIVE;
+        rot = f.facing * (0.2 - p * 0.34);
+        scaleX *= 0.9;
+        scaleY *= 1.16;
+        offsetX = f.facing * 10;
+        offsetY = -8;
+      } else {
+        // Phase 3: Airborne settle
         const p = clamp(
-          (f.stateTime - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE) /
-            Math.max(0.01, AIR_SLAM_TOTAL - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE),
+          (f.stateTime - UPPERCUT_STARTUP - UPPERCUT_ACTIVE) /
+            Math.max(0.01, UPPERCUT_TOTAL - UPPERCUT_STARTUP - UPPERCUT_ACTIVE),
           0,
           1
         );
         const ease = 1 - p;
-        rot = f.facing * 0.22 * ease;
-        scaleX *= 1 + 0.1 * ease;
-        scaleY *= 1 - 0.08 * ease;
+        rot = -f.facing * 0.12 * ease;
+        scaleX *= 1 - 0.06 * ease;
+        scaleY *= 1 + 0.06 * ease;
       }
     } else if (f.state === 'mini_throw') {
       if (f.stateTime < MINI_THROW_STARTUP) {
@@ -3992,9 +4838,8 @@ export class PillowDuelGame {
   }
 
   private drawFighterPillowProp(ctx: CanvasRenderingContext2D, f: Fighter): void {
-    const baseFill = f.slot === 'host' ? '#fff7eb' : '#ffeef5';
-    const trimFill = f.slot === 'host' ? '#f3b778' : '#e69cc0';
     const isGiantBuff = f.swingHeavyGiant || (f.item === 'giant_pillow' && f.itemCharges > 0);
+    const skin: PillowSkinId = f.pillowSkin ?? 'cloud';
 
     if (f.state === 'guard' || f.state === 'parry') {
       // Raised cozy embroidered cushion shield
@@ -4032,6 +4877,7 @@ export class PillowDuelGame {
     let pRot = f.facing * 0.2;
     let pw = isGiantBuff ? 76 : 40;
     let ph = isGiantBuff ? 48 : 26;
+    let isActiveSwing = false;
 
     if (f.state === 'light') {
       const startup = f.swingHeavyGiant ? GIANT_STARTUP : LIGHT_STARTUP;
@@ -4043,17 +4889,12 @@ export class PillowDuelGame {
         py = -60 - t * 8;
         pRot = -f.facing * (0.45 + t * 0.35);
       } else if (f.stateTime <= startup + active) {
+        isActiveSwing = true;
         const t = (f.stateTime - startup) / active;
         px = f.facing * (f.swingHeavyGiant ? 82 : 62);
         py = -56 + t * 10;
         pRot = f.facing * (0.05 + t * 0.32);
-        this.drawSwingArc(
-          ctx,
-          f.facing,
-          f.swingHeavyGiant ? 94 : 64,
-          'horizontal',
-          f.swingHeavyGiant ? 'gold' : 'cream'
-        );
+        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 94 : 64, 'horizontal', skin);
       } else {
         const t = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
         px = f.facing * (44 - t * 18);
@@ -4070,11 +4911,12 @@ export class PillowDuelGame {
         py = -76 - t * 20;
         pRot = -f.facing * (0.85 + t * 0.55);
       } else if (f.stateTime <= startup + active) {
+        isActiveSwing = true;
         const t = (f.stateTime - startup) / active;
         px = f.facing * (f.swingHeavyGiant ? 94 : 76);
         py = -50 + t * 12;
         pRot = f.facing * (0.2 + t * 0.35);
-        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 106 : 82, 'horizontal', 'gold');
+        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 106 : 82, 'horizontal', skin);
       } else {
         const t = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
         px = f.facing * (54 - t * 28);
@@ -4084,25 +4926,47 @@ export class PillowDuelGame {
     } else if (f.state === 'air_slam') {
       if (f.stateTime < AIR_SLAM_STARTUP) {
         const t = f.stateTime / AIR_SLAM_STARTUP;
-        px = -f.facing * (6 + t * 8);
+        px = -f.facing * (4 + t * 6);
         py = -84 - t * 18;
-        pRot = -f.facing * (1.1 + t * 0.4);
-      } else if (f.stateTime <= AIR_SLAM_STARTUP + AIR_SLAM_ACTIVE) {
-        const t = (f.stateTime - AIR_SLAM_STARTUP) / AIR_SLAM_ACTIVE;
-        px = f.facing * (f.swingHeavyGiant ? 72 : 56);
-        py = -74 + t * 54;
-        pRot = f.facing * (-0.3 + t * 1.15);
-        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 92 : 74, 'overhead', 'gold');
+        pRot = -f.facing * (1.1 + t * 0.35);
+      } else if (!f.airSlamLanded) {
+        isActiveSwing = true;
+        px = f.facing * (f.swingHeavyGiant ? 52 : 38);
+        py = -28;
+        pRot = f.facing * 0.92;
+        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 92 : 76, 'overhead', skin);
+      } else {
+        const t = clamp(f.airSlamRecoverTimer / AIR_SLAM_WHIFF_RECOVER, 0, 1);
+        px = f.facing * (34 + t * 14);
+        py = -16 - (1 - t) * 28;
+        pRot = f.facing * (0.2 + t * 0.65);
+      }
+    } else if (f.state === 'uppercut') {
+      if (f.stateTime < UPPERCUT_STARTUP) {
+        const t = f.stateTime / UPPERCUT_STARTUP;
+        px = f.facing * (20 - t * 12);
+        py = -24 + t * 10;
+        pRot = f.facing * (0.9 + t * 0.35);
+      } else if (f.stateTime <= UPPERCUT_STARTUP + UPPERCUT_ACTIVE) {
+        isActiveSwing = true;
+        const t = (f.stateTime - UPPERCUT_STARTUP) / UPPERCUT_ACTIVE;
+        // Wide upward semicircle sweep from low-front up over the head!
+        const arcAng = 0.65 - t * 2.15; // sweeps upward & overhead
+        const rad = f.swingHeavyGiant ? 86 : 68;
+        px = f.facing * Math.cos(arcAng) * rad;
+        py = -56 + Math.sin(arcAng) * rad;
+        pRot = f.facing * (arcAng - 0.35);
+        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 98 : 80, 'uppercut', skin);
       } else {
         const t = clamp(
-          (f.stateTime - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE) /
-            Math.max(0.01, AIR_SLAM_TOTAL - AIR_SLAM_STARTUP - AIR_SLAM_ACTIVE),
+          (f.stateTime - UPPERCUT_STARTUP - UPPERCUT_ACTIVE) /
+            Math.max(0.01, UPPERCUT_TOTAL - UPPERCUT_STARTUP - UPPERCUT_ACTIVE),
           0,
           1
         );
-        px = f.facing * (48 - t * 22);
-        py = -22 - t * 26;
-        pRot = f.facing * (0.85 - t * 0.65);
+        px = f.facing * (14 + t * 12);
+        py = -108 + t * 60;
+        pRot = f.facing * (-1.1 + t * 1.3);
       }
     } else if (f.state === 'special') {
       if (f.stateTime < SPECIAL_STARTUP) {
@@ -4111,10 +4975,11 @@ export class PillowDuelGame {
         py = -66 - t * 12;
         pRot = -f.facing * (0.7 + t * 0.5);
       } else if (f.stateTime <= SPECIAL_STARTUP + SPECIAL_ACTIVE) {
+        isActiveSwing = true;
         px = f.facing * 72;
         py = -52;
         pRot = f.facing * 0.12;
-        this.drawSwingArc(ctx, f.facing, 96, 'horizontal', 'gold');
+        this.drawSwingArc(ctx, f.facing, 96, 'horizontal', skin);
       } else {
         const t = clamp(
           (f.stateTime - SPECIAL_STARTUP - SPECIAL_ACTIVE) /
@@ -4135,20 +5000,7 @@ export class PillowDuelGame {
         ctx.save();
         ctx.translate(mpx, mpy);
         ctx.rotate(-f.facing * (0.4 + t * 0.45));
-        ctx.fillStyle = baseFill;
-        ctx.strokeStyle = trimFill;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(-15, -10, 30, 20, 7);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = trimFill;
-        ctx.beginPath();
-        ctx.arc(-14, -9, 3, 0, Math.PI * 2);
-        ctx.arc(14, -9, 3, 0, Math.PI * 2);
-        ctx.arc(-14, 9, 3, 0, Math.PI * 2);
-        ctx.arc(14, 9, 3, 0, Math.PI * 2);
-        ctx.fill();
+        this.drawSkinnedPillow(ctx, skin, 30, 20, false, true, f.slot);
         ctx.restore();
       }
       return;
@@ -4164,59 +5016,251 @@ export class PillowDuelGame {
       return;
     }
 
+    // Cyber Neon skin: subtle glowing afterimage silhouettes during active melee swings
+    if (skin === 'cyber' && isActiveSwing) {
+      ctx.save();
+      ctx.globalAlpha = 0.34;
+      ctx.translate(px - f.facing * 14, py + 4);
+      ctx.rotate(pRot - f.facing * 0.18);
+      ctx.fillStyle = '#ff38c7';
+      ctx.fillRect(-pw * 0.5, -ph * 0.5, pw, ph);
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(pRot);
-    // Fluffy cloud pillow shape
-    ctx.fillStyle = isGiantBuff ? '#fffef6' : baseFill;
-    ctx.strokeStyle = isGiantBuff ? '#f5a94c' : trimFill;
-    ctx.lineWidth = isGiantBuff ? 3.5 : 2.5;
+    this.drawSkinnedPillow(ctx, skin, pw, ph, isGiantBuff, false, f.slot);
+    ctx.restore();
+  }
+
+  /**
+   * Procedurally draws all 5 pixel-style pillow skins on Canvas (melee, giant, mini throw, cannon).
+   * Note: visual baguette elongation does NOT alter combat hitboxes or damage.
+   */
+  private drawSkinnedPillow(
+    ctx: CanvasRenderingContext2D,
+    skin: PillowSkinId,
+    pw: number,
+    ph: number,
+    isGiant: boolean,
+    isMini: boolean,
+    ownerSlot: PartySlot
+  ): void {
+    const pxUnit = isMini ? 2 : isGiant ? 4 : 3;
+
+    if (skin === 'baguette') {
+      // 5. 整活法棍（毛绒长枕）: golden bread-textured long plush pillow (hitbox unchanged!)
+      const bw = Math.round(pw * 1.46);
+      const bh = Math.round(ph * 0.78);
+      const r = bh * 0.48;
+      ctx.fillStyle = isGiant ? '#f4b856' : '#e8a84e';
+      ctx.strokeStyle = isGiant ? '#a85a14' : '#8f4c14';
+      ctx.lineWidth = isGiant ? 3.5 : 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-bw * 0.5, -bh * 0.5, bw, bh, r);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bright toasted top crust highlight strip
+      ctx.fillStyle = '#f8d486';
+      ctx.fillRect(-bw * 0.34, -bh * 0.34, bw * 0.68, Math.max(2, pxUnit));
+
+      // Diagonal pixel bread score slashes
+      const slashCount = isMini ? 3 : 4;
+      ctx.fillStyle = '#b56920';
+      for (let i = 0; i < slashCount; i++) {
+        const sx = -bw * 0.32 + (i / (slashCount - 1)) * (bw * 0.64);
+        ctx.save();
+        ctx.translate(sx, 0);
+        ctx.rotate(-0.52);
+        ctx.fillRect(-pxUnit * 0.6, -bh * 0.32, pxUnit * 1.2, bh * 0.62);
+        ctx.fillStyle = '#ffe5a3';
+        ctx.fillRect(-pxUnit * 0.2, -bh * 0.22, pxUnit * 0.65, bh * 0.42);
+        ctx.restore();
+        ctx.fillStyle = '#b56920';
+      }
+
+      // Tiny toasted sesame pixel dots
+      ctx.fillStyle = '#fff1cc';
+      ctx.fillRect(-bw * 0.18, bh * 0.14, pxUnit * 0.7, pxUnit * 0.7);
+      ctx.fillRect(bw * 0.14, -bh * 0.2, pxUnit * 0.7, pxUnit * 0.7);
+      ctx.fillRect(bw * 0.28, bh * 0.1, pxUnit * 0.7, pxUnit * 0.7);
+      return;
+    }
+
+    if (skin === 'batik') {
+      // 2. 爪哇蜡染（Batik）: deep espresso brown base + gilded wavy border + batik diamond motif
+      ctx.fillStyle = '#3d2417';
+      ctx.strokeStyle = isGiant ? '#ffe078' : '#e6b84c';
+      ctx.lineWidth = isGiant ? 3.8 : 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, ph * 0.28);
+      ctx.fill();
+      ctx.stroke();
+
+      // Gilded wavy / stepped pixel trim along top & bottom edges
+      ctx.fillStyle = '#f5c95c';
+      const step = Math.max(4, Math.round(pw / 7));
+      for (let x = -pw * 0.38; x <= pw * 0.36; x += step) {
+        const zig = Math.round(x / step) % 2 === 0 ? 0 : pxUnit * 0.7;
+        ctx.fillRect(x, -ph * 0.36 + zig, pxUnit * 1.2, pxUnit * 0.8);
+        ctx.fillRect(x, ph * 0.28 - zig, pxUnit * 1.2, pxUnit * 0.8);
+      }
+
+      // Center gilded batik diamond & jasmine dot
+      ctx.fillStyle = '#d99b38';
+      ctx.beginPath();
+      ctx.moveTo(0, -ph * 0.24);
+      ctx.lineTo(pw * 0.16, 0);
+      ctx.lineTo(0, ph * 0.24);
+      ctx.lineTo(-pw * 0.16, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fff9de';
+      ctx.fillRect(-pxUnit * 0.6, -pxUnit * 0.6, pxUnit * 1.2, pxUnit * 1.2);
+
+      // Gold corner tassels
+      ctx.fillStyle = '#ffd966';
+      const cr = isMini ? 2.8 : 3.8;
+      ctx.fillRect(-pw * 0.5 - cr * 0.4, -ph * 0.46, cr, cr);
+      ctx.fillRect(pw * 0.5 - cr * 0.6, -ph * 0.46, cr, cr);
+      ctx.fillRect(-pw * 0.5 - cr * 0.4, ph * 0.46 - cr, cr, cr);
+      ctx.fillRect(pw * 0.5 - cr * 0.6, ph * 0.46 - cr, cr, cr);
+      return;
+    }
+
+    if (skin === 'porcelain') {
+      // 3. 青花瓷韵: porcelain white base + cobalt-blue floral pattern border
+      ctx.fillStyle = '#f5fbff';
+      ctx.strokeStyle = isGiant ? '#184b94' : '#1e5aa8';
+      ctx.lineWidth = isGiant ? 3.8 : 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, ph * 0.32);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner blue-and-white pixel scroll frame
+      ctx.strokeStyle = '#4da3e8';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(-pw * 0.38, -ph * 0.34, pw * 0.76, ph * 0.68);
+
+      // Cobalt floral motif in center + side petals
+      ctx.fillStyle = '#1e5aa8';
+      ctx.fillRect(-pxUnit * 0.7, -pxUnit * 0.7, pxUnit * 1.4, pxUnit * 1.4);
+      ctx.fillStyle = '#4da3e8';
+      ctx.fillRect(-pxUnit * 2.1, -pxUnit * 0.5, pxUnit * 1.1, pxUnit);
+      ctx.fillRect(pxUnit, -pxUnit * 0.5, pxUnit * 1.1, pxUnit);
+      ctx.fillRect(-pxUnit * 0.5, -pxUnit * 1.9, pxUnit, pxUnit * 1.1);
+      ctx.fillRect(-pxUnit * 0.5, pxUnit * 0.8, pxUnit, pxUnit * 1.1);
+
+      // Cobalt corner beads
+      ctx.fillStyle = '#1e5aa8';
+      const cr = isMini ? 2.8 : 3.6;
+      ctx.beginPath();
+      ctx.arc(-pw * 0.47, -ph * 0.41, cr, 0, Math.PI * 2);
+      ctx.arc(pw * 0.47, -ph * 0.41, cr, 0, Math.PI * 2);
+      ctx.arc(-pw * 0.47, ph * 0.41, cr, 0, Math.PI * 2);
+      ctx.arc(pw * 0.47, ph * 0.41, cr, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (skin === 'cyber') {
+      // 4. 赛博霓虹: deep purple base + fluorescent cyan/pink double outline + glowing pixel core
+      ctx.fillStyle = '#1f1238';
+      ctx.strokeStyle = '#00f5ff';
+      ctx.lineWidth = isGiant ? 3.8 : 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, ph * 0.22);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner neon pink pixel border & energy bar
+      ctx.strokeStyle = '#ff38c7';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(-pw * 0.37, -ph * 0.33, pw * 0.74, ph * 0.66);
+
+      // Glowing cyber pixel chevron / scanline core
+      ctx.fillStyle = '#00f5ff';
+      ctx.fillRect(-pw * 0.24, -pxUnit * 0.45, pw * 0.48, pxUnit * 0.9);
+      ctx.fillStyle = '#ff38c7';
+      ctx.fillRect(-pxUnit * 0.6, -ph * 0.22, pxUnit * 1.2, ph * 0.44);
+
+      // Neon pixel corner nodes
+      const cr = isMini ? 3 : 4;
+      ctx.fillStyle = '#ff38c7';
+      ctx.fillRect(-pw * 0.5 - 1, -ph * 0.46, cr, cr);
+      ctx.fillRect(pw * 0.5 - cr + 1, ph * 0.46 - cr, cr, cr);
+      ctx.fillStyle = '#00f5ff';
+      ctx.fillRect(pw * 0.5 - cr + 1, -ph * 0.46, cr, cr);
+      ctx.fillRect(-pw * 0.5 - 1, ph * 0.46 - cr, cr, cr);
+      return;
+    }
+
+    // 1. 云朵经典 (default): creamy white fluffy pillow + warm corner tassels
+    const baseFill = isGiant ? '#fffef6' : ownerSlot === 'host' ? '#fff7eb' : '#ffeef5';
+    const trimFill = isGiant ? '#f5a94c' : ownerSlot === 'host' ? '#f3b778' : '#e69cc0';
+    ctx.fillStyle = baseFill;
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = isGiant ? 3.5 : 2.5;
     ctx.beginPath();
     ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, ph * 0.44);
     ctx.fill();
     ctx.stroke();
 
     // Cute corner tassels
-    ctx.fillStyle = isGiantBuff ? '#ffbe55' : trimFill;
+    ctx.fillStyle = isGiant ? '#ffbe55' : trimFill;
+    const cr = isMini ? 3 : 4;
     ctx.beginPath();
-    ctx.arc(-pw * 0.48, -ph * 0.42, 4, 0, Math.PI * 2);
-    ctx.arc(pw * 0.48, -ph * 0.42, 4, 0, Math.PI * 2);
-    ctx.arc(-pw * 0.48, ph * 0.42, 4, 0, Math.PI * 2);
-    ctx.arc(pw * 0.48, ph * 0.42, 4, 0, Math.PI * 2);
+    ctx.arc(-pw * 0.48, -ph * 0.42, cr, 0, Math.PI * 2);
+    ctx.arc(pw * 0.48, -ph * 0.42, cr, 0, Math.PI * 2);
+    ctx.arc(-pw * 0.48, ph * 0.42, cr, 0, Math.PI * 2);
+    ctx.arc(pw * 0.48, ph * 0.42, cr, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
+
+    if (isMini) {
+      ctx.strokeStyle = trimFill;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(4, 0);
+      ctx.moveTo(0, -4);
+      ctx.lineTo(0, 4);
+      ctx.stroke();
+    }
   }
 
   /**
-   * Renders a lush multi-layered semi-transparent cream/gold curved smear arc
-   * (supports both horizontal swings and overhead air-slam cleaves).
+   * Renders a lush multi-layered curved smear arc themed to the fighter's pillow skin
+   * (supports horizontal swings, overhead air-slam cleaves, and upward anti-air uppercuts).
    */
   private drawSwingArc(
     ctx: CanvasRenderingContext2D,
     facing: 1 | -1,
     radius: number,
-    style: 'horizontal' | 'overhead',
-    tone: 'cream' | 'gold'
+    style: 'horizontal' | 'overhead' | 'uppercut',
+    skin: PillowSkinId
   ): void {
+    const meta = PILLOW_SKIN_META[skin] ?? PILLOW_SKIN_META.cloud;
     ctx.save();
     // Mirror horizontally cleanly around center when facing left
     ctx.scale(facing, 1);
 
-    const cx = style === 'overhead' ? 4 : 8;
-    const cy = style === 'overhead' ? -64 : -52;
-    const startAng = style === 'overhead' ? -Math.PI * 0.72 : -1.05;
-    const endAng = style === 'overhead' ? 0.58 : 0.52;
+    const cx = style === 'overhead' ? 4 : style === 'uppercut' ? 6 : 8;
+    const cy = style === 'overhead' ? -64 : style === 'uppercut' ? -58 : -52;
+    const startAng =
+      style === 'overhead' ? -Math.PI * 0.72 : style === 'uppercut' ? -Math.PI * 0.86 : -1.05;
+    const endAng =
+      style === 'overhead' ? 0.58 : style === 'uppercut' ? 0.42 : 0.52;
 
-    const outerGlow =
-      tone === 'gold' ? 'rgba(255, 206, 102, 0.36)' : 'rgba(255, 246, 224, 0.36)';
-    const midBand =
-      tone === 'gold' ? 'rgba(255, 226, 138, 0.66)' : 'rgba(255, 250, 236, 0.68)';
-    const coreRibbon =
-      tone === 'gold' ? 'rgba(255, 248, 214, 0.92)' : 'rgba(255, 255, 252, 0.92)';
+    const outerGlow = meta.arcOuter;
+    const midBand = meta.arcMid;
+    const coreRibbon = meta.arcCore;
 
     // 1. Soft outer atmospheric glow band
     ctx.strokeStyle = outerGlow;
-    ctx.lineWidth = 22;
+    ctx.lineWidth = style === 'uppercut' ? 25 : 22;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 0.96, startAng, endAng);
@@ -4230,7 +5274,7 @@ export class PillowDuelGame {
     ctx.closePath();
     ctx.fill();
 
-    // 3. Crisp cream-white leading edge highlight
+    // 3. Crisp leading edge highlight
     ctx.strokeStyle = coreRibbon;
     ctx.lineWidth = 5;
     ctx.lineCap = 'round';
@@ -4265,9 +5309,11 @@ export class PillowDuelGame {
         ctx.textBaseline = 'middle';
         ctx.fillText('🩴', 0, 0);
       } else if (p.kind === 'mini_pillow') {
-        // Soft motion speed streaks behind the flying mini throw pillow
+        const pSkin: PillowSkinId = p.pillowSkin ?? 'cloud';
+        const skinMeta = PILLOW_SKIN_META[pSkin];
+        // Skin-themed motion speed streaks behind the flying mini throw pillow
         const dir = p.vx >= 0 ? 1 : -1;
-        ctx.strokeStyle = p.reflected ? 'rgba(255, 228, 110, 0.72)' : 'rgba(255, 246, 224, 0.62)';
+        ctx.strokeStyle = p.reflected ? 'rgba(255, 228, 110, 0.78)' : skinMeta.arcMid;
         ctx.lineWidth = 3;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -4287,34 +5333,8 @@ export class PillowDuelGame {
           ctx.fill();
         }
 
-        const fillCol = p.reflected ? '#fffbe6' : p.owner === 'host' ? '#fff7eb' : '#ffeef5';
-        const trimCol = p.reflected ? '#ffb833' : p.owner === 'host' ? '#f3b778' : '#e69cc0';
         ctx.rotate(p.spin);
-        ctx.fillStyle = fillCol;
-        ctx.strokeStyle = trimCol;
-        ctx.lineWidth = p.reflected ? 3.2 : 2.5;
-        ctx.beginPath();
-        ctx.roundRect(-16, -11, 32, 22, 8);
-        ctx.fill();
-        ctx.stroke();
-
-        // Corner tassels & cute center button stitch
-        ctx.fillStyle = trimCol;
-        ctx.beginPath();
-        ctx.arc(-15, -10, 3.2, 0, Math.PI * 2);
-        ctx.arc(15, -10, 3.2, 0, Math.PI * 2);
-        ctx.arc(-15, 10, 3.2, 0, Math.PI * 2);
-        ctx.arc(15, 10, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = trimCol;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(-4, 0);
-        ctx.lineTo(4, 0);
-        ctx.moveTo(0, -4);
-        ctx.lineTo(0, 4);
-        ctx.stroke();
+        this.drawSkinnedPillow(ctx, pSkin, 32, 22, false, true, p.owner);
       } else if (p.kind === 'tornado') {
         // Swirling Feather Tornado!
         for (let i = 0; i < 6; i++) {
@@ -4331,6 +5351,7 @@ export class PillowDuelGame {
         this.drawTinyStar(ctx, Math.sin(p.spin) * 32, 18, 8, '#8be4ff');
       } else {
         // Giant Pillow Cannonball!
+        const pSkin: PillowSkinId = p.pillowSkin ?? 'cloud';
         const g = ctx.createRadialGradient(0, 0, 12, 0, 0, 62);
         g.addColorStop(0, 'rgba(255,244,185,0.9)');
         g.addColorStop(1, 'rgba(255,195,120,0)');
@@ -4340,13 +5361,7 @@ export class PillowDuelGame {
         ctx.fill();
 
         ctx.rotate(p.spin * 0.45);
-        ctx.fillStyle = '#fffaf0';
-        ctx.strokeStyle = '#f5a94c';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.roundRect(-42, -28, 84, 56, 22);
-        ctx.fill();
-        ctx.stroke();
+        this.drawSkinnedPillow(ctx, pSkin, 84, 56, true, false, p.owner);
         this.drawTinyStar(ctx, 0, 0, 14, '#ffd24c');
       }
       ctx.restore();
@@ -4373,6 +5388,50 @@ export class PillowDuelGame {
         ctx.moveTo(-p.size * 0.85, 0);
         ctx.lineTo(p.size * 0.85, 0);
         ctx.stroke();
+      } else if (p.kind === 'petal') {
+        // Jasmine petal (Batik)
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = 'rgba(210, 168, 72, 0.5)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 0.72, p.size * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'gold_flake') {
+        // Gilded diamond gold flake (Batik)
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size * 0.58);
+        ctx.lineTo(p.size * 0.45, 0);
+        ctx.lineTo(0, p.size * 0.58);
+        ctx.lineTo(-p.size * 0.45, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'porcelain') {
+        // Blue-and-white porcelain petal/ink droplet
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#184b94';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(-p.size * 0.55, -p.size * 0.35, p.size * 1.1, p.size * 0.7, 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'pixel_sq') {
+        // Cyber Neon glowing pixel square
+        const s = Math.max(4, Math.round(p.size * 0.92));
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-s * 0.5, -s * 0.5, s, s);
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-s * 0.5, -s * 0.5, s, s);
+      } else if (p.kind === 'crumb') {
+        // Baguette toasted bread crumb
+        const s = Math.max(3.5, p.size * 0.75);
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#8a4a12';
+        ctx.lineWidth = 0.9;
+        ctx.fillRect(-s * 0.5, -s * 0.4, s, s * 0.8);
+        ctx.strokeRect(-s * 0.5, -s * 0.4, s, s * 0.8);
       } else if (p.kind === 'star') {
         this.drawTinyStar(ctx, 0, 0, p.size, p.color);
       } else if (p.kind === 'puff') {
@@ -4386,6 +5445,26 @@ export class PillowDuelGame {
         ctx.beginPath();
         ctx.arc(0, 0, p.size, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (p.kind === 'shockwave') {
+        // Ground-hugging expanding shockwave ellipse for Air Slam!
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(2, 7 * alpha);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = Math.max(1, 2.5 * alpha);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 0.74, p.size * 0.17, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'afterimage') {
+        // Cyber Neon pillow afterimage silhouette
+        const w = p.w ?? 42;
+        const h = p.h ?? 24;
+        ctx.globalAlpha = alpha * 0.45;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
       }
       ctx.restore();
     }

@@ -26,11 +26,13 @@ export type PartyGameId =
 export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
+export type PillowSkinId = 'cloud' | 'batik' | 'porcelain' | 'cyber' | 'baguette';
 export type PillowDuelItemKind = 'giant_pillow' | 'slipper';
 export type PillowDuelMoveKind =
   | 'light'
   | 'heavy'
   | 'air_slam'
+  | 'uppercut'
   | 'giant'
   | 'slipper'
   | 'mini_pillow'
@@ -43,6 +45,7 @@ export type PillowDuelFighterState =
   | 'light'
   | 'heavy'
   | 'air_slam'
+  | 'uppercut'
   | 'guard'
   | 'parry'
   | 'special'
@@ -359,12 +362,21 @@ export type PartyGameMsg =
       gameId: string;
       stage: PillowDuelStage;
       starterName: string;
+      starterSlot?: PartySlot;
+      pillowSkin?: PillowSkinId;
     }
   | {
       game: 'pillowduel';
       k: 'stage';
       gameId: string;
       stage: PillowDuelStage;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'skin';
+      gameId: string | null;
+      slot: PartySlot;
+      pillowSkin: PillowSkinId;
     }
   | {
       game: 'pillowduel';
@@ -381,11 +393,13 @@ export type PartyGameMsg =
       round: number;
       hitId: string;
       attackerSlot: PartySlot;
+      attackerSkin?: PillowSkinId;
       moveKind: PillowDuelMoveKind;
       damage: number;
       knockbackX: number;
       knockbackY: number;
       guardBreak: boolean;
+      antiAir?: boolean;
       hitX: number;
       hitY: number;
       projId?: string;
@@ -400,6 +414,7 @@ export type PartyGameMsg =
       reflectedProj?: {
         id: string;
         kind?: 'slipper' | 'mini_pillow';
+        pillowSkin?: PillowSkinId;
         x: number;
         y: number;
         vx: number;
@@ -422,10 +437,23 @@ export type PartyGameMsg =
       projId: string;
       ownerSlot: PartySlot;
       kind: 'slipper' | 'mini_pillow' | 'tornado' | 'cannon';
+      pillowSkin?: PillowSkinId;
       x: number;
       y: number;
       vx: number;
       vy: number;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'vfx';
+      gameId: string;
+      round: number;
+      slot: PartySlot;
+      kind: 'air_slam_land' | 'uppercut_launch';
+      x: number;
+      y: number;
+      facing: 1 | -1;
+      pillowSkin: PillowSkinId;
     }
   | {
       game: 'pillowduel';
@@ -753,6 +781,7 @@ export interface PillowStatePacket {
   energy: number;
   item: PillowDuelItemKind | null;
   itemCharges: number;
+  pillowSkin?: PillowSkinId;
   seq: number;
 }
 

@@ -340,7 +340,17 @@ export const PARTY_TEXT = {
   pdFightGo: () => tx('开打！POOF!', 'MULAI! POOF!'),
   pdParryPop: () => tx('✨ 完美弹反!', '✨ TANGKIS!'),
   pdGuardBreakPop: () => tx('💥 破防!', '💥 JEBOL!'),
-  pdAirSlamPop: () => tx('⬇️ 空砸破防!', '⬇️ HANTAM ATAS!'),
+  pdAirSlamPop: () => tx('⬇️ 泰山压顶破防!', '⬇️ HANTAM ATAS!'),
+  pdUppercutPop: () => tx('⬆️ 升龙甩枕!', '⬆️ BANTAL NAGA!'),
+  pdAntiAirPop: () => tx('⚡ 防空反制!', '⚡ ANTI-UDARA!'),
+  pdAirSlamRule: () => tx('空中+重击 泰山压顶', 'Udara+Kuat Hantam'),
+  pdUppercutRule: () => tx('↑+重击 升龙防空', '↑+Kuat Anti-Udara'),
+  pdSkinLabel: () => tx('枕头皮肤', 'Kulit Bantal'),
+  pdSkinCloud: () => tx('云朵经典', 'Awan Klasik'),
+  pdSkinBatik: () => tx('爪哇蜡染', 'Batik Jawa'),
+  pdSkinPorcelain: () => tx('青花瓷韵', 'Porselen Biru'),
+  pdSkinCyber: () => tx('赛博霓虹', 'Neon Siber'),
+  pdSkinBaguette: () => tx('整活法棍', 'Roti Baguette'),
   pdSurrenderBubble: () => tx('😵 投降啦！', '😵 Menyerah!'),
   pdItemGiant: () => tx('☁️ 超级大抱枕 (×2破防)', '☁️ Bantal Raksasa (×2)'),
   pdItemSlipper: () => tx('🩴 毛绒拖鞋 (可弹反)', '🩴 Sandal Empuk'),
@@ -350,7 +360,7 @@ export const PARTY_TEXT = {
   pdRoundDraw: () => tx('🤝 本局平手！', '🤝 Ronde Seri!'),
   pdMatchWinYou: () => tx('🏆 枕头大战冠军！软绵绵全胜！', '🏆 Juara Perang Bantal!'),
   pdMatchWinOther: (name: string) => tx(`🎉 ${name} 赢得枕头大战冠军！`, `🎉 ${name} Juara Perang Bantal!`),
-  pdControlsHint: () => tx('键盘：A/D移动(双击滑步) · W跳 · J轻击 · K重击 · L防御(L+J/I投掷) · U必杀', 'Keyboard: A/D gerak (2× dash) · W lompat · J ringan · K kuat · L tahan (L+J/I lempar) · U spesial'),
+  pdControlsHint: () => tx('键盘：A/D移动(双击滑步) · W/↑跳 · J轻击 · K重击(空中K下砸 / ↑+K升龙) · L防御(L+J/I投掷) · U必杀', 'Keyboard: A/D gerak · W/↑ lompat · J ringan · K kuat (Udara+K hantam / ↑+K anti-udara) · L tahan (L+J/I lempar) · U spesial'),
 };
 
 export const HS_TEXT = {
