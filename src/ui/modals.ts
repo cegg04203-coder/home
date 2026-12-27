@@ -900,10 +900,10 @@ export class VillaFeatureModals {
     this.card.className = 'modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🏡 ${tx('别墅楼层与户外区域导航（B1 / 竞速大道 / 湖畔 / 庭院 / 1F~4F）', 'Navigasi Vila & Area Outdoor (B1 / Jalan Pantai / Danau / Taman / 1F~4F)')}</h3>
+        <h3>🏡 ${tx('别墅楼层与功能区域导航（游戏室 / 1F~4F / 庭院 / 湖畔 / 大道 / B1）', 'Navigasi Vila & Ruang (Ruang Game / 1F~4F / Taman / Danau / Pantai / B1)')}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
-      <p class="modal-desc">${tx('选择目标楼层或直接前往庭院花房、湖畔栈桥、椰林海滨竞速大道（联机伙伴将实时看到你的位置，开启跟随可自动同往）。', 'Pilih lantai atau langsung ke Taman, Danau, dan Jalan Pantai (partner online melihat lokasimu secara langsung).')}</p>
+      <p class="modal-desc">${tx('选择目标楼层，或直接前往 🎮 像素游戏室、庭院花房、湖畔栈桥、椰林海滨竞速大道（联机伙伴将实时看到你的位置，开启跟随可自动同往）。', 'Pilih lantai atau langsung ke 🎮 Ruang Game, Taman, Danau, dan Jalan Pantai (partner online melihat lokasimu secara langsung).')}</p>
       <div class="elevator-panel">
         ${floorsTopDown
           .map((m) => {
@@ -911,7 +911,7 @@ export class VillaFeatureModals {
             const isHere = m.floor === curFloor;
             const partnerHere = partner.connected && partner.floor === m.floor;
             return `
-              <button type="button" class="elevator-floor-btn ${isHere ? 'current' : ''} ${m.isBasement ? 'basement' : ''} ${m.isOutdoor ? 'outdoor' : ''}" data-floor="${m.floor}">
+              <button type="button" class="elevator-floor-btn ${isHere ? 'current' : ''} ${m.isBasement ? 'basement' : ''} ${m.isOutdoor ? 'outdoor' : ''} ${m.floor === 'gameroom' ? 'gameroom' : ''}" data-floor="${m.floor}">
                 <span class="elev-num">${code}</span>
                 <span class="elev-info">
                   <strong>${m.title}</strong>
@@ -933,7 +933,15 @@ export class VillaFeatureModals {
       btn.addEventListener('click', () => {
         const raw = btn.dataset.floor!;
         const targetFloor = (
-          raw === 'yard' ? 'yard' : raw === 'lake' ? 'lake' : raw === 'road' ? 'road' : Number(raw)
+          raw === 'gameroom'
+            ? 'gameroom'
+            : raw === 'yard'
+              ? 'yard'
+              : raw === 'lake'
+                ? 'lake'
+                : raw === 'road'
+                  ? 'road'
+                  : Number(raw)
         ) as FloorId;
         if (targetFloor === curFloor) {
           this.hooks.onToast(`您目前就在 ${formatFloorCode(curFloor)} 哦～`);

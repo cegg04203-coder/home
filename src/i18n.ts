@@ -143,6 +143,7 @@ export const HUD_TEXT = {
   gymThemeLabel: () => tx('💪 健身房', '💪 Gym'),
   hideSeekBtn: () => tx('捉迷藏', 'Petak Umpet'),
   gamesHubBtn: () => tx('小游戏', 'Mini Game'),
+  gameRoomBtn: () => tx('游戏室', 'Ruang Game'),
   sateYardBtn: () => tx('烤沙爹战', 'Bakar Sate'),
   roadBtn: () => tx('竞速大道', 'Jalan Pantai'),
   scooterRaceBtn: () => tx('小摩托冲刺', 'Balap Motor'),

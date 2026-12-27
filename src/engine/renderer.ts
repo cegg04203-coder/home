@@ -90,6 +90,13 @@ import {
   drawVintageGreenBookshelf,
   drawWineBarrel,
 } from './gymRenderer';
+import {
+  drawGameHallNpcBody,
+  drawGameHallNpcSignboard,
+  drawGameRoomDynamicDecor,
+  drawGameRoomStaticShell,
+} from './gameRoomRenderer';
+import type { GameHallLaunchId } from '../data/gameHallCatalog';
 import { getFloorMap, isPointInPool, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { getChristmasFestivalPhase, isChristmasActive, type FestivalPhase } from '../systems/calendar';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
@@ -463,7 +470,9 @@ export class VillaRenderer {
 
   public updateLighting(dt: number, floor: FloorId, tod: TimeOfDay, snap = false): void {
     const target =
-      floor === 0
+      floor === 'gameroom'
+        ? { r: 24, g: 16, b: 38, a: 0.14, lamp: 0.85 }
+        : floor === 0
         ? { r: 28, g: 17, b: 14, a: 0.34, lamp: 0.96 }
         : tod === 'night'
           ? { r: 18, g: 28, b: 62, a: 0.43, lamp: 1.0 }
@@ -652,6 +661,8 @@ export class VillaRenderer {
       remotePropGlint?: boolean;
       decoys?: Array<{ id: string; propType: string; floor: FloorId; x: number; y: number; flipX: boolean }>;
       verifiedFurnitureIds?: ReadonlySet<string>;
+      hoveredFurnitureId?: string | null;
+      isMobileUi?: boolean;
     }
   ): void {
     const map = getFloorMap(floor);
@@ -683,8 +694,10 @@ export class VillaRenderer {
     // 2-5. Cached static architectural shell (indoor room OR outdoor yard/greenhouse!)
     this.drawStaticShellCached(ctx, map, world, xmasOn);
 
-    // 2b. Animated window panes / B1 sconces / Yard koi pond / Lake water / Coastal road ocean
-    if (floor === 'yard') {
+    // 2b. Animated window panes / B1 sconces / Yard koi pond / Lake water / Coastal road ocean / Game Room lights
+    if (floor === 'gameroom') {
+      drawGameRoomDynamicDecor(ctx, world.timeOfDay, timeSec);
+    } else if (floor === 'yard') {
       drawYardKoiPondDynamic(ctx, world.weather, timeSec);
     } else if (floor === 'lake') {
       drawLakeWaterAndReedsDynamic(ctx, world.timeOfDay, world.weather, timeSec);
@@ -911,6 +924,17 @@ export class VillaRenderer {
             box = drawStudyReadingLamp(ctx, iso, timeSec);
           } else if (furn.spriteKey === 'pillow_basket') {
             box = this.drawPillowBasket(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'game_hall_npc' && furn.gameNpcId) {
+            const isHovered = hsOverlay?.hoveredFurnitureId === furn.id;
+            box = drawGameHallNpcBody(
+              ctx,
+              furn.gameNpcId as GameHallLaunchId,
+              iso,
+              isHighlighted || isHovered,
+              isHighlighted,
+              timeSec,
+              (ch, co, pa) => this.getPreviewSpriteCanvas(ch, co, pa)
+            );
           } else {
             box = this.drawFurnitureSprite(ctx, furn, iso, isHighlighted, world, timeSec);
           }
@@ -1154,7 +1178,26 @@ export class VillaRenderer {
     // 9. Warm lamp radial glow + Day / Dusk / Night lighting atmosphere
     this.drawLightingAtmosphere(ctx, map, world, timeSec);
 
-    // 10. Crisp character nameplates, emotes & speech bubbles (redundant central [E] banner removed to free mobile viewport!)
+    // 10. Crisp character nameplates, emotes & speech bubbles + Game Hall floating NPC signboards!
+    if (floor === 'gameroom') {
+      const isMobile = Boolean(hsOverlay?.isMobileUi);
+      for (const furn of map.furniture) {
+        if (furn.spriteKey !== 'game_hall_npc' || !furn.gameNpcId) continue;
+        const iso = tileToIso(furn.x, furn.y);
+        const isNear = highlightedFurniture?.id === furn.id;
+        const isHovered = hsOverlay?.hoveredFurnitureId === furn.id;
+        drawGameHallNpcSignboard(
+          ctx,
+          furn.gameNpcId as GameHallLaunchId,
+          iso,
+          isNear || isHovered,
+          isNear,
+          timeSec,
+          isMobile
+        );
+      }
+    }
+
     for (const p of visiblePlayers) {
       const isLocal = p.id === localPlayer.id;
       const hideLabel = isLocal ? Boolean(hsOverlay?.localHideLabel) : Boolean(hsOverlay?.remoteHideLabel);
@@ -1188,6 +1231,8 @@ export class VillaRenderer {
     const cx = viewW * 0.5;
     const cy = viewH * 0.5;
     const isOutdoorTrip =
+      this.elevatorVis.toFloor === 'gameroom' ||
+      this.elevatorVis.fromFloor === 'gameroom' ||
       this.elevatorVis.toFloor === 'yard' ||
       this.elevatorVis.fromFloor === 'yard' ||
       this.elevatorVis.toFloor === 'lake' ||
@@ -1207,15 +1252,17 @@ export class VillaRenderer {
     ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      this.elevatorVis.toFloor === 'road'
-        ? '🛵 正驶向椰林海滨竞速大道与车库'
-        : this.elevatorVis.toFloor === 'lake'
-          ? '🌊 正步入湖畔栈桥与萤火虫林地'
-          : this.elevatorVis.toFloor === 'yard'
-            ? '🌿 正前往户外庭院与玻璃花房'
-            : isOutdoorTrip
-              ? '🏠 正从户外返回暖木别墅'
-              : '⬆️ 暖木别墅电梯运行中',
+      this.elevatorVis.toFloor === 'gameroom'
+        ? '🎮 正前往像素游乐大厅 · 游戏室'
+        : this.elevatorVis.toFloor === 'road'
+          ? '🛵 正驶向椰林海滨竞速大道与车库'
+          : this.elevatorVis.toFloor === 'lake'
+            ? '🌊 正步入湖畔栈桥与萤火虫林地'
+            : this.elevatorVis.toFloor === 'yard'
+              ? '🌿 正前往户外庭院与玻璃花房'
+              : isOutdoorTrip
+                ? '🏠 正返回暖木别墅'
+                : '⬆️ 暖木别墅电梯运行中',
       cx,
       cy - 18
     );
@@ -1302,7 +1349,9 @@ export class VillaRenderer {
       sctx.translate(-originX, -originY);
 
       this.drawArchitecturalFraming(sctx, world.timeOfDay);
-      if (map.floor === 'yard') {
+      if (map.floor === 'gameroom') {
+        drawGameRoomStaticShell(sctx, world.timeOfDay);
+      } else if (map.floor === 'yard') {
         drawYardStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);
       } else if (map.floor === 'lake') {
         drawLakeStaticShell(sctx, world.timeOfDay, world.weather, xmasOn);

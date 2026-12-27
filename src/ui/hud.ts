@@ -65,6 +65,7 @@ export interface HudCallbacks {
   onOpenCalendar: () => void;
   onOpenFeedback: () => void;
   onOpenGamesHub?: () => void;
+  onOpenGameRoom?: () => void;
   onOpenSateGrill?: () => void;
   onOpenRoadZone?: () => void;
   onOpenScooterRace?: () => void;
@@ -172,6 +173,7 @@ export class VillaHud {
       <div class="hud-top">
         <div class="hud-group hud-row-1">
           <button type="button" class="hud-pill hud-floor-btn" id="hud-floor-pill" title="点击切换楼层或前往户外区域">🏠 1F · 客厅与开放厨房</button>
+          <button type="button" class="hud-btn hud-gameroom-entry-btn" id="hud-gameroom-btn" title="前往像素游乐大厅（游戏室）自由走动选游戏">🎮 ${HUD_TEXT.gameRoomBtn()}</button>
           <button type="button" class="hud-btn hud-road-entry-btn" id="hud-road-btn" title="前往椰林海滨竞速大道与车库">🛵 ${HUD_TEXT.roadBtn()}</button>
           <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
           <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历与双人约定">📅 日历</button>
@@ -288,6 +290,7 @@ export class VillaHud {
     this.joyKnob = this.root.querySelector('#joystick-knob')!;
 
     this.floorPillEl.addEventListener('click', () => this.cb.onOpenFloorSwitcher());
+    this.root.querySelector('#hud-gameroom-btn')?.addEventListener('click', () => this.cb.onOpenGameRoom?.());
     this.root.querySelector('#hud-road-btn')?.addEventListener('click', () => this.cb.onOpenRoadZone?.());
     this.root.querySelector('#hud-time-btn')!.addEventListener('click', () => this.cb.onOpenEnvControl());
     this.root.querySelector('#hud-cal-btn')!.addEventListener('click', () => this.cb.onOpenCalendar());
@@ -504,8 +507,10 @@ export class VillaHud {
     const compact = window.innerWidth < 768;
     if (compact) {
       const shortName =
-        floor === 'road'
-          ? `🛵 ${HUD_TEXT.roadBtn()}`
+        floor === 'gameroom'
+          ? `🎮 ${HUD_TEXT.gameRoomBtn()}`
+          : floor === 'road'
+            ? `🛵 ${HUD_TEXT.roadBtn()}`
           : floor === 'lake'
             ? '🌊 湖畔林地'
             : floor === 'yard'
@@ -529,8 +534,10 @@ export class VillaHud {
       return;
     }
     const label =
-      floor === 'road'
-        ? `🛵 ${tx('户外 · 椰林海滨竞速大道与车库', 'Outdoor · Jalan Pantai & Garasi')}`
+      floor === 'gameroom'
+        ? `🎮 ${tx('游戏室 · 像素游乐大厅', 'Ruang Game · Lobi Arkade Piksel')}`
+        : floor === 'road'
+          ? `🛵 ${tx('户外 · 椰林海滨竞速大道与车库', 'Outdoor · Jalan Pantai & Garasi')}`
         : floor === 'lake'
           ? '🌊 户外 · 湖畔栈桥与萤火虫林地'
           : floor === 'yard'
@@ -726,6 +733,10 @@ export class VillaHud {
     }
     if (this.roadLiveryDockBtnEl) {
       this.roadLiveryDockBtnEl.textContent = `🎨 ${HUD_TEXT.scooterPaintBtn()}`;
+    }
+    const gameRoomTopBtn = this.root.querySelector<HTMLButtonElement>('#hud-gameroom-btn');
+    if (gameRoomTopBtn) {
+      gameRoomTopBtn.textContent = `🎮 ${HUD_TEXT.gameRoomBtn()}`;
     }
     const roadTopBtn = this.root.querySelector<HTMLButtonElement>('#hud-road-btn');
     if (roadTopBtn) {

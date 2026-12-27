@@ -238,6 +238,17 @@ body {
   font-size: 13px;
 }
 
+.elevator-floor-btn.gameroom {
+  border-color: rgba(154, 108, 224, 0.58);
+  background: linear-gradient(135deg, #f8f2ff, #fff9ec);
+}
+
+.elevator-floor-btn.gameroom .elev-num {
+  background: linear-gradient(135deg, #5d3a9b, #9c4296);
+  border-color: #ffd866;
+  font-size: 12px;
+}
+
 .garden-bouquet-shelf {
   background: #f4faee;
   border: 1.5px solid rgba(88, 138, 82, 0.35);
@@ -8746,6 +8757,13 @@ body.window-view-active #hud-root {
 /* =====================================================================
    Jalan Pantai & 3-Lane Scooter Dash Mini-Game
    ===================================================================== */
+.hud-gameroom-entry-btn {
+  background: linear-gradient(135deg, #5b3896, #963f8b) !important;
+  color: #fff8e2 !important;
+  border-color: rgba(255, 220, 122, 0.72) !important;
+  box-shadow: 0 2px 10px rgba(96, 48, 148, 0.34);
+}
+
 .hud-road-entry-btn {
   background: linear-gradient(135deg, #2b7b7d, #1f5c63) !important;
   color: #f3fffd !important;

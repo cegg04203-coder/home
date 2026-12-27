@@ -1,4 +1,5 @@
 import type { FloorId, FurnitureCollision, FurnitureInstance, SeatSlot, Vec2 } from '../types';
+import { GAME_HALL_CATALOG } from './gameHallCatalog';
 
 export interface FloorZoneRect {
   kind:
@@ -2347,6 +2348,43 @@ export const FLOOR_ROAD_MAP: FloorMapConfig = {
   ],
 };
 
+export const FLOOR_GAMEROOM_MAP: FloorMapConfig = {
+  floor: 'gameroom',
+  title: '🎮 游戏室 · 像素游乐大厅',
+  shortTitle: '🎮 游戏室',
+  subtitle: 'Hypixel 风格游乐大厅 · 17 位专属游戏 NPC 点击或靠近即可秒进，支持双人联机同逛',
+  spawnPos: { x: 18.6, y: 18.6 },
+  elevatorArrivalPos: { x: 18.6, y: 18.6 },
+  bounds: { minX: 1.4, maxX: 22.8, minY: 1.4, maxY: 22.8 },
+  zones: [{ kind: 'wood', x: 0, y: 0, w: 24, h: 24 }],
+  windows: [],
+  furniture: [
+    {
+      id: 'gameroom_elevator',
+      floor: 'gameroom',
+      spriteKey: 'elevator',
+      label: '返回别墅电梯（切换楼层/庭院）',
+      x: 2.2,
+      y: 2.2,
+      interaction: 'elevator',
+      interactionRadius: 2.8,
+      colliders: [{ x: 1.4, y: 1.4, w: 1.6, h: 1.6 }],
+    },
+    ...GAME_HALL_CATALOG.map<FurnitureInstance>((entry) => ({
+      id: `game_npc_${entry.id}`,
+      floor: 'gameroom',
+      spriteKey: 'game_hall_npc',
+      label: `${entry.icon} ${entry.name()}（点击游玩）`,
+      x: entry.tx,
+      y: entry.ty,
+      interaction: 'game_npc',
+      gameNpcId: entry.id,
+      interactionRadius: 2.4,
+      colliders: [{ x: entry.tx - 0.38, y: entry.ty - 0.38, w: 0.76, h: 0.76 }],
+    })),
+  ],
+};
+
 export const ALL_FLOOR_MAPS: FloorMapConfig[] = [
   FLOOR_B1_MAP,
   FLOOR_ROAD_MAP,
@@ -2356,9 +2394,11 @@ export const ALL_FLOOR_MAPS: FloorMapConfig[] = [
   FLOOR_2_MAP,
   FLOOR_3_MAP,
   FLOOR_4_MAP,
+  FLOOR_GAMEROOM_MAP,
 ];
 
 export function getFloorMap(floor: FloorId): FloorMapConfig {
+  if (floor === 'gameroom') return FLOOR_GAMEROOM_MAP;
   if (floor === 'road') return FLOOR_ROAD_MAP;
   if (floor === 'lake') return FLOOR_LAKE_MAP;
   if (floor === 'yard') return FLOOR_YARD_MAP;

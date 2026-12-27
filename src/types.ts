@@ -1,11 +1,12 @@
 import type { FoodId } from './data/foodCatalog';
 
-/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 4 = 4F (现代健身房与悬挑阳台泳池), 'yard' = 户外庭院, 'lake' = 户外湖畔栈桥, 'road' = 椰林海滨大道与车库 */
-export type FloorId = 0 | 1 | 2 | 3 | 4 | 'yard' | 'lake' | 'road';
+/** 0 = B1 (地下室), 1 = 1F, 2 = 2F, 3 = 3F, 4 = 4F (现代健身房与悬挑阳台泳池), 'gameroom' = 像素游乐大厅(游戏室), 'yard' = 户外庭院, 'lake' = 户外湖畔栈桥, 'road' = 椰林海滨大道与车库 */
+export type FloorId = 0 | 1 | 2 | 3 | 4 | 'yard' | 'lake' | 'road' | 'gameroom';
 
 export type ScooterLiveryId = 'cream' | 'mint' | 'retro_red' | 'vivid_yellow' | 'ocean_blue';
 
 export function formatFloorCode(floor: FloorId): string {
+  if (floor === 'gameroom') return '游戏室';
   if (floor === 'yard') return '庭院';
   if (floor === 'lake') return '湖畔';
   if (floor === 'road') return '大道';
@@ -13,6 +14,7 @@ export function formatFloorCode(floor: FloorId): string {
 }
 
 export function getFloorOrder(floor: FloorId): number {
+  if (floor === 'gameroom') return 4.5;
   if (floor === 'yard') return 0.5;
   if (floor === 'lake') return 0.25;
   if (floor === 'road') return 0.1;
@@ -600,7 +602,8 @@ export type InteractionKind =
   | 'gym_kettlebell'
   | 'gym_yoga'
   | 'gym_hydrate'
-  | 'pillow_duel';
+  | 'pillow_duel'
+  | 'game_npc';
 
 export interface SeatSlot {
   id: string;
@@ -634,6 +637,7 @@ export interface FurnitureInstance {
   colliders?: FurnitureCollision[];
   interaction?: InteractionKind;
   interactionRadius?: number;
+  gameNpcId?: string;
   galleryIndex?: number;
   plotIndex?: number;
   seats?: SeatSlot[];

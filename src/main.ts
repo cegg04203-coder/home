@@ -34,6 +34,8 @@ import {
 } from './engine/costumeBaker';
 import { isoToTile, pointInColliders, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap, isPointInPool } from './data/villaMaps';
+import { GAME_HALL_BY_ID, type GameHallLaunchId } from './data/gameHallCatalog';
+import { hitTestGameHallNpcIso } from './engine/gameRoomRenderer';
 import { HUD_TEXT } from './i18n';
 import {
   createDefaultBouquets,
@@ -127,6 +129,8 @@ class VillaApp {
   private partyGames!: PartyGamesHub;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
+  private hsReturnFloor: FloorId | null = null;
+  private hoveredGameNpcId: string | null = null;
 
   private localPlayer: PlayerState;
   private unlockedChristmasGift = false;
@@ -997,6 +1001,13 @@ class VillaApp {
       onOpenCalendar: () => this.featureModals.openCalendar(),
       onOpenFeedback: () => this.featureModals.openFeedback(),
       onOpenGamesHub: () => this.partyGames?.openHub(),
+      onOpenGameRoom: () => {
+        if (this.localPlayer.floor === 'gameroom') {
+          this.featureModals.openElevator();
+        } else {
+          this.startElevatorTravel('gameroom', true);
+        }
+      },
       onOpenSateGrill: () => this.partyGames?.openGame('sate'),
       onOpenRoadZone: () => {
         if (this.localPlayer.floor === 'road') {
@@ -1248,9 +1259,11 @@ class VillaApp {
       onSelectFloor: (floor) =>
         this.startElevatorTravel(
           floor,
-          floor === 'yard' ||
+          floor === 'gameroom' ||
+            floor === 'yard' ||
             floor === 'lake' ||
             floor === 'road' ||
+            this.localPlayer.floor === 'gameroom' ||
             this.localPlayer.floor === 'yard' ||
             this.localPlayer.floor === 'lake' ||
             this.localPlayer.floor === 'road'
@@ -2230,6 +2243,7 @@ class VillaApp {
         if (this.featureModals.openState) this.featureModals.close();
         if (this.hud.roomModalOpen) this.hud.closeRoomModal();
         this.hsSavedFollowPartner = this.followingPartner;
+        this.hsReturnFloor = this.localPlayer.floor === 'gameroom' ? 'gameroom' : null;
         if (this.followingPartner) {
           this.followingPartner = false;
         }
@@ -2262,6 +2276,22 @@ class VillaApp {
           }
         } else {
           this.hud.setFollowState(this.followingPartner, this.network.isConnected() && Boolean(this.remotePlayer));
+        }
+        if (this.hsReturnFloor === 'gameroom') {
+          this.hsReturnFloor = null;
+          if (this.localPlayer.floor !== 'gameroom') {
+            const grMap = getFloorMap('gameroom');
+            this.localPlayer.floor = 'gameroom';
+            this.localPlayer.x = grMap.spawnPos.x;
+            this.localPlayer.y = grMap.spawnPos.y;
+            this.localPlayer.dir = 'NW';
+            this.localPlayer.pose = 'idle';
+            this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
+            this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+            this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+            this.syncPlayerNow(true);
+            this.toast(tx('🎮 已返回像素游戏室，继续逛下一款小游戏吧！', '🎮 Kembali ke Ruang Game!'));
+          }
         }
       },
       isOtherModalOpen: () =>
@@ -2357,16 +2387,32 @@ class VillaApp {
       specLastY = e.clientY;
     });
     window.addEventListener('pointermove', (e) => {
-      if (specDragId === null || e.pointerId !== specDragId) return;
-      if (!this.hideSeek?.isSpectating()) {
-        specDragId = null;
+      if (specDragId !== null && e.pointerId === specDragId) {
+        if (!this.hideSeek?.isSpectating()) {
+          specDragId = null;
+          return;
+        }
+        const dx = e.clientX - specLastX;
+        const dy = e.clientY - specLastY;
+        specLastX = e.clientX;
+        specLastY = e.clientY;
+        this.renderer.panCameraBy(dx, dy, window.innerWidth, window.innerHeight);
         return;
       }
-      const dx = e.clientX - specLastX;
-      const dy = e.clientY - specLastY;
-      specLastX = e.clientX;
-      specLastY = e.clientY;
-      this.renderer.panCameraBy(dx, dy, window.innerWidth, window.innerHeight);
+
+      // Hover highlight for Hypixel-style Game Room NPCs & floating signboards
+      if (this.localPlayer.floor === 'gameroom' && !this.anyModalOpen() && !this.isElevatorBusy()) {
+        const iso = this.renderer.screenToWorldIso(e.clientX, e.clientY, this.canvas);
+        const hitNpc = this.findGameRoomNpcAtIso(iso.x, iso.y);
+        const nextId = hitNpc?.id ?? null;
+        if (nextId !== this.hoveredGameNpcId) {
+          this.hoveredGameNpcId = nextId;
+          this.canvas.style.cursor = nextId ? 'pointer' : '';
+        }
+      } else if (this.hoveredGameNpcId !== null) {
+        this.hoveredGameNpcId = null;
+        this.canvas.style.cursor = '';
+      }
     });
     const endSpecDrag = (e: PointerEvent) => {
       if (e.pointerId === specDragId) specDragId = null;
@@ -2379,6 +2425,15 @@ class VillaApp {
       const iso = this.renderer.screenToWorldIso(e.clientX, e.clientY, this.canvas);
       const tile = isoToTile(iso.x, iso.y);
       const map = getFloorMap(this.localPlayer.floor);
+
+      // Game Room Hypixel direct click/tap: clicking any NPC, pedestal, signboard, or [进入] bubble launches immediately!
+      if (this.localPlayer.floor === 'gameroom') {
+        const hitNpc = this.findGameRoomNpcAtIso(iso.x, iso.y);
+        if (hitNpc?.gameNpcId) {
+          this.launchGameFromHall(hitNpc.gameNpcId as GameHallLaunchId);
+          return;
+        }
+      }
 
       // Click directly on online partner sprite on same floor -> toggle Follow Partner!
       if (
@@ -2962,6 +3017,11 @@ class VillaApp {
       case 'pillow_duel':
         this.partyGames.openGame('pillowduel', furn.floor === 4 ? 'terrace' : 'living');
         break;
+      case 'game_npc':
+        if (furn.gameNpcId) {
+          this.launchGameFromHall(furn.gameNpcId as GameHallLaunchId);
+        }
+        break;
       case 'garden_plot':
         this.featureModals.openGardenPlot(furn.plotIndex ?? 0);
         break;
@@ -3331,15 +3391,55 @@ class VillaApp {
     this.toast(`${def.icon} 趁热享用了「${def.name}」，幸福感满满！`);
   }
 
+  private findGameRoomNpcAtIso(isoX: number, isoY: number): FurnitureInstance | null {
+    if (this.localPlayer.floor !== 'gameroom') return null;
+    const map = getFloorMap('gameroom');
+    // Sort foreground-first (highest x + y) so closer NPCs win hit tests
+    const npcs = map.furniture
+      .filter((f) => f.spriteKey === 'game_hall_npc' && Boolean(f.gameNpcId))
+      .sort((a, b) => b.x + b.y - (a.x + a.y));
+    for (const npc of npcs) {
+      if (hitTestGameHallNpcIso(isoX, isoY, npc.x, npc.y)) {
+        return npc;
+      }
+    }
+    return null;
+  }
+
+  private launchGameFromHall(id: GameHallLaunchId): void {
+    this.clickTarget = null;
+    this.audio.playPop(640);
+    const entry = GAME_HALL_BY_ID[id];
+    if (entry) {
+      this.renderer.spawnBurst(entry.tx, entry.ty, 'sparkle', 8);
+    }
+    if (id === 'gomoku' || id === 'pictionary' || id === 'memory') {
+      this.miniGames.open(id);
+    } else if (id === 'hideseek') {
+      if (this.localPlayer.floor === 'gameroom') {
+        this.hsReturnFloor = 'gameroom';
+      }
+      this.hideSeek?.openEntry();
+    } else if (id === 'wordsync') {
+      this.wordSync?.open();
+    } else {
+      this.partyGames?.openGame(id);
+    }
+  }
+
   private startElevatorTravel(targetFloor: FloorId, viaYardPortal = false): void {
     if (this.isElevatorBusy() || this.localPlayer.floor === targetFloor) return;
     this.standUpIfSeated();
     this.clickTarget = null;
+    this.hoveredGameNpcId = null;
+    this.canvas.style.cursor = '';
     const isOutdoorTrip =
       viaYardPortal ||
+      targetFloor === 'gameroom' ||
       targetFloor === 'yard' ||
       targetFloor === 'lake' ||
       targetFloor === 'road' ||
+      this.localPlayer.floor === 'gameroom' ||
       this.localPlayer.floor === 'yard' ||
       this.localPlayer.floor === 'lake' ||
       this.localPlayer.floor === 'road';
@@ -3423,6 +3523,8 @@ class VillaApp {
       ev.timer += dt;
       const frac = Math.min(1, ev.timer / 0.48);
       if (
+        ev.fromFloor === 'gameroom' ||
+        ev.targetFloor === 'gameroom' ||
         ev.fromFloor === 'yard' ||
         ev.targetFloor === 'yard' ||
         ev.fromFloor === 'lake' ||
@@ -3459,7 +3561,7 @@ class VillaApp {
                 : destMap.elevatorArrivalPos;
         this.localPlayer.x = arrival.x;
         this.localPlayer.y = arrival.y;
-        this.localPlayer.dir = 'SE';
+        this.localPlayer.dir = ev.targetFloor === 'gameroom' ? 'NW' : 'SE';
         this.localPlayer.pose = 'idle';
         this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
         this.hud.updateFloor(this.localPlayer.floor, this.network.status);
@@ -3468,13 +3570,18 @@ class VillaApp {
         this.syncPlayerNow(true);
         this.audio.playElevatorDing(true);
         this.toast(
-          ev.targetFloor === 'lake'
-            ? '🌊 穿过东侧木拱门，已步入「户外 · 湖畔栈桥与萤火虫林地」'
-            : ev.targetFloor === 'yard'
-              ? ev.fromFloor === 'lake'
-                ? '🌿 已穿过木拱门返回「户外 · 庭院与玻璃花房」'
-                : '🌿 推开大门，已步入「户外 · 庭院与玻璃花房」'
-              : `✨ 已抵达 ${destMap.title}`
+          ev.targetFloor === 'gameroom'
+            ? tx(
+                '🎮 已步入「像素游乐大厅 · 游戏室」！直接点击或走近任意 NPC 即可秒进小游戏',
+                '🎮 Selamat datang di Ruang Game! Klik atau dekati NPC mana saja untuk bermain!'
+              )
+            : ev.targetFloor === 'lake'
+              ? '🌊 穿过东侧木拱门，已步入「户外 · 湖畔栈桥与萤火虫林地」'
+              : ev.targetFloor === 'yard'
+                ? ev.fromFloor === 'lake'
+                  ? '🌿 已穿过木拱门返回「户外 · 庭院与玻璃花房」'
+                  : '🌿 推开大门，已步入「户外 · 庭院与玻璃花房」'
+                : `✨ 已抵达 ${destMap.title}`
         );
         ev.phase = 'fade_in';
         ev.timer = 0;
@@ -4114,6 +4221,12 @@ class VillaApp {
       this.hud.updateActionButton(label, this.localPlayer.heldItem, diningCtx);
     } else if (nearSniff) {
       this.hud.updateActionButton(`⛏️ 挖掘小猪宝藏${keySuffix}`, this.localPlayer.heldItem, diningCtx);
+    } else if (nearest?.interaction === 'game_npc' && nearest.gameNpcId) {
+      const entry = GAME_HALL_BY_ID[nearest.gameNpcId as GameHallLaunchId];
+      const lbl = entry
+        ? `🎮 ${tx('进入', 'Masuk')} · ${entry.name()}${keySuffix}`
+        : `🎮 ${tx('进入游戏', 'Masuk')}${keySuffix}`;
+      this.hud.updateActionButton(lbl, this.localPlayer.heldItem, diningCtx);
     } else if (nearest) {
       const short = nearest.label.split('（')[0];
       this.hud.updateActionButton(`✨ ${short}${keySuffix}`, this.localPlayer.heldItem, diningCtx);
@@ -4185,6 +4298,8 @@ class VillaApp {
         remotePropGlint: Boolean(!this.hideSeek?.isLocalHider() && this.hideSeek?.isPropGlinting()),
         decoys: this.hideSeek?.getDecoys() ?? [],
         verifiedFurnitureIds: this.hideSeek?.getVerifiedFurnitureIds(),
+        hoveredFurnitureId: this.hoveredGameNpcId,
+        isMobileUi: document.body.classList.contains('mobile-mode') || window.innerWidth < 768,
       }
     );
 
@@ -4709,6 +4824,7 @@ class VillaApp {
         yard: '🌿 庭院',
         lake: '🌊 湖畔',
         road: '🛵 大道',
+        gameroom: '🎮 游戏室',
       };
       this.hud.updatePartnerEdgeIndicator({
         visible: true,
