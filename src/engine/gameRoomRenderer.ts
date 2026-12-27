@@ -659,7 +659,7 @@ export function drawGameHallNpcSignboard(
  * Draws a charming pixel-art hand-held prop beside each Game Hall NPC so
  * players can visually recognize every game at a glance!
  */
-function drawNpcHeldProp(
+export function drawNpcHeldProp(
   ctx: CanvasRenderingContext2D,
   kind: GameNpcPropKind,
   x: number,

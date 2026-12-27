@@ -38,6 +38,160 @@ body {
   touch-action: none;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  transition: opacity 0.22s ease;
+}
+
+body.view-3d-active #villa-canvas {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.villa-3d-container {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.villa-3d-container.visible {
+  opacity: 1;
+}
+
+.villa-3d-container.hidden {
+  display: none;
+}
+
+#villa-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.hud-dim-toggle-btn {
+  background: linear-gradient(135deg, rgba(252, 241, 220, 0.95), rgba(238, 214, 174, 0.95));
+  border-color: rgba(138, 90, 44, 0.65);
+  color: #3f2616;
+}
+
+.hud-dim-toggle-btn.active-3d {
+  background: linear-gradient(135deg, #27746d, #1c5358) !important;
+  color: #f4fffe !important;
+  border-color: rgba(154, 245, 232, 0.82) !important;
+  box-shadow: 0 3px 12px rgba(24, 92, 92, 0.38);
+}
+
+.hud-3d-subbar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(34, 22, 15, 0.84);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(242, 206, 148, 0.48);
+  box-shadow: 0 6px 18px rgba(18, 10, 5, 0.34);
+  transition: all 0.16s ease;
+}
+
+.hud-3d-subbar.hidden {
+  display: none !important;
+}
+
+.hud-3d-subbar-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-3d-subbar.collapsed .hud-3d-subbar-body {
+  display: none;
+}
+
+.hud-3d-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 244, 224, 0.82);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hud-3d-chip:hover {
+  color: #fffdf7;
+  background: rgba(255, 236, 200, 0.12);
+}
+
+.hud-3d-chip.active {
+  background: linear-gradient(135deg, #e59e4c, #c9723b);
+  border-color: rgba(255, 236, 190, 0.72);
+  color: #fffaf2;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.hud-3d-icon-btn,
+.hud-3d-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 206, 148, 0.32);
+  background: rgba(255, 244, 224, 0.1);
+  color: #ffeec9;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hud-3d-icon-btn:hover,
+.hud-3d-collapse-btn:hover {
+  background: rgba(255, 244, 224, 0.22);
+}
+
+@media (max-width: 1120px) and (min-width: 768px) {
+  .hud-3d-subbar {
+    top: 96px;
+  }
+}
+
+@media (max-width: 767px) {
+  .hud-3d-subbar {
+    top: 108px;
+    left: 8px;
+    transform: none;
+    padding: 3px 5px;
+  }
+  body.view-3d-active .net-diag-widget {
+    top: 108px;
+  }
+  .hud-3d-chip {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
 }
 
 /* === HUD Layer === */

@@ -149,6 +149,10 @@ export const HUD_TEXT = {
   scooterRaceBtn: () => tx('小摩托冲刺', 'Balap Motor'),
   scooterPaintBtn: () => tx('更换涂装', 'Ganti Warna'),
   pillowDuelBtn: () => tx('枕头大乱斗', 'Perang Bantal'),
+  viewToggle2D3D: (is3d: boolean) => (is3d ? tx('3D · 切2D', '3D · Ke 2D') : tx('2D / 3D', '2D / 3D')),
+  cam3dSandbox: () => tx('俯视沙盘', 'Diorama'),
+  cam3dFollow: () => tx('跟随视角', 'Ikuti'),
+  cam3dCollapsed: () => tx('视角', 'Kamera'),
 };
 
 export const PARTY_TEXT = {

@@ -71,6 +71,9 @@ export interface HudCallbacks {
   onOpenScooterRace?: () => void;
   onOpenScooterLivery?: () => void;
   onCapturePhoto?: () => void;
+  onToggleDimensionMode?: () => void;
+  onSelect3DCameraMode?: (mode: 'sandbox' | 'follow') => void;
+  onReset3DCamera?: () => void;
   onLangChange?: (lang: AppLang) => void;
   onChangeNickname: (name: string) => void;
   onSelectCharacter: (character: CharacterId) => void;
@@ -104,6 +107,15 @@ export class VillaHud {
   private floorPillEl!: HTMLDivElement;
   private timeBtnEl!: HTMLButtonElement;
   private calBtnEl!: HTMLButtonElement;
+  private dimToggleBtnEl!: HTMLButtonElement;
+  private subBar3dEl!: HTMLDivElement;
+  private camSandboxBtnEl!: HTMLButtonElement;
+  private camFollowBtnEl!: HTMLButtonElement;
+  private camResetBtnEl!: HTMLButtonElement;
+  private camCollapseBtnEl!: HTMLButtonElement;
+  private subBar3dCollapsed = false;
+  private currentIs3D = false;
+  private currentCam3DMode: 'sandbox' | 'follow' = 'sandbox';
   private connDotEl!: HTMLSpanElement;
   private connTextEl!: HTMLSpanElement;
   private followBtnEl!: HTMLButtonElement;
@@ -177,6 +189,7 @@ export class VillaHud {
           <button type="button" class="hud-btn hud-road-entry-btn" id="hud-road-btn" title="前往椰林海滨竞速大道与车库">🛵 ${HUD_TEXT.roadBtn()}</button>
           <button type="button" class="hud-btn" id="hud-time-btn" title="点击切换自动跟随系统时间 / 手动昼夜与天气">☀️ 自动 12:00</button>
           <button type="button" class="hud-btn" id="hud-cal-btn" title="打开别墅日历与双人约定">📅 日历</button>
+          <button type="button" class="hud-btn hud-dim-toggle-btn" id="hud-dimension-btn" title="一键平滑切换 2D 像素视图 / 3D HD-2D 微缩立体房间">🧊 ${HUD_TEXT.viewToggle2D3D(false)}</button>
         </div>
 
         <div class="hud-group hud-row-2">
@@ -191,6 +204,15 @@ export class VillaHud {
           <button type="button" class="hud-btn" id="hud-camera-btn" title="一键拍立得抓拍">📷</button>
           <button type="button" class="hud-btn" id="hud-hide-btn" title="一键隐藏所有 HUD 纯享观景">👁️ 观景</button>
         </div>
+      </div>
+
+      <div class="hud-3d-subbar hidden" id="hud-3d-subbar">
+        <div class="hud-3d-subbar-body" id="hud-3d-subbar-body">
+          <button type="button" class="hud-3d-chip active" id="hud-3d-sandbox-btn" title="45° 等距微缩沙盘（支持鼠标拖拽/双指旋转与缩放）">🏰 ${HUD_TEXT.cam3dSandbox()}</button>
+          <button type="button" class="hud-3d-chip" id="hud-3d-follow-btn" title="跟在小人身后漫游（适合逛游戏室和室内打卡）">🚶 ${HUD_TEXT.cam3dFollow()}</button>
+          <button type="button" class="hud-3d-icon-btn" id="hud-3d-reset-btn" title="重置 3D 视角朝向">↺</button>
+        </div>
+        <button type="button" class="hud-3d-collapse-btn" id="hud-3d-collapse-btn" title="收起 / 展开 3D 视角子菜单">▴</button>
       </div>
 
       <button type="button" class="hud-restore-btn hidden" id="hud-restore-btn">✨ 恢复 HUD</button>
@@ -260,6 +282,12 @@ export class VillaHud {
     this.floorPillEl = this.root.querySelector('#hud-floor-pill')!;
     this.timeBtnEl = this.root.querySelector('#hud-time-btn')!;
     this.calBtnEl = this.root.querySelector('#hud-cal-btn')!;
+    this.dimToggleBtnEl = this.root.querySelector('#hud-dimension-btn')!;
+    this.subBar3dEl = this.root.querySelector('#hud-3d-subbar')!;
+    this.camSandboxBtnEl = this.root.querySelector('#hud-3d-sandbox-btn')!;
+    this.camFollowBtnEl = this.root.querySelector('#hud-3d-follow-btn')!;
+    this.camResetBtnEl = this.root.querySelector('#hud-3d-reset-btn')!;
+    this.camCollapseBtnEl = this.root.querySelector('#hud-3d-collapse-btn')!;
     this.connDotEl = this.root.querySelector('#hud-conn-dot')!;
     this.connTextEl = this.root.querySelector('#hud-conn-text')!;
     this.followBtnEl = this.root.querySelector('#hud-follow-btn')!;
@@ -294,6 +322,14 @@ export class VillaHud {
     this.root.querySelector('#hud-road-btn')?.addEventListener('click', () => this.cb.onOpenRoadZone?.());
     this.root.querySelector('#hud-time-btn')!.addEventListener('click', () => this.cb.onOpenEnvControl());
     this.root.querySelector('#hud-cal-btn')!.addEventListener('click', () => this.cb.onOpenCalendar());
+    this.dimToggleBtnEl.addEventListener('click', () => this.cb.onToggleDimensionMode?.());
+    this.camSandboxBtnEl.addEventListener('click', () => this.cb.onSelect3DCameraMode?.('sandbox'));
+    this.camFollowBtnEl.addEventListener('click', () => this.cb.onSelect3DCameraMode?.('follow'));
+    this.camResetBtnEl.addEventListener('click', () => this.cb.onReset3DCamera?.());
+    this.camCollapseBtnEl.addEventListener('click', () => {
+      this.subBar3dCollapsed = !this.subBar3dCollapsed;
+      this.sync3DSubBarDom();
+    });
     this.root.querySelector('#hud-conn-pill')!.addEventListener('click', () => this.openRoomModal());
     this.followBtnEl.addEventListener('click', () => this.cb.onToggleFollow());
     this.edgeIndicatorEl.addEventListener('click', () => this.cb.onToggleFollow());
@@ -487,6 +523,29 @@ export class VillaHud {
     this.hudHidden = hidden;
     document.body.classList.toggle('hud-hidden', hidden);
     this.restoreHudBtn.classList.toggle('hidden', !hidden);
+  }
+
+  public setDimensionModeState(is3D: boolean, camMode: 'sandbox' | 'follow', loading = false): void {
+    this.currentIs3D = is3D;
+    this.currentCam3DMode = camMode;
+    this.dimToggleBtnEl.classList.toggle('active-3d', is3D);
+    this.dimToggleBtnEl.disabled = loading;
+    this.dimToggleBtnEl.textContent = loading
+      ? '⏳ 3D…'
+      : `🧊 ${HUD_TEXT.viewToggle2D3D(is3D)}`;
+    this.subBar3dEl.classList.toggle('hidden', !is3D);
+    this.sync3DSubBarDom();
+  }
+
+  private sync3DSubBarDom(): void {
+    this.subBar3dEl.classList.toggle('collapsed', this.subBar3dCollapsed);
+    this.camSandboxBtnEl.classList.toggle('active', this.currentCam3DMode === 'sandbox');
+    this.camFollowBtnEl.classList.toggle('active', this.currentCam3DMode === 'follow');
+    this.camSandboxBtnEl.textContent = `🏰 ${HUD_TEXT.cam3dSandbox()}`;
+    this.camFollowBtnEl.textContent = `🚶 ${HUD_TEXT.cam3dFollow()}`;
+    this.camCollapseBtnEl.textContent = this.subBar3dCollapsed
+      ? `🎥 ${HUD_TEXT.cam3dCollapsed()} ▾`
+      : '▴';
   }
 
   public updateXmasMusicBanner(_playing: boolean, _needsUnlock: boolean): void {
@@ -745,6 +804,12 @@ export class VillaHud {
     const hubBtn = this.root.querySelector<HTMLButtonElement>('#hud-games-hub-btn');
     if (hubBtn) {
       hubBtn.textContent = `🎮 ${HUD_TEXT.gamesHubBtn()}`;
+    }
+    if (this.dimToggleBtnEl) {
+      this.dimToggleBtnEl.textContent = `🧊 ${HUD_TEXT.viewToggle2D3D(this.currentIs3D)}`;
+    }
+    if (this.subBar3dEl) {
+      this.sync3DSubBarDom();
     }
   }
 

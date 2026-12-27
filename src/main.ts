@@ -21,8 +21,9 @@ import {
   StickyNote,
   WorldSyncState,
 } from './types';
-import { loadAllAssets } from './engine/assetLoader';
+import { loadAllAssets, type LoadedAssets } from './engine/assetLoader';
 import { VillaRenderer } from './engine/renderer';
+import type { Camera3DMode, Villa3DFrameState, Villa3DRenderer } from './engine/villa3dRenderer';
 import {
   getBottomDef,
   getCostumeDef,
@@ -32,7 +33,7 @@ import {
   getTopDef,
   resolveOutfitParts,
 } from './engine/costumeBaker';
-import { isoToTile, pointInColliders, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso } from './engine/iso';
+import { isoToTile, pointInColliders, resolveSlideMovement, screenDirToTileDelta, screenVecToDir8, tileToIso, tileVecToDir8 } from './engine/iso';
 import { findSeatById, getFloorColliders, getFloorMap, isPointInPool } from './data/villaMaps';
 import { GAME_HALL_BY_ID, type GameHallLaunchId } from './data/gameHallCatalog';
 import { hitTestGameHallNpcIso } from './engine/gameRoomRenderer';
@@ -113,7 +114,12 @@ type ElevatorAnimPhase =
 class VillaApp {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private loadedAssets!: LoadedAssets;
   private renderer!: VillaRenderer;
+  private viewMode: '2d' | '3d' = '2d';
+  private cam3dMode: Camera3DMode = 'sandbox';
+  private renderer3d: Villa3DRenderer | null = null;
+  private loading3dPromise: Promise<Villa3DRenderer> | null = null;
   private audio = new CozyAudioEngine();
   private network!: VillaNetwork;
   private cloudSave!: VillaCloudSave;
@@ -273,6 +279,7 @@ class VillaApp {
 
   public async init(): Promise<void> {
     const assets = await loadAllAssets();
+    this.loadedAssets = assets;
     this.renderer = new VillaRenderer(assets);
     this.renderer.zoom = this.renderer.clampZoom(
       Math.max(1.85, window.innerWidth / 670),
@@ -1021,7 +1028,24 @@ class VillaApp {
       onCapturePhoto: () => {
         this.audio.playCameraShutter();
         const loc = detectPolaroidSceneName(this.localPlayer.floor, null);
-        this.polaroid.captureAndPreview(this.canvas, loc, this.localPlayer.name);
+        const snapCanvas =
+          this.viewMode === '3d' && this.renderer3d?.isActive()
+            ? this.renderer3d.captureSnapshotCanvas()
+            : this.canvas;
+        this.polaroid.captureAndPreview(snapCanvas, loc, this.localPlayer.name);
+      },
+      onToggleDimensionMode: () => {
+        void this.toggleDimensionMode();
+      },
+      onSelect3DCameraMode: (mode) => {
+        this.set3DCameraMode(mode);
+      },
+      onReset3DCamera: () => {
+        if (this.renderer3d?.isActive()) {
+          this.audio.playPop(580);
+          this.renderer3d.resetCameraView();
+          this.toast(tx('🎥 3D 镜头已归位', '🎥 Kamera 3D direset'));
+        }
       },
       onLangChange: () => {
         this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
@@ -2186,6 +2210,10 @@ class VillaApp {
       toast: (msg) => this.toast(msg),
       pushSystemChat: (text, celebration) => this.pushSystemChat(text, celebration),
       worldToScreen: (x, y, lift = 0) => {
+        if (this.viewMode === '3d' && this.renderer3d?.isActive()) {
+          const p3 = this.renderer3d.worldToScreen(x, y, 0.8 + lift * 0.02);
+          return { x: p3.x, y: p3.y };
+        }
         const iso = tileToIso(x, y);
         return {
           x: window.innerWidth * 0.5 + (iso.x - this.renderer.camX) * this.renderer.zoom,
@@ -2592,6 +2620,180 @@ class VillaApp {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (this.renderer) {
       this.renderer.clampCameraToInterior(window.innerWidth, window.innerHeight);
+    }
+    if (this.renderer3d?.isActive()) {
+      this.renderer3d.resize(window.innerWidth, window.innerHeight);
+    }
+  }
+
+  private build3DFrameState(timeSec: number): Villa3DFrameState {
+    const viewFloor = this.hideSeek?.getViewFloor() ?? this.localPlayer.floor;
+    const remoteProp = this.hideSeek?.getRemotePropState() ?? null;
+    const remoteForRender = this.hideSeek?.shouldMaskRemote()
+      ? null
+      : remoteProp && this.remotePlayer
+        ? { ...this.remotePlayer, floor: remoteProp.floor, x: remoteProp.x, y: remoteProp.y }
+        : this.remotePlayer;
+
+    return {
+      timeSec,
+      viewFloor,
+      localPlayer: this.localPlayer,
+      remotePlayer: remoteForRender,
+      world: this.world,
+      nearestFurniture:
+        this.localPlayer.seatId || this.hideSeek?.isSpectating() ? null : this.nearestFurniture,
+      hoveredFurnitureId: this.hoveredGameNpcId,
+      clickTarget: this.clickTarget ? { x: this.clickTarget.x, y: this.clickTarget.y } : null,
+      isMobileUi: document.body.classList.contains('mobile-mode') || window.innerWidth < 768,
+      localPropType: this.hideSeek?.getLocalPropType() ?? null,
+      localPropFlip: this.hideSeek?.getLocalPropFlip() ?? false,
+      localHideLabel: this.hideSeek?.shouldHideLocalLabel() ?? false,
+      remotePropType: remoteProp?.propType ?? null,
+      remotePropFlip: Boolean(remoteProp?.propFlip),
+      remoteHideLabel: Boolean(remoteProp?.propType),
+    };
+  }
+
+  private async ensure3DRendererLoaded(): Promise<Villa3DRenderer> {
+    if (this.renderer3d) return this.renderer3d;
+    if (this.loading3dPromise) return this.loading3dPromise;
+
+    this.loading3dPromise = import('./engine/villa3dRenderer').then(({ Villa3DRenderer }) => {
+      const inst = new Villa3DRenderer(document.body, this.loadedAssets, {
+        onClickGameNpc: (gameId) => {
+          if (this.anyModalOpen() || this.isElevatorBusy() || this.hideSeek?.isMovementLocked()) return;
+          this.launchGameFromHall(gameId);
+        },
+        onHoverGameNpc: (fid) => {
+          this.hoveredGameNpcId = fid;
+        },
+        onClickFurniture: (fid) => {
+          if (this.anyModalOpen() || this.isElevatorBusy() || this.hideSeek?.isMovementLocked()) return;
+          const map = getFloorMap(this.localPlayer.floor);
+          const furn = map.furniture.find((f) => f.id === fid);
+          if (!furn || !furn.interaction) return;
+          if (furn.interaction === 'game_npc' && furn.gameNpcId) {
+            this.launchGameFromHall(furn.gameNpcId as GameHallLaunchId);
+            return;
+          }
+          const playerDist = Math.hypot(this.localPlayer.x - furn.x, this.localPlayer.y - furn.y);
+          if (playerDist <= (furn.interactionRadius ?? 2.8) + 1.4) {
+            this.interactWith(furn);
+            return;
+          }
+          this.standUpIfSeated();
+          this.clickTarget = { x: furn.x, y: furn.y, autoInteractId: furn.id };
+        },
+        onClickPartner: () => {
+          if (this.anyModalOpen() || this.hideSeek?.isActive()) return;
+          if (this.remotePlayer && this.network.isConnected()) {
+            this.toggleFollowPartner();
+          }
+        },
+        onClickPiglet: () => {
+          if (this.anyModalOpen() || this.isElevatorBusy()) return;
+          const dPlayer = Math.hypot(
+            this.localPlayer.x - this.world.piglet.x,
+            this.localPlayer.y - this.world.piglet.y
+          );
+          if (dPlayer <= 3.3) {
+            if (this.world.piglet.pose === 'sleep' || this.world.piglet.isSleeping) {
+              this.triggerPigletDreamTap();
+            } else {
+              this.featureModals.openPiglet();
+            }
+          } else {
+            this.standUpIfSeated();
+            this.clickTarget = { x: this.world.piglet.x, y: this.world.piglet.y };
+          }
+        },
+        onClickSniffSpot: () => {
+          if (this.anyModalOpen() || !this.world.piglet.sniffSpot?.active) return;
+          const spot = this.world.piglet.sniffSpot;
+          if (Math.hypot(this.localPlayer.x - spot.x, this.localPlayer.y - spot.y) <= 3.2) {
+            this.digPigletTreasure();
+          } else {
+            this.standUpIfSeated();
+            this.clickTarget = { x: spot.x, y: spot.y };
+          }
+        },
+        onClickFloor: (txVal, tyVal) => {
+          if (this.anyModalOpen() || this.isElevatorBusy() || this.hideSeek?.isMovementLocked()) return;
+          const map = getFloorMap(this.localPlayer.floor);
+          const cx = Math.max(map.bounds.minX, Math.min(map.bounds.maxX, txVal));
+          const cy = Math.max(map.bounds.minY, Math.min(map.bounds.maxY, tyVal));
+          if (this.followingPartner) {
+            this.setFollowingPartner(false, 'manual');
+          }
+          this.standUpIfSeated();
+          this.clickTarget = { x: cx, y: cy };
+        },
+        getPropPreviewDataUrl: (propType) => this.renderer.getPropPreviewDataUrl(propType),
+      });
+      this.renderer3d = inst;
+      return inst;
+    });
+
+    try {
+      return await this.loading3dPromise;
+    } finally {
+      this.loading3dPromise = null;
+    }
+  }
+
+  private async toggleDimensionMode(): Promise<void> {
+    if (this.viewMode === '3d') {
+      this.viewMode = '2d';
+      document.body.classList.remove('view-3d-active');
+      this.renderer3d?.deactivate();
+      this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
+      this.hud.setDimensionModeState(false, this.cam3dMode);
+      this.audio.playPop(500);
+      this.toast(
+        tx(
+          '🖼️ 已切换回 2D 经典像素视图（房间、双方位置与穿搭已保留）',
+          '🖼️ Kembali ke tampilan 2D piksel klasik'
+        )
+      );
+      return;
+    }
+
+    try {
+      if (!this.renderer3d) {
+        this.hud.setDimensionModeState(false, this.cam3dMode, true);
+      }
+      const r3d = await this.ensure3DRendererLoaded();
+      this.viewMode = '3d';
+      document.body.classList.add('view-3d-active');
+      r3d.setCameraMode(this.cam3dMode);
+      r3d.activate(this.build3DFrameState(performance.now() / 1000));
+      this.hud.setDimensionModeState(true, this.cam3dMode);
+      this.audio.playPop(680);
+      this.toast(
+        tx(
+          '🧊 已开启 HD-2D 微缩立体视角！支持拖拽旋转沙盘或切换「跟随视角」漫游',
+          '🧊 Mode ruangan 3D HD-2D aktif! Bisa putar diorama atau pilih mode Ikuti'
+        )
+      );
+    } catch (err) {
+      console.error('Failed to initialize 3D view:', err);
+      this.hud.setDimensionModeState(false, this.cam3dMode, false);
+      this.toast(tx('⚠️ 当前设备暂不支持 WebGL 3D 渲染，已保持 2D 模式', '⚠️ Perangkat tidak mendukung WebGL 3D'));
+    }
+  }
+
+  private set3DCameraMode(mode: Camera3DMode): void {
+    this.cam3dMode = mode;
+    this.hud.setDimensionModeState(this.viewMode === '3d', mode);
+    if (this.renderer3d?.isActive()) {
+      this.renderer3d.setCameraMode(mode);
+      this.audio.playPop(mode === 'follow' ? 660 : 580);
+      this.toast(
+        mode === 'follow'
+          ? tx('🚶 已切换「跟随视角」：滑动屏幕可环视房间，漫步打卡更沉浸', '🚶 Mode Kamera Ikuti aktif: geser layar untuk melihat sekitar')
+          : tx('🏰 已切换「俯视沙盘」：支持拖拽旋转与滚轮/双指缩放微缩房间', '🏰 Mode Diorama aktif: putar & zoom bebas')
+      );
     }
   }
 
@@ -4035,7 +4237,11 @@ class VillaApp {
         this.standUpIfSeated();
         return;
       }
-      const delta = screenDirToTileDelta(sx, sy);
+      const is3dActive = this.viewMode === '3d' && Boolean(this.renderer3d?.isActive());
+      const delta =
+        is3dActive && this.renderer3d
+          ? this.renderer3d.screenDirToTileDelta(sx, sy)
+          : screenDirToTileDelta(sx, sy);
       const nextX = this.localPlayer.x + delta.x * moveSpeed * dt;
       const nextY = this.localPlayer.y + delta.y * moveSpeed * dt;
       const resolved = resolveSlideMovement(
@@ -4049,7 +4255,9 @@ class VillaApp {
       );
       this.localPlayer.x = resolved.x;
       this.localPlayer.y = resolved.y;
-      this.localPlayer.dir = screenVecToDir8(sx, sy, this.localPlayer.dir);
+      this.localPlayer.dir = is3dActive
+        ? tileVecToDir8(delta.x, delta.y, this.localPlayer.dir)
+        : screenVecToDir8(sx, sy, this.localPlayer.dir);
       this.localPlayer.pose = 'walk';
       this.localPlayer.walkPhase = (this.localPlayer.walkPhase + dt * 7.5) % 4;
     } else if (this.followingPartner && this.remotePlayer && this.network.isConnected() && !this.localPlayer.seatId) {
@@ -4270,6 +4478,21 @@ class VillaApp {
     const timeSec = nowMs / 1000;
 
     this.update(dt, timeSec);
+    if (this.viewMode === '3d' && this.renderer3d?.isActive()) {
+      const el3d = this.renderer3d.getCanvas().parentElement;
+      if (el3d) {
+        if (this.renderer.fadeAlpha > 0.002) {
+          const fade = Math.max(0, Math.min(1, 1 - this.renderer.fadeAlpha));
+          el3d.style.opacity = fade.toFixed(3);
+        } else if (el3d.style.opacity !== '') {
+          el3d.style.opacity = '';
+        }
+      }
+      this.renderer3d.syncState(this.build3DFrameState(timeSec));
+      requestAnimationFrame((t) => this.loop(t));
+      return;
+    }
+
     const viewFloor = this.hideSeek?.getViewFloor() ?? this.localPlayer.floor;
     const remoteProp = this.hideSeek?.getRemotePropState() ?? null;
     const remoteForRender = this.hideSeek?.shouldMaskRemote()
@@ -4841,9 +5064,17 @@ class VillaApp {
     }
 
     // Same floor -> check if partner is outside visible viewport
-    const iso = tileToIso(this.remotePlayer.x, this.remotePlayer.y);
-    const sx = viewW * 0.5 + (iso.x - this.renderer.camX) * this.renderer.zoom;
-    const sy = viewH * 0.5 + (iso.y - 34 - this.renderer.camY) * this.renderer.zoom;
+    let sx = 0;
+    let sy = 0;
+    if (this.viewMode === '3d' && this.renderer3d?.isActive()) {
+      const proj = this.renderer3d.worldToScreen(this.remotePlayer.x, this.remotePlayer.y, 1.3);
+      sx = proj.inFront ? proj.x : viewW - proj.x;
+      sy = proj.inFront ? proj.y : viewH + 120;
+    } else {
+      const iso = tileToIso(this.remotePlayer.x, this.remotePlayer.y);
+      sx = viewW * 0.5 + (iso.x - this.renderer.camX) * this.renderer.zoom;
+      sy = viewH * 0.5 + (iso.y - 34 - this.renderer.camY) * this.renderer.zoom;
+    }
 
     const inView = sx >= 28 && sx <= viewW - 28 && sy >= 74 && sy <= viewH - 42;
     if (inView) {
