@@ -53,7 +53,18 @@ import {
   type BilingualBookmark,
   type VerseCategory,
 } from '../data/bilingualVerses';
-import { FISH_SPECIES, formatFishRarity, rollFishingCatch, type FishSpecies } from '../data/fishCatalog';
+import {
+  FISH_RARITY_META,
+  FISH_RARITY_TIERS,
+  FISH_SPECIES,
+  loadLocalFishDex,
+  mergeFishRecords,
+  renderPixelFishSvg,
+  rollFishingCatch,
+  saveLocalFishDex,
+  type FishRarityTier,
+  type FishSpecies,
+} from '../data/fishCatalog';
 import { FISH_NAME_ID, PARTY_TEXT, formatFloorName, tx } from '../i18n';
 import { SCOOTER_LIVERIES, SCOOTER_LIVERY_LIST } from '../engine/roadRenderer';
 import { formatLocalClock, getSystemTimeOfDay, getTimeOfDayMeta } from '../systems/timeOfDay';
@@ -67,7 +78,6 @@ import {
   unsealWishText,
 } from '../systems/calendar';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
-import { TabletopLounge } from './tabletopLounge';
 import {
   FOOD_CATALOG,
   getFoodDef,
@@ -385,7 +395,6 @@ export class VillaFeatureModals {
   private mastermindDraft: Array<number | null> = [null, null, null, null];
   private mastermindSecretDraft: Array<number | null> = [null, null, null, null];
   private mastermindRaceTimer: number | null = null;
-  private mastermindLounge: TabletopLounge | null = null;
   private selectedOrnament: TreeOrnamentId | null = 'red_ball';
   private selectedTreeSlot: number | null = 0;
   private treeCollabSlot: { slotIdx: number; byName: string; until: number } | null = null;
@@ -396,24 +405,11 @@ export class VillaFeatureModals {
   private calViewMonth = new Date().getMonth(); // 0-indexed
   private calSelectedDate = toDateKey(new Date());
 
-  // Lakeside pier fishing & drift bottle state
-  private fishingPhase: 'ready' | 'charging' | 'waiting' | 'biting' | 'reeling' | 'result' = 'ready';
+  // Lakeside pier relaxed one-tap fishing & 8-tier encyclopedia state
+  private fishingPhase: 'ready' | 'waiting' | 'biting' | 'result' = 'ready';
   private fishingTimer: number | null = null;
   private fishingMissTimer: number | null = null;
-  private fishingChargeRaf: number | null = null;
-  private fishingReelRaf: number | null = null;
-  private fishingPower = 0;
-  private fishingPowerDir = 1;
-  private fishingCastZone: 'shallow' | 'deep' = 'shallow';
-  private fishingPendingFish: { species: FishSpecies; sizeCm: number } | null = null;
-  private fishingReelHold = false;
-  private fishingBarPos = 24;
-  private fishingBarVel = 0;
-  private fishingFishPos = 48;
-  private fishingFishVel = 1;
-  private fishingProgress = 32;
   private fishingEscapedShake = false;
-  private fishingKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private fishingCatch: {
     id: string;
     icon: string;
@@ -423,6 +419,10 @@ export class VillaFeatureModals {
     isBottle?: boolean;
     sizeCm?: number;
     rarity?: 1 | 2 | 3;
+    tier?: FishRarityTier;
+    basePrice?: number;
+    species?: FishSpecies;
+    isNewSpecies?: boolean;
     isNewRecord?: boolean;
   } | null = null;
   private fishingActionDone = false;
@@ -431,6 +431,7 @@ export class VillaFeatureModals {
   private fishingBottleFromAi = false;
   private fishingBottleSaved = false;
   private albumTab: 'bottles' | 'fish' = 'bottles';
+  private fishDexFilter: 'ALL' | FishRarityTier = 'ALL';
 
   // Free-draw easel state
   private easelPixels = new Array<string>(1024).fill('');
@@ -472,14 +473,6 @@ export class VillaFeatureModals {
       window.clearTimeout(this.fishingMissTimer);
       this.fishingMissTimer = null;
     }
-    if (this.fishingChargeRaf !== null) {
-      window.cancelAnimationFrame(this.fishingChargeRaf);
-      this.fishingChargeRaf = null;
-    }
-    if (this.fishingReelRaf !== null) {
-      window.cancelAnimationFrame(this.fishingReelRaf);
-      this.fishingReelRaf = null;
-    }
   }
 
   private clearMastermindRaceTimer(): void {
@@ -510,7 +503,6 @@ export class VillaFeatureModals {
     this.craftSkipRequested = false;
     this.currentModal = 'none';
     this.overlay.classList.add('hidden');
-    this.mastermindLounge?.close();
     if (wasElevator) {
       this.hooks.onElevatorClose();
     }
@@ -1628,24 +1620,11 @@ export class VillaFeatureModals {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
   }
 
-  // === A1h. 2F Study 4-Color Mastermind (Cinematic Walnut & Metallic Pegs Lounge) ===
+  // === A1h. 2F Study 4-Color Mastermind (1A2B Logic Deduction + Timed Race) ===
   public openMastermind(): void {
     this.currentModal = 'mastermind';
-    this.overlay.classList.add('hidden');
+    this.overlay.classList.remove('hidden');
     this.clearMastermindRaceTimer();
-
-    if (!this.mastermindLounge) {
-      this.mastermindLounge = new TabletopLounge({
-        id: 'mastermind-lounge-overlay',
-        title: tx('🔐 四色密码 · 胡桃木推理盘', '🔐 Mastermind · Papan Kenari'),
-        perspective: 'board',
-        extraClass: 'tl-mastermind',
-        onExit: () => this.close(),
-      });
-    }
-    const lounge = this.mastermindLounge;
-    lounge.setTitle(tx('🔐 四色密码 · 胡桃木推理盘', '🔐 Mastermind · Papan Kenari'));
-    lounge.open();
 
     const { state, bestSteps, localRole, connected, localName, partnerName } =
       this.hooks.getMastermindState();
@@ -1670,41 +1649,13 @@ export class VillaFeatureModals {
       state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
     const draftComplete = activeDraft.every((v) => v !== null);
     const remainSteps = Math.max(0, state.maxAttempts - activeGuesses.length);
-    const oppDisplayName = connected ? partnerName : PARTY_TEXT.memPracticePartner();
-
-    // Update Lounge Opponent Presence
-    if (state.phase === 'setting_secret' && !isSetter) {
-      lounge.setOpponent(oppDisplayName, 'thinking', tx('🔒 正在挡板后设密…', '🔒 Menyusun kode rahasia…'));
-    } else if (state.phase === 'won' || (isRace && myRace?.won)) {
-      lounge.setOpponent(oppDisplayName, 'happy', tx('🎉 破译成功！', '🎉 Kode Terpecahkan!'));
-    } else if (isRace && connected) {
-      lounge.setOpponent(
-        oppDisplayName,
-        partnerRace?.finished ? 'locked' : 'thinking',
-        partnerRace?.finished
-          ? tx(`已完赛 · ${partnerRace.steps}步`, `Selesai · ${partnerRace.steps} langkah`)
-          : tx(`已猜 ${partnerRace?.steps ?? 0}/8 步`, `Tebakan ${partnerRace?.steps ?? 0}/8`)
-      );
-    } else {
-      lounge.setOpponent(oppDisplayName, 'idle', tx('🛡️ 挡板守护秘密答案', '🛡️ Menjaga kode rahasia'));
-    }
 
     const renderPeg = (colorId: number | null, slotIdx?: number, clickable = false) => {
       if (colorId === null) {
         return `<button type="button" class="mm-peg empty" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'}>?</button>`;
       }
       const c = MASTERMIND_COLORS[colorId] ?? MASTERMIND_COLORS[0];
-      return `<button type="button" class="mm-peg filled" style="background:radial-gradient(circle at 32% 28%, #ffffff55, ${c.hex} 52%, ${c.border} 100%);" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'} title="${c.name}">${c.short}</button>`;
-    };
-
-    const renderFeedbackPins = (exact: number, misplaced: number) => {
-      const pins: string[] = [];
-      for (let i = 0; i < 4; i++) {
-        if (i < exact) pins.push('<span class="mm-pin exact" title="颜色位置全对"></span>');
-        else if (i < exact + misplaced) pins.push('<span class="mm-pin misplaced" title="颜色对位置错"></span>');
-        else pins.push('<span class="mm-pin"></span>');
-      }
-      return `<div class="mm-pin-cluster" title="${exact} 红针全对 · ${misplaced} 白针位错">${pins.join('')}</div>`;
+      return `<button type="button" class="mm-peg filled" style="background:${c.hex}; border-color:${c.border};" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'} title="${c.name}">${c.short}</button>`;
     };
 
     const raceElapsedNow =
@@ -1731,7 +1682,7 @@ export class VillaFeatureModals {
         } else if (myRace?.won) {
           raceWinnerLabel = `⚡ ${this.escape(localName)} 已率先破译！等待 ${this.escape(partnerName)} 完成...`;
         } else if (partnerRace.won) {
-          raceWinnerLabel = `⚡ ${this.escape(partnerName)} 已率先破译（${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步）！`;
+          raceWinnerLabel = `⚡ ${this.escape(partnerName)} 已率先破译（${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步）！加油冲刺～`;
         } else {
           raceWinnerLabel = '😅 双方均未在 8 步内破译密码';
         }
@@ -1742,66 +1693,209 @@ export class VillaFeatureModals {
       }
     }
 
-    // Top bar mode pills
-    lounge.topCenterEl.innerHTML = `
-      <button type="button" class="tl-glass-btn ${state.mode === 'coop' ? 'primary' : ''}" data-mm-mode="coop">🤝 ${tx('协力', 'Co-op')}</button>
-      <button type="button" class="tl-glass-btn ${state.mode === 'race' ? 'primary' : ''}" data-mm-mode="race">⏱️ ${tx('竞速', 'Balap')}</button>
-      <button type="button" class="tl-glass-btn ${state.mode === 'versus' ? 'primary' : ''}" data-mm-mode="versus">⚔️ ${tx('互设', 'Versus')}</button>
-    `;
-
-    lounge.topActionsEl.innerHTML = `
-      <button type="button" class="tl-glass-btn" id="mm-new-round-top">🔄 ${tx('新局', 'Baru')}</button>
-    `;
-
-    lounge.bannerSlotEl.innerHTML = `
-      <div class="tl-banner-pill">
-        ${
-          isRace
-            ? `⏱️ <strong id="mm-race-timer">${this.formatRaceMs(raceElapsedNow)}</strong> · ${raceWinnerLabel || tx('红针=颜色位置全对 · 白针=颜色对位置错', 'Merah=Tepat · Putih=Salah Posisi')}`
-            : `🏆 ${tx('最佳', 'Rekor')}: <strong>${bestSteps !== null ? `${bestSteps} ${tx('步', 'langkah')}` : '--'}</strong> · ${tx('红针=颜色位置全对 · 白针=颜色对位置错', 'Pin Merah=Tepat · Pin Putih=Salah Posisi')}`
-        }
+    this.card.className = 'modal-card modal-wide';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🔐 2F 书房 · 四色密码破译（1A2B 逻辑推理）</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
-    `;
 
-    const revealSecret =
-      (!isRace && (state.phase === 'won' || state.phase === 'lost')) ||
-      (isRace && myFinished) ||
-      (state.mode === 'versus' && !canGuess && state.phase === 'playing');
+      <div class="mm-top-bar">
+        <div class="cal-mode-pills">
+          <button type="button" class="tool-chip ${state.mode === 'coop' ? 'active' : ''}" data-mm-mode="coop">🤝 协力破译</button>
+          <button type="button" class="tool-chip ${state.mode === 'race' ? 'active' : ''}" data-mm-mode="race">⏱️ 双人计时竞速</button>
+          <button type="button" class="tool-chip ${state.mode === 'versus' ? 'active' : ''}" data-mm-mode="versus">⚔️ 互设密码对战</button>
+        </div>
+        <div class="mm-record-chip">
+          🏆 最佳破译：<strong>${bestSteps !== null ? `${bestSteps} 步` : '暂无记录'}</strong>
+        </div>
+      </div>
 
-    lounge.boardSlotEl.innerHTML = `
-      <div class="mm-lounge-board">
-        <!-- Opponent Wooden Privacy Shield hiding the 4 secret pegs -->
-        <div class="mm-wooden-shield ${revealSecret ? 'revealed' : ''}">
-          <span class="mm-shield-label">
+      ${
+        isRace
+          ? `
+        <div class="mm-race-hud">
+          <div class="mm-stopwatch-pill">
+            <span>⏱️ 用时</span>
+            <strong id="mm-race-timer">${this.formatRaceMs(raceElapsedNow)}</strong>
+          </div>
+          <div class="mm-partner-race-pill">
             ${
-              revealSecret
-                ? `🔓 ${tx('胡桃木挡板已掀开 · 密码揭晓', 'Perisai Terbuka · Kode Rahasia')}`
-                : `🪵 ${tx('胡桃木挡板 · 秘密密码已遮蔽', 'Perisai Kayu · Kode Tersembunyi')}`
-            }
-          </span>
-          <div class="mm-shield-slots">
-            ${
-              revealSecret
-                ? state.secret.map((c) => renderPeg(c)).join('')
-                : [0, 1, 2, 3].map(() => '<span class="mm-shield-hole">✦</span>').join('')
+              connected
+                ? partnerRace?.finished
+                  ? partnerRace.won
+                    ? `⚡ ${this.escape(partnerName)} 已破译 · ${this.formatRaceMs(partnerRace.elapsedMs)} (${partnerRace.steps}步)`
+                    : `😅 ${this.escape(partnerName)} 已用尽 8 步`
+                  : `🧩 ${this.escape(partnerName)} 进度：已猜 <strong>${partnerRace?.steps ?? 0}</strong>/8 步（独立破译中）`
+                : '🎯 单人计时练习中（联机后互不剧透同场竞速）'
             }
           </div>
         </div>
+      `
+          : ''
+      }
 
-        <!-- Deduction History Rows on Walnut Board -->
-        <div class="mm-lounge-history">
+      <div class="mm-rule-tip">
+        规则：破解 <strong>4 位不重复颜色密码</strong>（共 6 种颜色，最多 8 步）。每次猜测右侧反馈
+        <span class="mm-badge exact">🟢 颜色与位置全对</span> 与
+        <span class="mm-badge misplaced">🟡 颜色对但位置错</span>${isRace ? '（竞速模式下双方独立猜测互不剧透）' : ''}。
+      </div>
+
+      ${
+        state.phase === 'setting_secret'
+          ? isSetter
+            ? `
+            <div class="mm-setup-box">
+              <div class="mm-setup-title">🔒 请由你设定 4 位不重复颜色密码（${connected ? '伙伴不可见，设好后由伙伴破译' : '单人演练模式：设好后可自己测试破译'}）</div>
+              <div class="mm-slot-row">
+                ${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}
+              </div>
+              <div class="mm-palette-row">
+                ${MASTERMIND_COLORS.map((c) => {
+                  const used = activeDraft.includes(c.id);
+                  return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:${c.hex}; border-color:${c.border};" ${used ? 'disabled' : ''}>${c.short}</button>`;
+                }).join('')}
+              </div>
+              <div class="inline-row" style="justify-content:center; gap:8px; margin-top:8px;">
+                <button type="button" class="btn-secondary" id="mm-clear-draft">⌫ 清空</button>
+                <button type="button" class="btn-primary" id="mm-lock-secret" ${draftComplete ? '' : 'disabled'}>🔒 锁定密码开始挑战</button>
+              </div>
+            </div>
+          `
+            : `
+            <div class="mm-wait-box">
+              ⏳ 正在等待 <strong>${this.escape(state.setterName)}</strong> 在书房密码箱中设定 4 位秘密颜色密码...
+            </div>
+          `
+          : ''
+      }
+
+      ${
+        isRace && (myRace?.finished || partnerRace?.finished)
+          ? `
+        <div class="mm-race-summary-card">
+          <div class="mm-race-sum-head">
+            <strong>⚡ 竞速战绩对比卡片</strong>
+            <span>${raceWinnerLabel}</span>
+          </div>
+          <div class="mm-race-cols">
+            <div class="mm-race-col ${myRace?.won ? 'win' : ''}">
+              <div class="mrc-name">👤 ${this.escape(localName)}（我）</div>
+              <div class="mrc-stat">${myRace?.finished ? (myRace.won ? `✅ ${this.formatRaceMs(myRace.elapsedMs)} · ${myRace.steps} 步` : `❌ 未破译 · 8 步`) : `⏳ 破译中 (${myRace?.steps ?? 0}/8)`}</div>
+            </div>
+            ${
+              connected
+                ? `
+              <div class="mm-race-col ${partnerRace?.won ? 'win' : ''}">
+                <div class="mrc-name">💚 ${this.escape(partnerName)}（伙伴）</div>
+                <div class="mrc-stat">${partnerRace?.finished ? (partnerRace.won ? `✅ ${this.formatRaceMs(partnerRace.elapsedMs)} · ${partnerRace.steps} 步` : `❌ 未破译 · 8 步`) : `⏳ 破译中 (${partnerRace?.steps ?? 0}/8)`}</div>
+              </div>
+            `
+                : ''
+            }
+          </div>
+          ${
+            myFinished
+              ? `
+            <div class="inline-row" style="justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:8px;">
+              <div class="inline-row" style="gap:6px; align-items:center;">
+                <span style="font-size:12px;">本局密码：</span>
+                ${state.secret.map((c) => renderPeg(c)).join('')}
+              </div>
+              <button type="button" class="btn-primary" id="mm-new-round">🔄 再来一局竞速</button>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        !isRace && (state.phase === 'won' || state.phase === 'lost')
+          ? `
+        <div class="mm-result-banner ${state.phase}">
+          <div>
+            <strong>
+              ${
+                state.phase === 'won'
+                  ? `🎉 密码破译成功！共用了 ${state.guesses.length} 步${state.winnerName ? `（由 ${this.escape(state.winnerName)} 完成最后一击）` : ''}！`
+                  : `😅 8 步已用完，本次未能破译密码～`
+              }
+            </strong>
+            <div class="inline-row" style="gap:6px; margin-top:6px; align-items:center;">
+              <span style="font-size:12px;">正确密码：</span>
+              ${state.secret.map((c) => renderPeg(c)).join('')}
+            </div>
+          </div>
+          <button type="button" class="btn-primary" id="mm-new-round">🔄 再来一局${state.mode === 'versus' ? '（互换设密）' : ''}</button>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        state.phase === 'playing' && (!isRace || !myFinished)
+          ? `
+        <div class="mm-input-panel">
+          <div class="mm-input-head">
+            <span>
+              ${
+                canGuess
+                  ? `🧩 选择 4 个不重复颜色提交猜测（剩余 <strong>${remainSteps}</strong> / ${state.maxAttempts} 步）`
+                  : `👀 你是本局设密方，正观看伙伴推理破译（剩余 ${remainSteps} / ${state.maxAttempts} 步）`
+              }
+            </span>
+            <button type="button" class="chip-btn" id="mm-new-round">🔄 重开</button>
+          </div>
+          ${
+            canGuess
+              ? `
+            <div class="mm-slot-row">
+              ${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}
+            </div>
+            <div class="mm-palette-row">
+              ${MASTERMIND_COLORS.map((c) => {
+                const used = activeDraft.includes(c.id);
+                return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:${c.hex}; border-color:${c.border};" ${used ? 'disabled' : ''}>${c.short}</button>`;
+              }).join('')}
+            </div>
+            <div class="inline-row" style="justify-content:center; gap:8px; margin-top:8px;">
+              <button type="button" class="btn-secondary" id="mm-clear-draft">⌫ 清空</button>
+              <button type="button" class="btn-primary" id="mm-submit-guess" ${draftComplete ? '' : 'disabled'}>🚀 提交猜测</button>
+            </div>
+          `
+              : `
+            <div class="inline-row" style="justify-content:center; gap:6px; margin-top:6px;">
+              <span style="font-size:12px; color:#755844;">你设定的秘密密码：</span>
+              ${state.secret.map((c) => renderPeg(c)).join('')}
+            </div>
+          `
+          }
+        </div>
+      `
+          : ''
+      }
+
+      <div class="mm-history-section">
+        <div class="sub-section-title" style="margin-bottom:6px;">📜 ${isRace ? '我的竞速推理记录' : '历史推理记录'}（共 ${activeGuesses.length} / ${state.maxAttempts} 步${isRace ? ' · 仅自己可见' : ' · 双端同步'}）</div>
+        <div class="mm-history-list">
           ${
             activeGuesses.length === 0
-              ? `<div class="mm-lounge-hint" style="padding:10px 4px;">${tx('挑选 4 枚磨砂金属色钉插入胡桃木孔位开始推理！', 'Pilih 4 pin logam warna untuk mulai menebak!')}</div>`
+              ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！</div>'
               : activeGuesses
                   .map(
                     (g, idx) => `
-                  <div class="mm-lounge-row ${g.exact === 4 ? 'solved' : ''}">
+                  <div class="mm-history-row ${g.exact === 4 ? 'solved' : ''}">
                     <span class="mm-step-num">#${idx + 1}</span>
                     <div class="mm-history-pegs">
                       ${g.guess.map((c) => renderPeg(c)).join('')}
                     </div>
-                    ${renderFeedbackPins(g.exact, g.misplaced)}
+                    <div class="mm-feedback-badges">
+                      <span class="mm-badge exact">🟢 ${g.exact} 全对</span>
+                      <span class="mm-badge misplaced">🟡 ${g.misplaced} 位错</span>
+                    </div>
                     <span class="mm-by">${this.escape(g.byName)}</span>
                   </div>
                 `
@@ -1809,66 +1903,8 @@ export class VillaFeatureModals {
                   .join('')
           }
         </div>
-
-        <!-- Interactive Peg Tray / Secret Setup / Result -->
-        ${
-          state.phase === 'setting_secret'
-            ? isSetter
-              ? `
-              <div class="mm-lounge-input">
-                <div class="mm-lounge-hint">🔒 ${tx('请在胡桃木挡板后设定 4 位不重复颜色密码', 'Susun 4 warna unik di balik perisai kayu')}</div>
-                <div class="mm-slot-row">${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}</div>
-                <div class="mm-palette-row">
-                  ${MASTERMIND_COLORS.map((c) => {
-                    const used = activeDraft.includes(c.id);
-                    return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:radial-gradient(circle at 32% 28%, #ffffff55, ${c.hex} 52%, ${c.border} 100%);" ${used ? 'disabled' : ''}>${c.short}</button>`;
-                  }).join('')}
-                </div>
-                <div class="inline-row" style="gap:8px;">
-                  <button type="button" class="tl-glass-btn" id="mm-clear-draft">⌫ ${tx('清空', 'Hapus')}</button>
-                  <button type="button" class="tl-glass-btn primary" id="mm-lock-secret" ${draftComplete ? '' : 'disabled'}>🔒 ${tx('盖上挡板开始', 'Kunci & Mulai')}</button>
-                </div>
-              </div>
-            `
-              : `<div class="mm-lounge-input"><div class="mm-lounge-hint">⏳ ${tx(`正在等待 ${this.escape(state.setterName)} 在胡桃木挡板后设密…`, `Menunggu ${this.escape(state.setterName)} menyusun kode…`)}</div></div>`
-            : state.phase === 'playing' && (!isRace || !myFinished)
-              ? canGuess
-                ? `
-                <div class="mm-lounge-input">
-                  <div class="mm-lounge-hint">🧩 ${tx(`剩余 ${remainSteps} / ${state.maxAttempts} 步 · 点击金属色钉插槽`, `Sisa ${remainSteps}/${state.maxAttempts} langkah`)}</div>
-                  <div class="mm-slot-row">${activeDraft.map((c, idx) => renderPeg(c, idx, true)).join('')}</div>
-                  <div class="mm-palette-row">
-                    ${MASTERMIND_COLORS.map((c) => {
-                      const used = activeDraft.includes(c.id);
-                      return `<button type="button" class="mm-pal-btn ${used ? 'used' : ''}" data-mm-pick="${c.id}" style="background:radial-gradient(circle at 32% 28%, #ffffff55, ${c.hex} 52%, ${c.border} 100%);" ${used ? 'disabled' : ''}>${c.short}</button>`;
-                    }).join('')}
-                  </div>
-                  <div class="inline-row" style="gap:8px;">
-                    <button type="button" class="tl-glass-btn" id="mm-clear-draft">⌫ ${tx('清空', 'Hapus')}</button>
-                    <button type="button" class="tl-glass-btn primary" id="mm-submit-guess" ${draftComplete ? '' : 'disabled'}>🚀 ${tx('提交推理', 'Kirim Tebakan')}</button>
-                  </div>
-                </div>
-              `
-                : `<div class="mm-lounge-input"><div class="mm-lounge-hint">👀 ${tx(`你是本局设密方，静观对方推理（剩余 ${remainSteps} 步）`, `Kamu pembuat kode, pantau lawan menebak (${remainSteps} tersisa)`)}</div></div>`
-              : `
-              <div class="mm-lounge-input">
-                <div class="mm-lounge-hint">
-                  ${
-                    isRace
-                      ? raceWinnerLabel
-                      : state.phase === 'won'
-                        ? `🎉 ${tx(`破译成功！共用了 ${state.guesses.length} 步！`, `Berhasil dalam ${state.guesses.length} langkah!`)}`
-                        : `😅 ${tx('8 步已用完，胡桃木挡板已掀开揭晓密码～', '8 langkah habis, kode telah dibuka~')}`
-                  }
-                </div>
-                <button type="button" class="tl-glass-btn primary" id="mm-new-round">🔄 ${PARTY_TEXT.playAgain()}</button>
-              </div>
-            `
-        }
       </div>
     `;
-
-    lounge.bottomStatusEl.innerHTML = `<span>${tx(`已推理 ${activeGuesses.length}/${state.maxAttempts} 步`, `${activeGuesses.length}/${state.maxAttempts} tebakan`)}</span>`;
 
     if (isRace && state.startedAt && !myFinished) {
       const startMs = state.startedAt;
@@ -1877,15 +1913,16 @@ export class VillaFeatureModals {
           this.clearMastermindRaceTimer();
           return;
         }
-        const timerEl = lounge.bannerSlotEl.querySelector('#mm-race-timer');
+        const timerEl = this.card.querySelector('#mm-race-timer');
         if (timerEl) {
           timerEl.textContent = this.formatRaceMs(Date.now() - startMs);
         }
       }, 100);
     }
 
-    const scope = lounge.overlay;
-    scope.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
+    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+
+    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.mmMode as 'coop' | 'versus' | 'race';
         this.mastermindDraft = [null, null, null, null];
@@ -1896,7 +1933,7 @@ export class VillaFeatureModals {
       });
     });
 
-    scope.querySelectorAll<HTMLButtonElement>('[data-mm-pick]').forEach((btn) => {
+    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const colorId = Number(btn.dataset.mmPick);
         const targetArr =
@@ -1910,7 +1947,7 @@ export class VillaFeatureModals {
       });
     });
 
-    scope.querySelectorAll<HTMLButtonElement>('[data-mm-slot]').forEach((btn) => {
+    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const slotIdx = Number(btn.dataset.mmSlot);
         const targetArr =
@@ -1921,7 +1958,7 @@ export class VillaFeatureModals {
       });
     });
 
-    scope.querySelector('#mm-clear-draft')?.addEventListener('click', () => {
+    this.card.querySelector('#mm-clear-draft')?.addEventListener('click', () => {
       if (state.phase === 'setting_secret') {
         this.mastermindSecretDraft = [null, null, null, null];
       } else {
@@ -1931,40 +1968,32 @@ export class VillaFeatureModals {
       this.openMastermind();
     });
 
-    scope.querySelector('#mm-lock-secret')?.addEventListener('click', () => {
+    this.card.querySelector('#mm-lock-secret')?.addEventListener('click', () => {
       if (this.mastermindSecretDraft.some((v) => v === null)) return;
       const secret = this.mastermindSecretDraft as number[];
       this.mastermindSecretDraft = [null, null, null, null];
       this.mastermindDraft = [null, null, null, null];
       this.hooks.onPlayMastermindPegClick?.(3);
-      lounge.flashSpotlight('gold', 600);
       this.hooks.onMastermindSetSecret(secret);
       this.openMastermind();
     });
 
-    scope.querySelector('#mm-submit-guess')?.addEventListener('click', () => {
+    this.card.querySelector('#mm-submit-guess')?.addEventListener('click', () => {
       if (this.mastermindDraft.some((v) => v === null)) return;
       const guess = this.mastermindDraft as number[];
       this.mastermindDraft = [null, null, null, null];
       this.hooks.onPlayMastermindPegClick?.(2);
       this.hooks.onMastermindSubmitGuess(guess);
-      const nextSt = this.hooks.getMastermindState().state;
-      if (nextSt.phase === 'won') {
-        lounge.flashSpotlight('gold', 900);
-        lounge.spawnBurst('gold', 24);
-      }
       this.openMastermind();
     });
 
-    const onNewRound = () => {
+    this.card.querySelector('#mm-new-round')?.addEventListener('click', () => {
       this.mastermindDraft = [null, null, null, null];
       this.mastermindSecretDraft = [null, null, null, null];
       this.hooks.onPlayMastermindPegClick?.(0);
       this.hooks.onMastermindNewRound();
       this.openMastermind();
-    };
-    scope.querySelector('#mm-new-round')?.addEventListener('click', onNewRound);
-    scope.querySelector('#mm-new-round-top')?.addEventListener('click', onNewRound);
+    });
   }
 
   // === A1i. 1F Mini Pet Piglet Care, Dress-up & Outdoor Treasure Encyclopedia ===
@@ -2395,7 +2424,7 @@ export class VillaFeatureModals {
     return `<span>👤 本轮：<strong>${localSession.count}</strong> 条 (${localMax})</span>${partnerHtml}`;
   }
 
-  // === A1c. Lakeside Pier Co-op Fishing & DeepSeek Drift Bottle ===
+  // === A1c. Lakeside Pier Relaxed One-Tap Fishing & 8-Tier Encyclopedia ===
   public openFishing(reset = true): void {
     this.currentModal = 'fishing';
     this.overlay.classList.remove('hidden');
@@ -2403,33 +2432,32 @@ export class VillaFeatureModals {
       this.clearFishingTimers();
       this.fishingPhase = 'ready';
       this.fishingCatch = null;
-      this.fishingPendingFish = null;
       this.fishingActionDone = false;
       this.fishingBottleLoading = false;
       this.fishingBottleText = '';
       this.fishingBottleFromAi = false;
       this.fishingBottleSaved = false;
-      this.fishingPower = 0;
       this.fishingEscapedShake = false;
     }
 
-    const { bottleLetters, fishRecords, luckBoost, localSession, partnerSession } = this.hooks.getLakeState();
+    const { bottleLetters, fishRecords: worldRecords, luckBoost, localSession, partnerSession } = this.hooks.getLakeState();
+    const fishRecords = mergeFishRecords(worldRecords, loadLocalFishDex());
     const discoveredCount = FISH_SPECIES.filter((s) => (fishRecords[s.id]?.count ?? 0) > 0).length;
+    const totalPoints = FISH_SPECIES.reduce(
+      (sum, s) => sum + (fishRecords[s.id]?.count ?? 0) * s.basePrice,
+      0
+    );
 
     const statusBadge =
       this.fishingPhase === 'ready'
-        ? '长按下方按钮蓄力抛竿（浅水稳妥 / 湖心深水易出传说鱼王）～'
-        : this.fishingPhase === 'charging'
-          ? `蓄力中 ${Math.round(this.fishingPower)}% · ${this.fishingPower > 55 ? '🌊 目标：湖心深水区' : '🌿 目标：近岸浅水区'}`
-          : this.fishingPhase === 'waiting'
-            ? `${this.fishingCastZone === 'deep' ? '🌊 湖心深水' : '🌿 近岸浅水'} · 浮漂静静漂在水面，留意震动水花…`
-            : this.fishingPhase === 'biting'
-              ? '❗ 浮漂剧烈震动咬钩啦！快点击刺鱼！'
-              : this.fishingPhase === 'reeling'
-                ? `🎣 溜鱼博弈中！按住让绿色安全框上移，套住游动的 ${this.fishingPendingFish?.species.icon ?? '🐟'} 积满进度！`
-                : this.fishingCatch
-                  ? `🎉 钓起了 ${this.fishingCatch.icon} ${this.fishingCatch.name}${this.fishingCatch.nameId ? ` / ${this.fishingCatch.nameId}` : ''}${this.fishingCatch.sizeCm ? ` (${this.fishingCatch.sizeCm.toFixed(1)}cm)` : ''}！`
-                  : '💦 噗通！鱼儿挣脱脱钩溜走了，再甩一竿试试看～';
+        ? tx('轻点下方按钮抛竿，浮漂震动咬钩时「点一下」即可轻松钓起！', 'Ketuk lempar kail, lalu ketuk sekali saat ada gigitan!')
+        : this.fishingPhase === 'waiting'
+          ? tx('🌊 浮漂静静漂在水面，留意震动水花与咬钩提示…', '🌊 Pelampung tenang di air, tunggu tanda gigitan…')
+          : this.fishingPhase === 'biting'
+            ? tx('❗ 咬钩啦！！快点一下立刻提竿上钩！', '❗ Ada gigitan!! Ketuk sekali untuk menarik!')
+            : this.fishingCatch
+              ? `🎉 钓起了 ${this.fishingCatch.name}${this.fishingCatch.nameId ? ` / ${this.fishingCatch.nameId}` : ''}${this.fishingCatch.sizeCm ? ` (${this.fishingCatch.sizeCm.toFixed(1)}cm)` : ''}！`
+              : tx('💦 鱼儿游走啦，没关系，再轻松甩一竿吧～', '💦 Ikan lepas, coba lempar kail lagi ya~');
 
     const bobberVisualPhase =
       this.fishingPhase === 'waiting' || this.fishingPhase === 'biting' || this.fishingPhase === 'result'
@@ -2440,17 +2468,25 @@ export class VillaFeatureModals {
     if (this.fishingEscapedShake) {
       this.fishingEscapedShake = false;
     }
+
+    const catchTierClass = this.fishingCatch?.tier ? `tier-${this.fishingCatch.tier}` : '';
+    const catchVisualHtml =
+      this.fishingCatch?.species
+        ? renderPixelFishSvg(this.fishingCatch.species, false, 64)
+        : `<span class="fc-icon">${this.fishingCatch?.icon ?? '🍾'}</span>`;
+
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🎣 湖畔栈桥 · 三段式休闲垂钓</h3>
+        <h3>🎣 ${tx('湖畔栈桥 · 轻松一键垂钓', 'Dermaga Danau · Mancing Santai')}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
       <div class="fish-tally-bar">
-        <span>🐟 图鉴：<strong>${discoveredCount}/${FISH_SPECIES.length}</strong></span>
+        <span>📖 图鉴：<strong>${discoveredCount} / ${FISH_SPECIES.length}</strong></span>
+        <span>🪙 渔获积分：<strong>${totalPoints}</strong></span>
         <span>🍾 漂流瓶：<strong>${bottleLetters.length}</strong></span>
         ${luckBoost > 0 ? `<span class="fish-luck-pill">✨ 好运 +${luckBoost}</span>` : ''}
-        <button type="button" class="btn-secondary" id="fish-open-album" style="padding:3px 9px; font-size:11.5px;">📖 图鉴与纪念册</button>
+        <button type="button" class="btn-secondary" id="fish-open-album" style="padding:3px 9px; font-size:11.5px;">📖 鱼类图鉴</button>
       </div>
 
       <div class="fish-coop-bar" id="fish-coop-bar">
@@ -2463,7 +2499,9 @@ export class VillaFeatureModals {
           <div class="bobber-float ${bobberVisualPhase}">
             ${
               this.fishingPhase === 'result' && this.fishingCatch
-                ? this.fishingCatch.icon
+                ? this.fishingCatch.species
+                  ? renderPixelFishSvg(this.fishingCatch.species, false, 44)
+                  : this.fishingCatch.icon
                 : this.fishingPhase === 'biting'
                   ? '❗'
                   : '🔴'
@@ -2471,75 +2509,36 @@ export class VillaFeatureModals {
           </div>
         </div>
         <div class="fishing-status-text" id="fish-status-text">${statusBadge}</div>
-
-        ${
-          this.fishingPhase === 'ready' || this.fishingPhase === 'charging'
-            ? `
-          <div class="fish-power-wrap">
-            <div class="fish-power-zones">
-              <span>🌿 近岸浅水</span>
-              <span>🌊 湖心深水</span>
-            </div>
-            <div class="fish-power-track">
-              <div class="fish-power-deep-bg"></div>
-              <div class="fish-power-fill" id="fish-power-fill" style="width:${this.fishingPower}%"></div>
-            </div>
-          </div>
-        `
-            : ''
-        }
-
-        ${
-          this.fishingPhase === 'reeling'
-            ? `
-          <div class="fish-reel-vertical-wrap" id="fish-reel-wrap">
-            <div class="fish-v-track" id="fish-tension-track" title="按住屏幕或空格键让绿色安全框上移">
-              <div class="fish-v-safe-box" id="fish-capture-box" style="bottom:${this.fishingBarPos}%"></div>
-              <div class="fish-v-fish-icon" id="fish-target-icon" style="bottom:${this.fishingFishPos}%">${this.fishingPendingFish?.species.icon ?? '🐟'}</div>
-            </div>
-            <div class="fish-v-prog-col">
-              <div class="fish-v-prog-track">
-                <div class="fish-v-prog-fill" id="fish-progress-fill" style="height:${this.fishingProgress}%"></div>
-              </div>
-              <span class="fish-v-prog-lbl" id="fish-progress-pct">${Math.round(this.fishingProgress)}%</span>
-            </div>
-            <div class="fish-v-hint-col">
-              <div class="fish-v-rarity-tag">${this.fishingPendingFish ? formatFishRarity(this.fishingPendingFish.species.rarity) : ''}</div>
-              <div class="fish-v-tip">⬆️ <strong>按住</strong> 绿框上移<br/>⬇️ <strong>松开</strong> 自然回落<br/>🎯 套住游鱼积满进度！</div>
-            </div>
-          </div>
-        `
-            : ''
-        }
       </div>
 
       ${
         this.fishingPhase === 'result' && this.fishingCatch
           ? `
-        <div class="fishing-catch-card">
+        <div class="fishing-catch-card ${catchTierClass}">
           <div class="fc-head">
-            <span class="fc-icon">${this.fishingCatch.icon}</span>
-            <div style="flex:1;">
+            <div class="fc-pixel-wrap">${catchVisualHtml}</div>
+            <div style="flex:1; min-width:0;">
               <div class="fc-title-row">
-                <strong>${this.fishingCatch.name}</strong>
+                <strong>${this.escape(this.fishingCatch.name)}</strong>
                 ${
                   this.fishingCatch.nameId
                     ? `<span class="fish-id-pill">${this.escape(this.fishingCatch.nameId)}</span>`
                     : ''
                 }
                 ${
-                  this.fishingCatch.rarity
-                    ? `<span class="fish-rarity-badge r${this.fishingCatch.rarity}">${formatFishRarity(this.fishingCatch.rarity)}</span>`
+                  this.fishingCatch.tier
+                    ? `<span class="fish-tier-badge tier-${this.fishingCatch.tier}">${FISH_RARITY_META[this.fishingCatch.tier].label}</span>`
                     : ''
                 }
+                ${this.fishingCatch.isNewSpecies ? `<span class="fish-new-badge">✨ NEW</span>` : ''}
                 ${this.fishingCatch.isNewRecord ? `<span class="fish-record-badge">🏆 新纪录</span>` : ''}
               </div>
               ${
                 this.fishingCatch.sizeCm
-                  ? `<div class="fc-size-line">实测体长：<strong>${this.fishingCatch.sizeCm.toFixed(1)} cm</strong></div>`
+                  ? `<div class="fc-size-line">实测体长：<strong>${this.fishingCatch.sizeCm.toFixed(1)} cm</strong> · 估值 <strong>+${this.fishingCatch.basePrice ?? 10} 积分</strong></div>`
                   : ''
               }
-              <small>${this.fishingCatch.desc}</small>
+              <small>${this.escape(this.fishingCatch.desc)}</small>
             </div>
           </div>
           ${
@@ -2590,13 +2589,11 @@ export class VillaFeatureModals {
 
       <div class="fishing-actions">
         ${
-          this.fishingPhase === 'ready' || this.fishingPhase === 'charging' || this.fishingPhase === 'result'
-            ? `<button type="button" class="btn-primary full-w" id="fish-cast-btn">🎣 长按蓄力抛竿（松开落水）</button>`
+          this.fishingPhase === 'ready' || this.fishingPhase === 'result'
+            ? `<button type="button" class="btn-primary full-w" id="fish-cast-btn">🎣 ${this.fishingPhase === 'result' ? tx('再甩一竿', 'Lempar Lagi') : tx('一键抛竿', 'Lempar Kail')}</button>`
             : this.fishingPhase === 'waiting'
-              ? `<button type="button" class="btn-secondary full-w" id="fish-wait-btn">⏳ 耐心等待咬钩中（别太早刺鱼哦）</button>`
-              : this.fishingPhase === 'biting'
-                ? `<button type="button" class="btn-warm full-w fish-reel-pulse" id="fish-reel-btn">⚡ 咬钩啦！立即点击刺鱼！</button>`
-                : `<button type="button" class="btn-warm full-w" id="fish-tension-hold">✊ 按住屏幕/空格上移安全框 · 松开回落</button>`
+              ? `<button type="button" class="btn-secondary full-w" id="fish-wait-btn">⏳ ${tx('静候咬钩中…（咬钩提示出现后点一下）', 'Menunggu gigitan…')}</button>`
+              : `<button type="button" class="btn-warm full-w fish-reel-pulse" id="fish-reel-btn">⚡ ${tx('咬钩啦！点一下立刻钓起来！', 'Ada Gigitan! Ketuk Sekali!')}</button>`
         }
       </div>
     `;
@@ -2605,94 +2602,44 @@ export class VillaFeatureModals {
     this.card.querySelector('#fish-open-album')?.addEventListener('click', () => this.openBottleAlbum('fish'));
     this.card.querySelector('#fish-view-dex-btn')?.addEventListener('click', () => this.openBottleAlbum('fish'));
 
-    const castBtn = this.card.querySelector<HTMLButtonElement>('#fish-cast-btn');
-    if (castBtn) {
-      let chargeStartedAt = 0;
-      const startCharge = (ev: Event) => {
-        ev.preventDefault();
-        if (this.fishingPhase === 'charging') return;
-        this.clearFishingTimers();
-        this.fishingPhase = 'charging';
-        this.fishingPower = 6;
-        this.fishingPowerDir = 1;
-        chargeStartedAt = Date.now();
-        this.fishingCatch = null;
-        this.fishingActionDone = false;
-        this.fishingBottleLoading = false;
-        this.fishingBottleText = '';
-        this.fishingBottleSaved = false;
+    this.card.querySelector('#fish-cast-btn')?.addEventListener('click', () => {
+      this.clearFishingTimers();
+      this.fishingCatch = null;
+      this.fishingActionDone = false;
+      this.fishingBottleLoading = false;
+      this.fishingBottleText = '';
+      this.fishingBottleSaved = false;
+      this.fishingPhase = 'waiting';
+      this.openFishing(false);
 
-        const stepCharge = () => {
-          if (this.currentModal !== 'fishing' || this.fishingPhase !== 'charging') return;
-          this.fishingPower += this.fishingPowerDir * 1.9;
-          if (this.fishingPower >= 100) {
-            this.fishingPower = 100;
-            this.fishingPowerDir = -1;
-          } else if (this.fishingPower <= 0) {
-            this.fishingPower = 0;
-            this.fishingPowerDir = 1;
-          }
-          const fill = this.card.querySelector<HTMLElement>('#fish-power-fill');
-          if (fill) fill.style.width = `${this.fishingPower}%`;
-          const statusEl = this.card.querySelector<HTMLElement>('#fish-status-text');
-          if (statusEl) {
-            statusEl.textContent = `蓄力中 ${Math.round(this.fishingPower)}% · ${this.fishingPower > 55 ? '🌊 目标：湖心深水区' : '🌿 目标：近岸浅水区'}`;
-          }
-          this.fishingChargeRaf = window.requestAnimationFrame(stepCharge);
-        };
-        this.fishingChargeRaf = window.requestAnimationFrame(stepCharge);
-      };
-
-      const releaseCast = () => {
-        if (this.fishingPhase !== 'charging') return;
-        if (this.fishingChargeRaf !== null) {
-          window.cancelAnimationFrame(this.fishingChargeRaf);
-          this.fishingChargeRaf = null;
-        }
-        const heldMs = Date.now() - chargeStartedAt;
-        const finalPower = heldMs < 160 ? 60 : this.fishingPower;
-        this.fishingCastZone = finalPower > 55 ? 'deep' : 'shallow';
-        this.fishingPhase = 'waiting';
+      const { luckBoost: curLuck } = this.hooks.getLakeState();
+      const waitMs = Math.max(850, 1100 + Math.random() * 1350 - curLuck * 160);
+      this.fishingTimer = window.setTimeout(() => {
+        if (this.currentModal !== 'fishing' || this.fishingPhase !== 'waiting') return;
+        this.fishingPhase = 'biting';
+        this.hooks.onFishingSplash?.(true);
         this.openFishing(false);
-
-        const { luckBoost: curLuck } = this.hooks.getLakeState();
-        const baseWait = this.fishingCastZone === 'deep' ? 1450 : 1150;
-        const waitMs = Math.max(700, baseWait + Math.random() * 1450 - curLuck * 200);
-        this.fishingTimer = window.setTimeout(() => {
-          if (this.currentModal !== 'fishing' || this.fishingPhase !== 'waiting') return;
-          this.fishingPhase = 'biting';
-          this.hooks.onFishingSplash?.(true);
+        this.fishingMissTimer = window.setTimeout(() => {
+          if (this.currentModal !== 'fishing' || this.fishingPhase !== 'biting') return;
+          this.fishingPhase = 'result';
+          this.fishingCatch = null;
+          this.fishingEscapedShake = true;
+          this.hooks.onFishingSplash?.(false);
           this.openFishing(false);
-          this.fishingMissTimer = window.setTimeout(() => {
-            if (this.currentModal !== 'fishing' || this.fishingPhase !== 'biting') return;
-            this.fishingPhase = 'result';
-            this.fishingCatch = null;
-            this.fishingEscapedShake = true;
-            this.hooks.onFishingSplash?.(false);
-            this.openFishing(false);
-          }, 3600);
-        }, waitMs);
-      };
-
-      castBtn.addEventListener('pointerdown', startCharge);
-      castBtn.addEventListener('pointerup', releaseCast);
-      castBtn.addEventListener('pointercancel', releaseCast);
-      castBtn.addEventListener('pointerleave', releaseCast);
-    }
+        }, 4800);
+      }, waitMs);
+    });
 
     this.card.querySelector('#fish-wait-btn')?.addEventListener('click', () => {
-      this.clearFishingTimers();
-      this.fishingPhase = 'result';
-      this.fishingCatch = null;
-      this.hooks.onToast('刺鱼稍微早了一点点，等浮漂跳动再拉哦～');
-      this.openFishing(false);
+      this.hooks.onToast(tx('浮漂还没抖动哦，等出现「❗ 咬钩啦」再点一下就行～', 'Tunggu tanda gigitan muncul dulu ya~'));
     });
 
     this.card.querySelector('#fish-reel-btn')?.addEventListener('click', () => {
+      if (this.fishingPhase !== 'biting') return;
       this.clearFishingTimers();
       const env = this.hooks.getEnv();
-      const { luckBoost: curLuck } = this.hooks.getLakeState();
-      const rolled = rollFishingCatch(this.fishingCastZone, env.timeOfDay, env.weather, curLuck);
+      const { luckBoost: curLuck, fishRecords: curRecords } = this.hooks.getLakeState();
+      const rolled = rollFishingCatch('deep', env.timeOfDay, env.weather, curLuck);
 
       if (rolled.isBottle) {
         this.fishingPhase = 'result';
@@ -2719,36 +2666,40 @@ export class VillaFeatureModals {
         return;
       }
 
-      this.fishingPendingFish = { species: rolled.species, sizeCm: rolled.sizeCm };
-      this.fishingPhase = 'reeling';
-      this.fishingReelHold = false;
-      this.fishingBarPos = 24;
-      this.fishingBarVel = 0;
-      this.fishingFishPos = 45;
-      this.fishingFishVel = rolled.species.speed * 42;
-      this.fishingProgress = 34;
-      this.openFishing(false);
-      this.startReelingLoop();
-    });
+      const { species, sizeCm } = rolled;
+      const mergedRecs = mergeFishRecords(curRecords, loadLocalFishDex());
+      const prevRec = mergedRecs[species.id];
+      const isNewSpecies = !prevRec || prevRec.count <= 0;
+      const isNewRecord = !isNewSpecies && sizeCm > (prevRec?.maxCm ?? 0);
 
-    const holdBtn = this.card.querySelector<HTMLButtonElement>('#fish-tension-hold');
-    const trackEl = this.card.querySelector<HTMLElement>('#fish-tension-track');
-    const setHold = (val: boolean, ev?: Event) => {
-      if (ev) ev.preventDefault();
-      this.fishingReelHold = val;
-    };
-    if (holdBtn) {
-      holdBtn.addEventListener('pointerdown', (e) => setHold(true, e));
-      holdBtn.addEventListener('pointerup', () => setHold(false));
-      holdBtn.addEventListener('pointercancel', () => setHold(false));
-      holdBtn.addEventListener('pointerleave', () => setHold(false));
-    }
-    if (trackEl) {
-      trackEl.addEventListener('pointerdown', (e) => setHold(true, e));
-      trackEl.addEventListener('pointerup', () => setHold(false));
-      trackEl.addEventListener('pointercancel', () => setHold(false));
-      trackEl.addEventListener('pointerleave', () => setHold(false));
-    }
+      // Persist immediately to localStorage dex mirror as well as main save
+      const updatedDex = {
+        ...mergedRecs,
+        [species.id]: {
+          count: (prevRec?.count ?? 0) + 1,
+          maxCm: Math.max(prevRec?.maxCm ?? 0, Math.round(sizeCm * 10) / 10),
+        },
+      };
+      saveLocalFishDex(updatedDex);
+
+      this.fishingPhase = 'result';
+      this.fishingCatch = {
+        id: species.id,
+        icon: species.icon,
+        name: species.name,
+        nameId: species.nameId ?? FISH_NAME_ID[species.id]?.name,
+        desc: species.desc,
+        sizeCm,
+        rarity: species.rarity,
+        tier: species.tier,
+        basePrice: species.basePrice,
+        species,
+        isNewSpecies,
+        isNewRecord,
+      };
+      this.hooks.onFishCaught(species.id, species.name, species.icon, sizeCm, species.rarity);
+      this.openFishing(false);
+    });
 
     this.card.querySelector('#fish-feed-pet-btn')?.addEventListener('click', () => {
       if (this.fishingActionDone || !this.fishingCatch || this.fishingCatch.isBottle) return;
@@ -2772,182 +2723,89 @@ export class VillaFeatureModals {
     });
   }
 
-  private startReelingLoop(): void {
-    if (this.fishingReelRaf !== null) {
-      window.cancelAnimationFrame(this.fishingReelRaf);
-      this.fishingReelRaf = null;
-    }
-    if (this.fishingKeyHandler) {
-      window.removeEventListener('keydown', this.fishingKeyHandler);
-      window.removeEventListener('keyup', this.fishingKeyHandler);
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (this.currentModal !== 'fishing' || this.fishingPhase !== 'reeling') return;
-      if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
-        e.preventDefault();
-        this.fishingReelHold = e.type === 'keydown';
-      }
-    };
-    this.fishingKeyHandler = onKey;
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('keyup', onKey);
-
-    const cleanupKeys = () => {
-      if (this.fishingKeyHandler) {
-        window.removeEventListener('keydown', this.fishingKeyHandler);
-        window.removeEventListener('keyup', this.fishingKeyHandler);
-        this.fishingKeyHandler = null;
-      }
-    };
-
-    let lastTs = performance.now();
-    const tick = (now: number) => {
-      if (this.currentModal !== 'fishing' || this.fishingPhase !== 'reeling' || !this.fishingPendingFish) {
-        this.fishingReelRaf = null;
-        cleanupKeys();
-        return;
-      }
-      const dt = Math.min(0.05, (now - lastTs) / 1000);
-      lastTs = now;
-
-      const sp = this.fishingPendingFish.species;
-      // Smooth spring-like vertical safe box (height 30%): hold -> thrust upward, release -> natural gravity fall
-      const accel = this.fishingReelHold ? 250 : -220;
-      this.fishingBarVel = Math.max(-115, Math.min(120, this.fishingBarVel + accel * dt));
-      this.fishingBarPos += this.fishingBarVel * dt;
-      if (this.fishingBarPos <= 0) {
-        this.fishingBarPos = 0;
-        this.fishingBarVel = Math.abs(this.fishingBarVel) * 0.22;
-      } else if (this.fishingBarPos >= 70) {
-        this.fishingBarPos = 70;
-        this.fishingBarVel = -Math.abs(this.fishingBarVel) * 0.18;
-      }
-
-      // Rare / legendary fish swim faster & change speed/direction more frequently!
-      const changeProb = sp.rarity === 3 ? 0.065 : sp.rarity === 2 ? 0.045 : 0.028;
-      if (Math.random() < changeProb) {
-        const dir = Math.random() > 0.5 ? 1 : -1;
-        const burst = sp.rarity === 3 ? 46 + Math.random() * 54 : sp.rarity === 2 ? 36 + Math.random() * 40 : 26 + Math.random() * 28;
-        this.fishingFishVel = dir * sp.speed * burst;
-      }
-      this.fishingFishPos += this.fishingFishVel * dt;
-      if (this.fishingFishPos <= 4) {
-        this.fishingFishPos = 4;
-        this.fishingFishVel = Math.abs(this.fishingFishVel);
-      } else if (this.fishingFishPos >= 88) {
-        this.fishingFishPos = 88;
-        this.fishingFishVel = -Math.abs(this.fishingFishVel);
-      }
-
-      const inBox = this.fishingFishPos >= this.fishingBarPos - 2 && this.fishingFishPos <= this.fishingBarPos + 30;
-      const gainRate = sp.rarity === 3 ? 28 : 33;
-      const drainRate = sp.rarity === 3 ? 16 : 13;
-      this.fishingProgress += (inBox ? gainRate : -drainRate) * dt;
-      this.fishingProgress = Math.max(0, Math.min(100, this.fishingProgress));
-
-      const boxEl = this.card.querySelector<HTMLElement>('#fish-capture-box');
-      const fishEl = this.card.querySelector<HTMLElement>('#fish-target-icon');
-      const progEl = this.card.querySelector<HTMLElement>('#fish-progress-fill');
-      const pctEl = this.card.querySelector<HTMLElement>('#fish-progress-pct');
-      if (boxEl) {
-        boxEl.style.bottom = `${this.fishingBarPos}%`;
-        boxEl.classList.toggle('locked-on', inBox);
-      }
-      if (fishEl) fishEl.style.bottom = `${this.fishingFishPos}%`;
-      if (progEl) progEl.style.height = `${this.fishingProgress}%`;
-      if (pctEl) pctEl.textContent = `${Math.round(this.fishingProgress)}%`;
-
-      if (this.fishingProgress >= 100) {
-        this.fishingReelRaf = null;
-        cleanupKeys();
-        const { species, sizeCm } = this.fishingPendingFish;
-        const { fishRecords } = this.hooks.getLakeState();
-        const prevMax = fishRecords[species.id]?.maxCm ?? 0;
-        const isNewRecord = sizeCm > prevMax;
-        this.fishingPhase = 'result';
-        this.fishingPendingFish = null;
-        const idName = species.nameId ?? FISH_NAME_ID[species.id]?.name;
-        this.fishingCatch = {
-          id: species.id,
-          icon: species.icon,
-          name: species.name,
-          nameId: idName,
-          desc: species.desc,
-          sizeCm,
-          rarity: species.rarity,
-          isNewRecord,
-        };
-        this.hooks.onFishCaught(species.id, species.name, species.icon, sizeCm, species.rarity);
-        this.openFishing(false);
-        return;
-      }
-
-      if (this.fishingProgress <= 0) {
-        this.fishingReelRaf = null;
-        cleanupKeys();
-        this.fishingPhase = 'result';
-        this.fishingPendingFish = null;
-        this.fishingCatch = null;
-        this.fishingEscapedShake = true;
-        this.hooks.onFishingSplash?.(false);
-        this.openFishing(false);
-        return;
-      }
-
-      this.fishingReelRaf = window.requestAnimationFrame(tick);
-    };
-    this.fishingReelRaf = window.requestAnimationFrame(tick);
-  }
-
-  // === A1d. Old Tree Hollow — Drift Bottle Keepsake Album & 16-Species Fish Encyclopedia ===
+  // === A1d. Old Tree Hollow — Drift Bottle Keepsake Album & 8-Tier 40-Species Fish Encyclopedia ===
   public openBottleAlbum(tab?: 'bottles' | 'fish'): void {
     this.currentModal = 'bottles';
     this.overlay.classList.remove('hidden');
     if (tab) this.albumTab = tab;
-    const { bottleLetters, fishRecords } = this.hooks.getLakeState();
+    const { bottleLetters, fishRecords: worldRecords } = this.hooks.getLakeState();
+    const fishRecords = mergeFishRecords(worldRecords, loadLocalFishDex());
     const discoveredCount = FISH_SPECIES.filter((s) => (fishRecords[s.id]?.count ?? 0) > 0).length;
+    const totalCaught = FISH_SPECIES.reduce((acc, s) => acc + (fishRecords[s.id]?.count ?? 0), 0);
+    const totalValue = FISH_SPECIES.reduce(
+      (acc, s) => acc + (fishRecords[s.id]?.count ?? 0) * s.basePrice,
+      0
+    );
+    const pct = Math.round((discoveredCount / Math.max(1, FISH_SPECIES.length)) * 100);
+    const visibleSpecies =
+      this.fishDexFilter === 'ALL'
+        ? FISH_SPECIES
+        : FISH_SPECIES.filter((sp) => sp.tier === this.fishDexFilter);
 
-    this.card.className = 'modal-card';
+    this.card.className = 'modal-card modal-wide';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🌳 ${tx('老树树洞 · 纪念册与鱼类图鉴', 'Lubang Pohon · Album & Ensiklopedia Ikan')}</h3>
+        <h3>📖 ${tx('鱼类图鉴与纪念册', 'Ensiklopedia Ikan & Album')}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
 
       <div class="album-tab-row">
+        <button type="button" class="album-tab-btn ${this.albumTab === 'fish' ? 'active' : ''}" data-album-tab="fish">
+          📖 ${tx('鱼类图鉴', 'Ensiklopedia Ikan')} (${discoveredCount} / ${FISH_SPECIES.length})
+        </button>
         <button type="button" class="album-tab-btn ${this.albumTab === 'bottles' ? 'active' : ''}" data-album-tab="bottles">
           🍾 ${tx('漂流瓶来信', 'Botol Pesan')} (${bottleLetters.length})
-        </button>
-        <button type="button" class="album-tab-btn ${this.albumTab === 'fish' ? 'active' : ''}" data-album-tab="fish">
-          🐟 ${tx('湖畔鱼类图鉴', 'Ensiklopedia Ikan')} (${discoveredCount}/${FISH_SPECIES.length})
         </button>
       </div>
 
       ${
         this.albumTab === 'fish'
           ? `
-        <p class="modal-desc">${tx(`共收录 ${FISH_SPECIES.length} 种湖畔鱼类（★ 普通 / ★★ 稀有 / ★★★ 传说鱼王），不同昼夜、天气与深水区会遇见不同稀客！`, `Tersedia ${FISH_SPECIES.length} spesies ikan danau (★ Biasa / ★★ Langka / ★★★ Legendaris) sesuai waktu & cuaca!`)}</p>
+        <div class="fish-dex-summary">
+          <div class="fish-dex-sum-top">
+            <span>🐟 ${tx('收集进度', 'Koleksi')}: <strong>${discoveredCount} / ${FISH_SPECIES.length}</strong> (${pct}%)</span>
+            <span>🎣 ${tx('累计钓获', 'Total')}: <strong>${totalCaught}</strong> · 🪙 <strong>${totalValue}</strong></span>
+            <button type="button" class="btn-primary" id="album-go-fish" style="padding:4px 10px; font-size:11.5px;">🎣 ${tx('去钓鱼', 'Mancing')}</button>
+          </div>
+          <div class="fish-dex-prog-track">
+            <div class="fish-dex-prog-fill" style="width:${pct}%"></div>
+          </div>
+          <div class="fish-dex-filter-row">
+            <button type="button" class="fish-filter-chip ${this.fishDexFilter === 'ALL' ? 'active' : ''}" data-dex-tier="ALL">${tx('全部', 'Semua')} (${discoveredCount}/${FISH_SPECIES.length})</button>
+            ${FISH_RARITY_TIERS.map((tier) => {
+              const list = FISH_SPECIES.filter((s) => s.tier === tier);
+              const got = list.filter((s) => (fishRecords[s.id]?.count ?? 0) > 0).length;
+              return `<button type="button" class="fish-filter-chip tier-${tier} ${this.fishDexFilter === tier ? 'active' : ''}" data-dex-tier="${tier}">${tier} ${got}/${list.length}</button>`;
+            }).join('')}
+          </div>
+        </div>
+
         <div class="fish-dex-grid">
-          ${FISH_SPECIES.map((sp) => {
+          ${visibleSpecies.map((sp) => {
             const rec = fishRecords[sp.id];
             const caught = (rec?.count ?? 0) > 0;
+            const tierMeta = FISH_RARITY_META[sp.tier];
             const idMeta = FISH_NAME_ID[sp.id];
-            const fishName = caught ? tx(sp.name, idMeta?.name ?? sp.name) : tx('未解锁鱼种', 'Belum Terbuka');
-            const fishDesc = caught ? tx(sp.desc, idMeta?.desc ?? sp.desc, ' / ') : `${tx('线索', 'Petunjuk')}：${sp.conditionHint}`;
+            const fishName = caught ? sp.name : tx('？？？未解锁', '??? Belum Terbuka');
+            const subName = caught ? (sp.nameId || idMeta?.name || '') : `${tx('掉率', 'Peluang')} ${tierMeta.dropLabel}`;
+            const fishDesc = caught ? sp.desc : `${tx('出没线索', 'Petunjuk')}：${sp.conditionHint}`;
             return `
-              <div class="fish-dex-card ${caught ? 'unlocked' : 'locked'} r${sp.rarity}">
+              <div class="fish-dex-card ${caught ? 'unlocked' : 'locked'} tier-${sp.tier}">
                 <div class="fdx-top">
-                  <span class="fdx-icon">${caught ? sp.icon : '❓'}</span>
+                  <div class="fdx-pixel-icon">${renderPixelFishSvg(sp, !caught, 46)}</div>
                   <div class="fdx-meta">
-                    <strong>${fishName}</strong>
-                    <span class="fish-rarity-badge r${sp.rarity}">${formatFishRarity(sp.rarity)}</span>
+                    <div class="fdx-name-row">
+                      <strong>${this.escape(fishName)}</strong>
+                      <span class="fish-tier-badge tier-${sp.tier}">${sp.tier}</span>
+                    </div>
+                    <div class="fdx-sub-name">${this.escape(subName)} · 🪙${sp.basePrice}</div>
                   </div>
                 </div>
-                <div class="fdx-hint">${fishDesc}</div>
+                <div class="fdx-hint">${this.escape(fishDesc)}</div>
                 ${
                   caught
-                    ? `<div class="fdx-stats"><span>${tx('钓获', 'Tangkap')} ×${rec.count}</span><span>${tx('最大', 'Maks')} ${rec.maxCm > 0 ? `${rec.maxCm.toFixed(1)}cm` : '--'}</span></div>`
-                    : ''
+                    ? `<div class="fdx-stats"><span>${tx('累计', 'Total')} ×${rec.count}</span><span>${tx('最大', 'Maks')} ${rec.maxCm > 0 ? `${rec.maxCm.toFixed(1)}cm` : '--'}</span></div>`
+                    : `<div class="fdx-stats locked-stat"><span>${tierMeta.label}</span><span>未收录</span></div>`
                 }
               </div>
             `;
@@ -2993,6 +2851,12 @@ export class VillaFeatureModals {
     this.card.querySelectorAll<HTMLButtonElement>('[data-album-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.openBottleAlbum(btn.dataset.albumTab as 'bottles' | 'fish');
+      });
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-dex-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.fishDexFilter = btn.dataset.dexTier as 'ALL' | FishRarityTier;
+        this.openBottleAlbum('fish');
       });
     });
     this.card.querySelector('#album-go-fish')?.addEventListener('click', () => this.openFishing(true));

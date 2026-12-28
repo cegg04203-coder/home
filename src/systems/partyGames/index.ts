@@ -37,6 +37,8 @@ export interface PartyGamesHubHooks extends PartyGameHooks {
   onOpenClassicMiniGame: (tab: 'gomoku' | 'pictionary' | 'memory') => void;
   onOpenHideSeek: () => void;
   onOpenWordSync: () => void;
+  onOpenMastermind?: () => void;
+  onOpenFishing?: () => void;
 }
 
 export class PartyGamesHub {
@@ -324,6 +326,37 @@ export class PartyGamesHub {
 
       <div class="pg-hub-sections">
         <div class="pg-hub-sec">
+          <div class="pg-hub-sec-title">⭐ ${tx('核心精选 · 优先推荐', 'Pilihan Utama')}</div>
+          <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new" data-launch="mastermind">
+              <span class="pg-tile-ico">🔐</span>
+              <span class="pg-tile-name">${tx('颜色密码', 'Kode Warna')}</span>
+              <span class="pg-tile-sub">${tx('经典 1A2B 推理', 'Mastermind 1A2B')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="memory">
+              <span class="pg-tile-ico">🃏</span>
+              <span class="pg-tile-name">${tx('记忆卡片', 'Kartu Memori')}</span>
+              <span class="pg-tile-sub">${tx('经典翻牌连击', 'Kartu Klasik')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="pillowduel">
+              <span class="pg-tile-ico">🥊</span>
+              <span class="pg-tile-name">${tx('枕头大乱斗', 'Perang Bantal')}</span>
+              <span class="pg-tile-sub">${tx('闪避大招 · 重击CD', 'Lanskap 1v1')} · ${pillowNetTag}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="fishing">
+              <span class="pg-tile-ico">🎣</span>
+              <span class="pg-tile-name">${tx('轻松钓鱼', 'Mancing Santai')}</span>
+              <span class="pg-tile-sub">${tx('一键上钩 · 8级图鉴', '1-Klik · 40 Ikan')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="bombgrid">
+              <span class="pg-tile-ico">💣</span>
+              <span class="pg-tile-name">${tx('双棋盘埋雷', 'Tebak Bom 2 Papan')}</span>
+              <span class="pg-tile-sub">${tx('双 3×3 互埋3雷', '2 Papan 3×3')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catStory()}</div>
           <div class="pg-hub-grid">
             <button type="button" class="pg-hub-tile new pg-hub-tile-lantern" data-launch="lantern">
@@ -461,6 +494,10 @@ export class PartyGamesHub {
           this.hooks.onOpenHideSeek();
         } else if (target === 'wordsync') {
           this.hooks.onOpenWordSync();
+        } else if (target === 'mastermind') {
+          this.hooks.onOpenMastermind?.();
+        } else if (target === 'fishing') {
+          this.hooks.onOpenFishing?.();
         }
       });
     });

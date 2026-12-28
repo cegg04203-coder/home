@@ -41,6 +41,7 @@ export type PillowDuelFighterState =
   | 'idle'
   | 'walk'
   | 'dash'
+  | 'dodge'
   | 'jump'
   | 'light'
   | 'heavy'
@@ -252,20 +253,13 @@ export type PartyGameMsg =
   | { game: 'wordchain'; k: 'sync_req'; gameId: string }
   | { game: 'wordchain'; k: 'exit'; gameId: string | null; byName: string }
 
-  // === 6. Bomb Grid (3x3 Blind Minefield, anti-cheat isolated) ===
+  // === 6. Bomb Grid (Dual Independent 3x3 Minefields, anti-cheat isolated) ===
   | {
       game: 'bombgrid';
       k: 'start';
       gameId: string;
       firstTurn: PartySlot;
-      friendlyFire: boolean;
       starterName: string;
-    }
-  | {
-      game: 'bombgrid';
-      k: 'mode';
-      gameId: string;
-      friendlyFire: boolean;
     }
   | {
       game: 'bombgrid';
@@ -277,23 +271,21 @@ export type PartyGameMsg =
     }
   | {
       game: 'bombgrid';
-      k: 'flip_req';
+      k: 'step_req';
       gameId: string;
       seq: number;
       slot: PartySlot;
       cell: number;
-      actorHasBomb: boolean;
       senderName: string;
     }
   | {
       game: 'bombgrid';
-      k: 'flip_res';
+      k: 'step_res';
       gameId: string;
       seq: number;
       actorSlot: PartySlot;
       cell: number;
-      hitOpponentBomb: boolean;
-      hitOwnBomb: boolean;
+      isMine: boolean;
       responderSlot: PartySlot;
     }
   | {
@@ -406,11 +398,41 @@ export type PartyGameMsg =
     }
   | {
       game: 'pillowduel';
+      k: 'hit_confirm';
+      gameId: string;
+      round: number;
+      hitId: string;
+      attackerSlot: PartySlot;
+      defenderSlot: PartySlot;
+      attackerSkin?: PillowSkinId;
+      moveKind: PillowDuelMoveKind;
+      damage: number;
+      newHp: number;
+      newEnergy: number;
+      brokeGuard: boolean;
+      antiAir?: boolean;
+      hitX: number;
+      hitY: number;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'dodge';
+      gameId: string;
+      round: number;
+      hitId?: string;
+      defenderSlot: PartySlot;
+      dodgeDir: 1 | -1;
+      x: number;
+      y: number;
+    }
+  | {
+      game: 'pillowduel';
       k: 'parry';
       gameId: string;
       round: number;
       hitId: string;
       defenderSlot: PartySlot;
+      specialParry?: boolean;
       reflectedProj?: {
         id: string;
         kind?: 'slipper' | 'mini_pillow';
@@ -428,6 +450,7 @@ export type PartyGameMsg =
       round: number;
       hitId: string;
       defenderSlot: PartySlot;
+      reason?: string;
     }
   | {
       game: 'pillowduel';
@@ -782,6 +805,7 @@ export interface PillowStatePacket {
   item: PillowDuelItemKind | null;
   itemCharges: number;
   pillowSkin?: PillowSkinId;
+  invulnMs?: number;
   seq: number;
 }
 

@@ -167,6 +167,7 @@ interface Fighter {
   parryFlash: number;
   lastRemoteSeq: number;
   invulnTimer: number;
+  invulnUntilMs: number;
   comboHitsTaken: number;
   squashTimer: number;
   squashKind: 'none' | 'takeoff' | 'land';
@@ -174,8 +175,16 @@ interface Fighter {
   airSlamLanded: boolean;
   airSlamRecoverTimer: number;
   wallBouncedThisHurt: boolean;
+  heavyCooldown: number;
+  heavyBufferedUntilMs: number;
+  heavyReadyFlash: number;
   miniThrowCooldown: number;
   miniThrowShake: number;
+  dodgeDir: 1 | -1;
+  dodgeTriggeredAt: number;
+  airJumpsLeft: number;
+  hpSyncLockUntilMs: number;
+  specialWarnPlayed: boolean;
   pillowSkin: PillowSkinId;
 }
 
@@ -263,7 +272,16 @@ const MAX_HP = 100;
 const MAX_ENERGY = 100;
 const ROUND_TIME_SEC = 60;
 const PARRY_WINDOW_MS = 170;
-const WAKEUP_INVULN_SEC = 0.42;
+const SPECIAL_PARRY_WINDOW_MS = 120;
+const SPECIAL_DODGE_WINDOW_MS = 150;
+const MAX_INVULN_SEC = 0.5;
+const WAKEUP_INVULN_SEC = 0.36;
+const DODGE_INVULN_SEC = 0.22;
+const DODGE_DUR = 0.22;
+const DODGE_SPEED = 560;
+const HEAVY_COOLDOWN_SEC = 1.0;
+const HEAVY_BUFFER_WINDOW_SEC = 0.14;
+const LIGHT_HIT_HEAVY_CD_REFUND_SEC = 0.15;
 
 const LIGHT_STARTUP = 0.085;
 const LIGHT_ACTIVE = 0.12;
@@ -293,9 +311,9 @@ const MINI_THROW_COOLDOWN = 4.0;
 const MINI_THROW_STARTUP = 0.18;
 const MINI_THROW_TOTAL = 0.44;
 
-const SPECIAL_STARTUP = 0.22;
-const SPECIAL_ACTIVE = 0.16;
-const SPECIAL_TOTAL = 0.62;
+const SPECIAL_STARTUP = 0.45;
+const SPECIAL_ACTIVE = 0.18;
+const SPECIAL_TOTAL = 0.9;
 
 const LIGHT_WORDS = ['POOF!', 'FLUFF!', 'BOP!'];
 const HEAVY_WORDS = ['BONK!', 'WHAM!', 'BOOF!'];
@@ -347,6 +365,7 @@ function makeFighter(
     parryFlash: 0,
     lastRemoteSeq: 0,
     invulnTimer: 0,
+    invulnUntilMs: 0,
     comboHitsTaken: 0,
     squashTimer: 0,
     squashKind: 'none',
@@ -354,8 +373,16 @@ function makeFighter(
     airSlamLanded: false,
     airSlamRecoverTimer: 0,
     wallBouncedThisHurt: false,
+    heavyCooldown: 0,
+    heavyBufferedUntilMs: 0,
+    heavyReadyFlash: 0,
     miniThrowCooldown: 0,
     miniThrowShake: 0,
+    dodgeDir: slot === 'host' ? 1 : -1,
+    dodgeTriggeredAt: 0,
+    airJumpsLeft: 1,
+    hpSyncLockUntilMs: 0,
+    specialWarnPlayed: false,
     pillowSkin,
   };
 }
@@ -399,6 +426,8 @@ export class PillowDuelGame {
   private btnJump: HTMLButtonElement;
   private btnLight: HTMLButtonElement;
   private btnHeavy: HTMLButtonElement;
+  private btnHeavyCdMask: HTMLSpanElement;
+  private btnHeavyCdNum: HTMLSpanElement;
   private btnGuard: HTMLButtonElement;
   private btnSpecial: HTMLButtonElement;
   private btnThrow: HTMLButtonElement;
@@ -596,6 +625,8 @@ export class PillowDuelGame {
                 <button type="button" class="pd-act-btn heavy" id="pd-btn-heavy">
                   <span class="pd-btn-ico">💥</span>
                   <span class="pd-btn-lbl">${PARTY_TEXT.pdHeavy()}</span>
+                  <span class="pd-heavy-cd-mask" id="pd-heavy-cd-mask"></span>
+                  <span class="pd-heavy-cd-num" id="pd-heavy-cd-num"></span>
                 </button>
               </div>
               <div class="pd-act-row bottom">
@@ -651,6 +682,8 @@ export class PillowDuelGame {
     this.btnJump = this.overlay.querySelector('#pd-btn-jump')!;
     this.btnLight = this.overlay.querySelector('#pd-btn-light')!;
     this.btnHeavy = this.overlay.querySelector('#pd-btn-heavy')!;
+    this.btnHeavyCdMask = this.overlay.querySelector('#pd-heavy-cd-mask')!;
+    this.btnHeavyCdNum = this.overlay.querySelector('#pd-heavy-cd-num')!;
     this.btnGuard = this.overlay.querySelector('#pd-btn-guard')!;
     this.btnSpecial = this.overlay.querySelector('#pd-btn-special')!;
     this.btnThrow = this.overlay.querySelector('#pd-btn-throw')!;
@@ -1351,6 +1384,17 @@ export class PillowDuelGame {
   private handleDirTap(dir: -1 | 1): void {
     if (this.phase !== 'fighting') return;
     const now = performance.now();
+    const f = this.getLocalFighter();
+    // Reverse-order Just Dodge: pressing Direction right after tapping Guard (<=120ms) during imminent threat!
+    if (
+      this.inputGuard &&
+      now - f.guardPressedAt <= 120 &&
+      (this.canAct(f) || f.state === 'dash') &&
+      this.isSpecialThreatImminent(f, now)
+    ) {
+      this.performJustDodge(f, dir, undefined, true);
+      return;
+    }
     if (dir === -1) {
       if (now - this.lastTapLeftAt <= DOUBLE_TAP_MS) {
         this.triggerDash(-1);
@@ -1370,6 +1414,182 @@ export class PillowDuelGame {
 
   private canAct(f: Fighter): boolean {
     return f.state === 'idle' || f.state === 'walk' || f.state === 'jump' || f.state === 'guard';
+  }
+
+  private getRttGraceMs(): number {
+    if (!this.isOnlineMatch()) return 0;
+    const rtt = this.hooks.getNetworkDiagnostics?.()?.pingMs;
+    if (typeof rtt !== 'number' || !Number.isFinite(rtt) || rtt <= 0) return 35;
+    return clamp(Math.round(rtt * 0.35), 15, 80);
+  }
+
+  private grantInvuln(f: Fighter, durSec: number, nowMs = performance.now()): void {
+    const capped = clamp(durSec, 0, MAX_INVULN_SEC);
+    if (capped <= 0) return;
+    f.invulnTimer = clamp(Math.max(f.invulnTimer, capped), 0, MAX_INVULN_SEC);
+    const maxDeadline = nowMs + MAX_INVULN_SEC * 1000;
+    f.invulnUntilMs = Math.min(maxDeadline, Math.max(f.invulnUntilMs, nowMs + capped * 1000));
+  }
+
+  private clearInvuln(f: Fighter): void {
+    f.invulnTimer = 0;
+    f.invulnUntilMs = 0;
+  }
+
+  private isInvulnerable(f: Fighter, nowMs = performance.now()): boolean {
+    if (f.invulnTimer <= 0) return false;
+    if (f.invulnUntilMs > 0 && nowMs >= f.invulnUntilMs) {
+      f.invulnTimer = 0;
+      f.invulnUntilMs = 0;
+      return false;
+    }
+    return true;
+  }
+
+  private isSpecialThreatImminent(def: Fighter, nowMs = performance.now()): boolean {
+    const opp = this.getOpponentOf(def);
+    const graceSec = this.getRttGraceMs() / 1000;
+    const dodgeSec = SPECIAL_DODGE_WINDOW_MS / 1000 + graceSec;
+
+    // 1) Opponent winding up special in the final 150ms (+RTT grace) before release
+    if (opp.state === 'special' && opp.stateTime >= Math.max(0.08, SPECIAL_STARTUP - dodgeSec) && opp.stateTime <= SPECIAL_STARTUP + 0.14) {
+      if (Math.abs(opp.x - def.x) < 420) return true;
+    }
+
+    // 2) Enemy special projectile about to collide within 150ms (+RTT grace)
+    for (const p of this.projectiles) {
+      if (p.hitDone || p.owner === def.slot) continue;
+      if (p.kind !== 'tornado' && p.kind !== 'cannon') continue;
+      const distX = def.x - p.x;
+      const movingToward = (p.vx > 0 && distX >= -40) || (p.vx < 0 && distX <= 40);
+      if (!movingToward) continue;
+      const speed = Math.max(120, Math.abs(p.vx));
+      const tti = Math.max(0, (Math.abs(distX) - 52) / speed);
+      if (tti <= dodgeSec + 0.04 && Math.abs(def.y - 46 - p.y) < 110) {
+        return true;
+      }
+    }
+
+    // 3) Close-range heavy / air_slam about to connect within dodge window
+    if (opp.state === 'heavy' && !opp.hitConfirmedThisSwing) {
+      const timeToHit = HEAVY_STARTUP - opp.stateTime;
+      if (timeToHit >= -0.06 && timeToHit <= dodgeSec && Math.abs(opp.x - def.x) < 175) {
+        return true;
+      }
+    } else if (opp.state === 'air_slam' && !opp.hitConfirmedThisSwing && Math.abs(opp.x - def.x) < 165 && opp.y > def.y - 165) {
+      return true;
+    }
+    void nowMs;
+    return false;
+  }
+
+  private performJustDodge(f: Fighter, dir: 1 | -1, hitId?: string, broadcast = true): void {
+    const nowMs = performance.now();
+    f.state = 'dodge';
+    f.stateTime = 0;
+    f.dodgeDir = dir;
+    f.dodgeTriggeredAt = nowMs;
+    f.vx = dir * DODGE_SPEED;
+    if (f.y < GROUND_Y - 6) {
+      f.vy = Math.min(f.vy, -190);
+    }
+    this.grantInvuln(f, DODGE_INVULN_SEC, nowMs);
+
+    // Reward Just Dodge: immediately reset heavy CD & grant bonus energy!
+    const hadCd = f.heavyCooldown > 0.02;
+    f.heavyCooldown = 0;
+    f.heavyBufferedUntilMs = 0;
+    f.heavyReadyFlash = hadCd ? 0.55 : 0.35;
+    f.energy = Math.min(MAX_ENERGY, f.energy + 16);
+    if (f.slot === this.getMySlot()) {
+      this.triggerHeavyReadyHighlight();
+    }
+
+    // Crisp ~90ms hitstop/freeze feel + ghost afterimages + popup + crisp chime!
+    this.hitStopMs = Math.max(this.hitStopMs, 90);
+    this.shakeAmp = Math.max(this.shakeAmp, 3.8);
+    this.hooks.onPlayComboChord?.(4);
+    this.hooks.onPlayPillowWhoosh?.(false);
+    for (let i = 0; i < 3; i++) {
+      this.spawnCyberAfterimage(f.x - dir * i * 16, f.y - 54, dir * 0.14, 48, 72);
+    }
+    this.spawnPuffBurst(f.x, f.y - 36, 10, '#88f4ff');
+    this.particles.push({
+      x: f.x,
+      y: f.y - 52,
+      vx: 0,
+      vy: 0,
+      rot: 0,
+      vrot: 0,
+      swayPhase: 0,
+      life: 0,
+      maxLife: 0.3,
+      size: 18,
+      color: '#7efcff',
+      kind: 'ring',
+    });
+    this.spawnPopup(f.x, f.y - 104, 'DODGE!', '#8cfaff', '#105c7a', 1.24);
+    this.syncActionButtonsUI();
+
+    if (broadcast && this.isOnlineMatch() && f.slot === this.getMySlot()) {
+      this.hooks.sendPacket({
+        game: 'pillowduel',
+        k: 'dodge',
+        gameId: this.gameId,
+        round: this.round,
+        hitId,
+        defenderSlot: f.slot,
+        dodgeDir: dir,
+        x: Math.round(f.x),
+        y: Math.round(f.y),
+      });
+      this.sendLocalStateNow();
+    }
+  }
+
+  private refundHeavyCdOnLightHit(atk: Fighter): void {
+    if (atk.heavyCooldown <= 0) return;
+    const nextCd = Math.max(0, atk.heavyCooldown - LIGHT_HIT_HEAVY_CD_REFUND_SEC);
+    atk.heavyCooldown = nextCd;
+    if (nextCd <= 0.001) {
+      atk.heavyCooldown = 0;
+      atk.heavyReadyFlash = 0.42;
+      if (atk.slot === this.getMySlot()) {
+        this.triggerHeavyReadyHighlight();
+      }
+    }
+    this.syncActionButtonsUI();
+  }
+
+  private triggerHeavyReadyHighlight(): void {
+    this.btnHeavy.classList.remove('cd-ready-flash');
+    void this.btnHeavy.offsetWidth;
+    this.btnHeavy.classList.add('cd-ready-flash');
+  }
+
+  private sendLocalStateNow(): void {
+    if (!this.isOnlineMatch() || !this.hooks.sendPillowState || !this.gameId) return;
+    const local = this.getLocalFighter();
+    this.lastStateSentAt = performance.now();
+    this.hooks.sendPillowState({
+      gameId: this.gameId,
+      slot: local.slot,
+      round: this.round,
+      x: Math.round(local.x * 10) / 10,
+      y: Math.round(local.y * 10) / 10,
+      vx: Math.round(local.vx),
+      vy: Math.round(local.vy),
+      facing: local.facing,
+      state: local.state,
+      stateTime: Math.round(local.stateTime * 1000) / 1000,
+      hp: Math.round(local.hp),
+      energy: Math.round(local.energy),
+      item: local.item,
+      itemCharges: local.itemCharges,
+      pillowSkin: local.pillowSkin,
+      invulnMs: Math.max(0, Math.round(local.invulnTimer * 1000)),
+      seq: this.stateSendSeq++,
+    });
   }
 
   private getOpponentOf(f: Fighter): Fighter {
@@ -1408,7 +1628,35 @@ export class PillowDuelGame {
   private triggerJump(fighter?: Fighter): void {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
-    if (f.y < GROUND_Y - 2) return;
+
+    // Mid-air double jump / air-evade reposition (great for dodging specials!)
+    if (f.y < GROUND_Y - 2) {
+      if (f.airJumpsLeft > 0 && (f.state === 'jump' || f.state === 'dash')) {
+        const opp = this.getOpponentOf(f);
+        const isThreat = this.isSpecialThreatImminent(f);
+        f.airJumpsLeft -= 1;
+        const moveDir: 1 | -1 = !fighter
+          ? this.inputLeft
+            ? -1
+            : this.inputRight
+              ? 1
+              : (-f.facing as 1 | -1)
+          : (-f.facing as 1 | -1);
+        f.vy = JUMP_VY * 0.86;
+        f.vx = moveDir * MOVE_SPEED * 1.28;
+        f.squashKind = 'takeoff';
+        f.squashTimer = 0.16;
+        this.hooks.onPlayPillowJump?.();
+        this.spawnPuffBurst(f.x, f.y - 6, 8, '#d9f4ff');
+        if (isThreat) {
+          this.performJustDodge(f, moveDir, undefined, !fighter);
+        } else {
+          this.updateAutoFacing(f, opp, true);
+        }
+      }
+      return;
+    }
+
     if (!this.canAct(f) && f.state !== 'dash') return;
     const opp = this.getOpponentOf(f);
     this.updateAutoFacing(f, opp, true);
@@ -1421,6 +1669,7 @@ export class PillowDuelGame {
     f.vy = JUMP_VY;
     f.state = 'jump';
     f.stateTime = 0;
+    f.airJumpsLeft = 1;
     f.squashKind = 'takeoff';
     f.squashTimer = 0.18;
     this.hooks.onPlayPillowJump?.();
@@ -1428,6 +1677,9 @@ export class PillowDuelGame {
   }
 
   private triggerAirSlam(f: Fighter): void {
+    this.clearInvuln(f);
+    f.heavyCooldown = HEAVY_COOLDOWN_SEC;
+    f.heavyBufferedUntilMs = 0;
     const opp = this.getOpponentOf(f);
     this.updateAutoFacing(f, opp, true);
     const usingGiant = f.item === 'giant_pillow' && f.itemCharges > 0;
@@ -1450,6 +1702,9 @@ export class PillowDuelGame {
   }
 
   private triggerUppercut(f: Fighter): void {
+    this.clearInvuln(f);
+    f.heavyCooldown = HEAVY_COOLDOWN_SEC;
+    f.heavyBufferedUntilMs = 0;
     const opp = this.getOpponentOf(f);
     this.updateAutoFacing(f, opp, true);
     const usingGiant = f.item === 'giant_pillow' && f.itemCharges > 0;
@@ -1500,6 +1755,7 @@ export class PillowDuelGame {
 
     if (!this.canAct(f) && f.state !== 'dash') return;
 
+    this.clearInvuln(f);
     const opp = this.getOpponentOf(f);
     this.updateAutoFacing(f, opp, true);
 
@@ -1524,10 +1780,29 @@ export class PillowDuelGame {
     this.syncActionButtonsUI();
   }
 
-  private triggerHeavy(fighter?: Fighter): void {
+  private triggerHeavy(fighter?: Fighter, fromBuffer = false): void {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
-    if (!this.canAct(f) && f.state !== 'dash') return;
+
+    // Shared 1.0s Heavy Cooldown across ground heavy, air_slam, and uppercut!
+    if (f.heavyCooldown > 0.005) {
+      if (!fighter && !fromBuffer) {
+        if (f.heavyCooldown <= HEAVY_BUFFER_WINDOW_SEC) {
+          // Input buffer only within final <= 0.14s of cooldown
+          f.heavyBufferedUntilMs = performance.now() + 180;
+        } else {
+          this.hooks.onPlayPop(260);
+        }
+      }
+      return;
+    }
+
+    if (!this.canAct(f) && f.state !== 'dash') {
+      if (!fighter && !fromBuffer) {
+        f.heavyBufferedUntilMs = performance.now() + 120;
+      }
+      return;
+    }
 
     const opp = this.getOpponentOf(f);
     this.updateAutoFacing(f, opp, true);
@@ -1548,6 +1823,10 @@ export class PillowDuelGame {
       return;
     }
 
+    this.clearInvuln(f);
+    f.heavyCooldown = HEAVY_COOLDOWN_SEC;
+    f.heavyBufferedUntilMs = 0;
+
     const usingGiant = f.item === 'giant_pillow' && f.itemCharges > 0;
     f.state = 'heavy';
     f.stateTime = 0;
@@ -1564,7 +1843,20 @@ export class PillowDuelGame {
   private setGuardHeld(held: boolean): void {
     const f = this.getLocalFighter();
     if (held && !this.inputGuard) {
-      f.guardPressedAt = performance.now();
+      const now = performance.now();
+      f.guardPressedAt = now;
+      // Just Dodge (zero new buttons): Direction + Guard during imminent special/heavy threat!
+      const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
+      if (
+        this.phase === 'fighting' &&
+        moveDir !== 0 &&
+        (this.canAct(f) || f.state === 'dash') &&
+        this.isSpecialThreatImminent(f, now)
+      ) {
+        this.inputGuard = true;
+        this.performJustDodge(f, moveDir as 1 | -1, undefined, true);
+        return;
+      }
     }
     this.inputGuard = held;
     if (!held && f.state === 'guard') {
@@ -1579,18 +1871,22 @@ export class PillowDuelGame {
     if (f.energy < MAX_ENERGY) return;
     if (!this.canAct(f) && f.state !== 'dash') return;
 
+    this.clearInvuln(f);
     this.updateAutoFacing(f, this.getOpponentOf(f), true);
     f.energy = 0;
     f.state = 'special';
     f.stateTime = 0;
     f.hitConfirmedThisSwing = false;
+    f.specialWarnPlayed = true;
     f.vx = 0;
+    // Clear 0.45s telegraph sound & visual cue before projectile release!
+    this.hooks.onPlayEnergyCharge?.();
     this.hooks.onPlayPillowSpecial?.();
 
     const kind: 'tornado' | 'cannon' = f.character === 'lin' ? 'tornado' : 'cannon';
     this.specialBannerText =
       kind === 'tornado' ? PARTY_TEXT.pdSpecialTornado() : PARTY_TEXT.pdSpecialCannon();
-    this.specialBannerTimer = 1.05;
+    this.specialBannerTimer = 1.15;
     this.spawnFeathers(f.x, f.y - 54, 18, true);
     this.syncActionButtonsUI();
   }
@@ -1735,6 +2031,7 @@ export class PillowDuelGame {
       f.hitConfirmedThisSwing = false;
       f.swingHeavyGiant = false;
       f.invulnTimer = 0;
+      f.invulnUntilMs = 0;
       f.comboHitsTaken = 0;
       f.squashTimer = 0;
       f.squashKind = 'none';
@@ -1742,8 +2039,16 @@ export class PillowDuelGame {
       f.airSlamLanded = false;
       f.airSlamRecoverTimer = 0;
       f.wallBouncedThisHurt = false;
+      f.heavyCooldown = 0;
+      f.heavyBufferedUntilMs = 0;
+      f.heavyReadyFlash = 0;
       f.miniThrowCooldown = 0;
       f.miniThrowShake = 0;
+      f.dodgeDir = f.slot === 'host' ? 1 : -1;
+      f.dodgeTriggeredAt = 0;
+      f.airJumpsLeft = 1;
+      f.hpSyncLockUntilMs = 0;
+      f.specialWarnPlayed = false;
     };
     resetFighter(this.hostFighter);
     resetFighter(this.guestFighter);
@@ -1823,6 +2128,10 @@ export class PillowDuelGame {
 
     this.hostFighter.miniThrowCooldown = 0;
     this.guestFighter.miniThrowCooldown = 0;
+    this.hostFighter.heavyCooldown = 0;
+    this.guestFighter.heavyCooldown = 0;
+    this.clearInvuln(this.hostFighter);
+    this.clearInvuln(this.guestFighter);
     this.syncBarsUI();
     this.syncActionButtonsUI();
 
@@ -2108,6 +2417,104 @@ export class PillowDuelGame {
         this.handleIncomingHitOnLocal(msg);
         break;
       }
+      case 'hit_confirm': {
+        if (msg.gameId !== this.gameId || msg.round !== this.round) return;
+        if (msg.attackerSlot !== this.getMySlot()) return;
+        const atk = this.getLocalFighter();
+        const def = this.getOpponentFighter();
+        const atkSkin = isValidPillowSkin(msg.attackerSkin) ? msg.attackerSkin : atk.pillowSkin;
+        const skinMeta = PILLOW_SKIN_META[atkSkin] ?? PILLOW_SKIN_META.cloud;
+        const isBig =
+          msg.moveKind === 'heavy' ||
+          msg.moveKind === 'air_slam' ||
+          msg.moveKind === 'uppercut' ||
+          msg.moveKind === 'giant' ||
+          msg.moveKind === 'special';
+
+        // Authoritatively sync defender's confirmed HP & prevent stale state packets from reverting it!
+        def.hp = clamp(msg.newHp, 0, MAX_HP);
+        def.energy = clamp(msg.newEnergy, 0, MAX_ENERGY);
+        def.hurtFlash = 0.26;
+        def.hpSyncLockUntilMs = performance.now() + 260;
+
+        // Reward light attack landing with -0.15s heavy CD refund
+        if (msg.moveKind === 'light') {
+          this.refundHeavyCdOnLightHit(atk);
+        }
+
+        // Now emit authoritative hitstop, shake, sound, particles, and FLUFF!/BOP!/BONK! popup!
+        this.hitStopMs = isBig || msg.brokeGuard ? 70 : 50;
+        this.shakeAmp =
+          msg.moveKind === 'giant' || msg.moveKind === 'special'
+            ? 8.5
+            : msg.moveKind === 'uppercut' && msg.antiAir
+              ? 7.5
+              : isBig
+                ? 6
+                : 3.2;
+        this.hooks.onPlayPillowHit?.(
+          msg.moveKind === 'slipper' || msg.moveKind === 'mini_pillow'
+            ? 'light'
+            : msg.moveKind === 'air_slam' || msg.moveKind === 'uppercut'
+              ? 'heavy'
+              : msg.moveKind
+        );
+        if (msg.brokeGuard) {
+          this.hooks.onPlayEnergyBreak?.();
+        }
+        const particleCount =
+          msg.moveKind === 'giant' ? 32 : msg.moveKind === 'special' ? 24 : isBig ? 18 : 10;
+        this.spawnSkinParticles(msg.hitX, msg.hitY, particleCount, atkSkin, isBig || msg.brokeGuard);
+        const word = msg.brokeGuard
+          ? msg.moveKind === 'air_slam'
+            ? PARTY_TEXT.pdAirSlamPop()
+            : PARTY_TEXT.pdGuardBreakPop()
+          : msg.antiAir && msg.moveKind === 'uppercut'
+            ? PARTY_TEXT.pdAntiAirPop()
+            : msg.moveKind === 'uppercut'
+              ? UPPERCUT_WORDS[Math.floor(Math.random() * UPPERCUT_WORDS.length)]
+              : msg.moveKind === 'giant'
+                ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
+                : msg.moveKind === 'air_slam'
+                  ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
+                  : msg.moveKind === 'slipper'
+                    ? 'BONK!'
+                    : msg.moveKind === 'mini_pillow'
+                      ? msg.damage >= 12
+                        ? 'BONK!'
+                        : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
+                      : isBig
+                        ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                        : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+        this.spawnPopup(
+          msg.hitX,
+          msg.hitY - 26,
+          word,
+          isBig || msg.brokeGuard ? skinMeta.popupBigFill : skinMeta.popupFill,
+          isBig || msg.brokeGuard ? skinMeta.popupBigStroke : skinMeta.popupStroke,
+          isBig || msg.brokeGuard ? 1.22 : 0.96
+        );
+        this.syncBarsUI();
+        break;
+      }
+      case 'dodge': {
+        if (msg.gameId !== this.gameId || msg.round !== this.round) return;
+        if (msg.defenderSlot === this.getMySlot()) return;
+        const defender = this.getOpponentFighter();
+        defender.state = 'dodge';
+        defender.stateTime = 0;
+        defender.dodgeDir = msg.dodgeDir;
+        this.grantInvuln(defender, DODGE_INVULN_SEC);
+        this.hitStopMs = Math.max(this.hitStopMs, 85);
+        this.hooks.onPlayComboChord?.(4);
+        this.hooks.onPlayPillowWhoosh?.(false);
+        for (let i = 0; i < 3; i++) {
+          this.spawnCyberAfterimage(msg.x - msg.dodgeDir * i * 16, msg.y - 54, msg.dodgeDir * 0.14, 48, 72);
+        }
+        this.spawnPuffBurst(msg.x, msg.y - 36, 10, '#88f4ff');
+        this.spawnPopup(msg.x, msg.y - 104, 'DODGE!', '#8cfaff', '#105c7a', 1.24);
+        break;
+      }
       case 'parry': {
         if (msg.gameId !== this.gameId || msg.round !== this.round) return;
         if (msg.defenderSlot === this.getMySlot()) return;
@@ -2115,16 +2522,17 @@ export class PillowDuelGame {
         const defender = this.getOpponentFighter();
         defender.parryFlash = 0.45;
         this.hooks.onPlayPillowParry?.();
-        this.hitStopMs = 70;
-        this.shakeAmp = 6;
+        this.hitStopMs = msg.specialParry ? 95 : 70;
+        this.shakeAmp = msg.specialParry ? 8 : 6;
         this.spawnParryEffect(defender.x, defender.y - 54, defender.pillowSkin);
-        // Push local melee attacker back if close
-        if (!msg.reflectedProj && Math.abs(local.x - defender.x) < 200) {
+        // Push local attacker back strongly on special parry or close melee parry
+        if (msg.specialParry || (!msg.reflectedProj && Math.abs(local.x - defender.x) < 220)) {
           const pushDir = local.x < defender.x ? -1 : 1;
-          local.vx = pushDir * 320;
+          local.vx = pushDir * (msg.specialParry ? 440 : 320);
+          local.vy = msg.specialParry ? -220 : local.vy;
           local.state = 'hurt';
           local.stateTime = 0;
-          local.stunDur = 0.36;
+          local.stunDur = msg.specialParry ? 0.62 : 0.36;
         }
         if (msg.reflectedProj) {
           const r = msg.reflectedProj;
@@ -2148,9 +2556,11 @@ export class PillowDuelGame {
       }
       case 'blocked': {
         if (msg.gameId !== this.gameId || msg.round !== this.round) return;
-        const defender = msg.defenderSlot === 'host' ? this.hostFighter : this.guestFighter;
-        this.hooks.onPlayEnergyBlock?.();
-        this.spawnPopup(defender.x, defender.y - 98, 'BOING!', '#7fd6ff', '#1b4766', 0.95);
+        const defender = msg.defenderSlot === this.getMySlot() ? this.getLocalFighter() : this.getOpponentFighter();
+        if (msg.reason === 'normal_guard' || !msg.reason) {
+          this.hooks.onPlayEnergyBlock?.();
+          this.spawnPopup(defender.x, defender.y - 98, 'BOING!', '#7fd6ff', '#1b4766', 0.95);
+        }
         break;
       }
       case 'round_end': {
@@ -2209,6 +2619,7 @@ export class PillowDuelGame {
     if (pkt.seq < remote.lastRemoteSeq && remote.lastRemoteSeq - pkt.seq < 200) return;
     remote.lastRemoteSeq = pkt.seq;
 
+    const prevState = remote.state;
     remote.targetX = clamp(pkt.x, LEFT_WALL, RIGHT_WALL);
     remote.targetY = clamp(pkt.y, 60, GROUND_Y);
     remote.vx = pkt.vx;
@@ -2216,10 +2627,26 @@ export class PillowDuelGame {
     remote.facing = pkt.facing;
     remote.state = pkt.state;
     remote.stateTime = pkt.stateTime;
-    remote.hp = clamp(pkt.hp, 0, MAX_HP);
+
+    // Prevent stale in-flight state packets from temporarily reverting freshly confirmed hit_confirm HP!
+    const incomingHp = clamp(pkt.hp, 0, MAX_HP);
+    if (performance.now() < remote.hpSyncLockUntilMs) {
+      remote.hp = Math.min(remote.hp, incomingHp);
+    } else {
+      remote.hp = incomingHp;
+    }
     remote.energy = clamp(pkt.energy, 0, MAX_ENERGY);
     remote.item = pkt.item;
     remote.itemCharges = pkt.itemCharges;
+    if (typeof pkt.invulnMs === 'number') {
+      const sec = clamp(pkt.invulnMs / 1000, 0, MAX_INVULN_SEC);
+      remote.invulnTimer = sec;
+      remote.invulnUntilMs = sec > 0 ? performance.now() + sec * 1000 : 0;
+    }
+    if (pkt.state === 'special' && prevState !== 'special') {
+      // Play clear telegraph cue when remote opponent begins 0.45s special charge!
+      this.hooks.onPlayEnergyCharge?.();
+    }
     if (isValidPillowSkin(pkt.pillowSkin)) {
       remote.pillowSkin = pkt.pillowSkin;
       this.remotePillowSkin = pkt.pillowSkin;
@@ -2242,21 +2669,84 @@ export class PillowDuelGame {
     msg: Extract<PartyGameMsg, { game: 'pillowduel'; k: 'hit' }>
   ): void {
     const local = this.getLocalFighter();
-    if (local.invulnTimer > 0) return;
     const now = performance.now();
-    const inParryWindow =
-      (local.state === 'guard' || this.inputGuard) && now - local.guardPressedAt <= PARRY_WINDOW_MS + 40;
+    const logBlocked = (damageBlockedReason: string) => {
+      console.debug('[PillowDuel] damageBlockedReason:', damageBlockedReason, {
+        hitId: msg.hitId,
+        moveKind: msg.moveKind,
+        state: local.state,
+        invulnTimer: Number(local.invulnTimer.toFixed(3)),
+        hp: local.hp,
+      });
+    };
+
+    if (this.phase !== 'fighting') {
+      logBlocked('phase_not_fighting');
+      return;
+    }
+    if (local.state === 'ko') {
+      logBlocked('already_ko');
+      return;
+    }
+
+    const rttGraceMs = this.getRttGraceMs();
+
+    // 1. Check active invulnerability (strictly bounded by MAX_INVULN_SEC & wall-clock deadline)
+    if (this.isInvulnerable(local, now)) {
+      const reason = local.state === 'dodge' ? 'just_dodge_invuln' : 'invuln_active';
+      logBlocked(reason);
+      this.hooks.sendPacket({
+        game: 'pillowduel',
+        k: 'blocked',
+        gameId: this.gameId,
+        round: this.round,
+        hitId: msg.hitId,
+        defenderSlot: local.slot,
+        reason,
+      });
+      return;
+    }
+
+    // 2. Check Just Dodge (Direction + Guard pressed within 150ms + RTT grace)
+    const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
+    const guardAgeMs = now - local.guardPressedAt;
+    const isSpecialHit = msg.moveKind === 'special';
+    const dodgeWindowMs = SPECIAL_DODGE_WINDOW_MS + rttGraceMs;
+    const inDodgeWindow =
+      (isSpecialHit || msg.moveKind === 'heavy' || msg.moveKind === 'air_slam' || msg.moveKind === 'giant') &&
+      moveDir !== 0 &&
+      (local.state === 'guard' || this.inputGuard) &&
+      guardAgeMs <= dodgeWindowMs;
+
+    if (inDodgeWindow) {
+      logBlocked('just_dodge');
+      if (msg.projId) {
+        const existing = this.projectiles.find((p) => p.id === msg.projId);
+        if (existing) existing.hitDone = true;
+      }
+      this.performJustDodge(local, moveDir as 1 | -1, msg.hitId, true);
+      return;
+    }
+
+    // 3. Check Perfect Parry: Special requires tight 120ms (+RTT grace) timing; normal moves use 170ms (+RTT grace)
+    const parryLimitMs = (isSpecialHit ? SPECIAL_PARRY_WINDOW_MS : PARRY_WINDOW_MS) + rttGraceMs;
+    const inParryWindow = (local.state === 'guard' || this.inputGuard) && guardAgeMs <= parryLimitMs;
 
     if (inParryWindow) {
-      // PERFECT PARRY!
+      logBlocked('perfect_parry');
       local.state = 'parry';
       local.stateTime = 0;
       local.parryFlash = 0.45;
       local.energy = Math.min(MAX_ENERGY, local.energy + 28);
-      this.hitStopMs = 70;
-      this.shakeAmp = 6;
+      this.hitStopMs = isSpecialHit ? 95 : 70;
+      this.shakeAmp = isSpecialHit ? 8 : 6;
       this.hooks.onPlayPillowParry?.();
       this.spawnParryEffect(local.x, local.y - 54, local.pillowSkin);
+
+      if (msg.projId) {
+        const existing = this.projectiles.find((p) => p.id === msg.projId);
+        if (existing) existing.hitDone = true;
+      }
 
       let reflectedProj:
         | {
@@ -2270,10 +2760,6 @@ export class PillowDuelGame {
           }
         | undefined;
       if (msg.moveKind === 'slipper' || msg.moveKind === 'mini_pillow') {
-        if (msg.projId) {
-          const existing = this.projectiles.find((p) => p.id === msg.projId);
-          if (existing) existing.hitDone = true;
-        }
         const opp = this.getOpponentFighter();
         const dir: 1 | -1 = opp.x >= local.x ? 1 : -1;
         local.facing = dir;
@@ -2312,16 +2798,18 @@ export class PillowDuelGame {
         round: this.round,
         hitId: msg.hitId,
         defenderSlot: local.slot,
+        specialParry: isSpecialHit,
         reflectedProj,
       });
       this.syncActionButtonsUI();
       return;
     }
 
+    // 4. Normal Guard (cannot block Specials — holding Guard > 120ms gets guard-broken by Specials!)
     const holdingGuard = local.state === 'guard' || this.inputGuard;
     const isOverheadBypass = msg.moveKind === 'air_slam';
-    if (holdingGuard && !msg.guardBreak && !isOverheadBypass && msg.moveKind !== 'special') {
-      // Blocked cleanly
+    if (holdingGuard && !msg.guardBreak && !isOverheadBypass && !isSpecialHit) {
+      logBlocked('normal_guard');
       local.energy = Math.min(MAX_ENERGY, local.energy + 10);
       local.vx = msg.knockbackX * 0.45;
       this.hitStopMs = 45;
@@ -2335,18 +2823,20 @@ export class PillowDuelGame {
         round: this.round,
         hitId: msg.hitId,
         defenderSlot: local.slot,
+        reason: 'normal_guard',
       });
       return;
     }
 
-    // Apply damage
+    // 5. Authoritative damage settlement!
     let dmg = msg.damage;
     let brokeGuard = false;
-    if (holdingGuard && (msg.guardBreak || isOverheadBypass)) {
+    if (holdingGuard && isSpecialHit) {
+      dmg = msg.damage;
+      brokeGuard = true;
+    } else if (holdingGuard && (msg.guardBreak || isOverheadBypass)) {
       dmg = isOverheadBypass ? Math.round(msg.damage * 0.92) : Math.round(msg.damage * 0.65);
       brokeGuard = true;
-    } else if (holdingGuard && msg.moveKind === 'special') {
-      dmg = Math.max(6, Math.round(msg.damage * 0.28));
     }
 
     const oppSkin = isValidPillowSkin(msg.attackerSkin)
@@ -2363,6 +2853,27 @@ export class PillowDuelGame {
       oppSkin,
       !!msg.antiAir
     );
+
+    // Send authoritative hit_confirm back to attacker so BOTH screens show popup & HP drop identically!
+    this.hooks.sendPacket({
+      game: 'pillowduel',
+      k: 'hit_confirm',
+      gameId: this.gameId,
+      round: this.round,
+      hitId: msg.hitId,
+      attackerSlot: msg.attackerSlot,
+      defenderSlot: local.slot,
+      attackerSkin: oppSkin,
+      moveKind: msg.moveKind,
+      damage: dmg,
+      newHp: Math.round(local.hp),
+      newEnergy: Math.round(local.energy),
+      brokeGuard,
+      antiAir: !!msg.antiAir,
+      hitX: Math.round(local.x),
+      hitY: Math.round(local.y - 52),
+    });
+    this.sendLocalStateNow();
   }
 
   // === Main Loop ===
@@ -2414,23 +2925,46 @@ export class PillowDuelGame {
     // Particles & popups still animate gently during hitstop for luscious visual pop
     this.updateParticles(dt);
 
-    // Hit-stop simulation freeze (50~70ms)
+    // ALWAYS tick invulnTimer & cooldown timers with strict wall-clock deadline cap (never stuck during hitstop!)
+    for (const f of [this.hostFighter, this.guestFighter]) {
+      if (f.invulnTimer > 0) {
+        f.invulnTimer = clamp(f.invulnTimer - dt, 0, MAX_INVULN_SEC);
+        if (f.invulnUntilMs > 0 && nowMs >= f.invulnUntilMs) {
+          f.invulnTimer = 0;
+          f.invulnUntilMs = 0;
+        }
+      }
+      if (f.heavyCooldown > 0) {
+        const prevHeavyCd = f.heavyCooldown;
+        f.heavyCooldown = Math.max(0, f.heavyCooldown - dt);
+        if (prevHeavyCd > 0 && f.heavyCooldown <= 0) {
+          f.heavyReadyFlash = 0.42;
+          if (f.slot === this.getMySlot()) {
+            this.triggerHeavyReadyHighlight();
+          }
+        }
+      }
+      if (f.heavyReadyFlash > 0) f.heavyReadyFlash = Math.max(0, f.heavyReadyFlash - dt);
+      if (f.hurtFlash > 0) f.hurtFlash = Math.max(0, f.hurtFlash - dt);
+      if (f.parryFlash > 0) f.parryFlash = Math.max(0, f.parryFlash - dt);
+      if (f.miniThrowShake > 0) f.miniThrowShake = Math.max(0, f.miniThrowShake - dt);
+    }
+
+    // Hit-stop simulation freeze (50~90ms)
     if (this.hitStopMs > 0) {
       this.hitStopMs = Math.max(0, this.hitStopMs - dt * 1000);
+      this.syncBarsUI();
+      this.syncActionButtonsUI();
       return;
     }
 
-    // Smooth trailing HP bars
+    // Smooth trailing HP bars & squash timers
     for (const f of [this.hostFighter, this.guestFighter]) {
       if (f.trailHp > f.hp) {
         f.trailHp = Math.max(f.hp, f.trailHp - dt * 55);
       } else {
         f.trailHp = f.hp;
       }
-      if (f.hurtFlash > 0) f.hurtFlash = Math.max(0, f.hurtFlash - dt);
-      if (f.parryFlash > 0) f.parryFlash = Math.max(0, f.parryFlash - dt);
-      if (f.invulnTimer > 0) f.invulnTimer = Math.max(0, f.invulnTimer - dt);
-      if (f.miniThrowShake > 0) f.miniThrowShake = Math.max(0, f.miniThrowShake - dt);
       if (f.squashTimer > 0) {
         f.squashTimer = Math.max(0, f.squashTimer - dt);
         if (f.squashTimer <= 0) f.squashKind = 'none';
@@ -2481,9 +3015,20 @@ export class PillowDuelGame {
       return;
     }
 
-    // Local fighter control
+    // Local fighter control + buffered heavy execution (only within <=0.14s CD buffer)
     const local = this.getLocalFighter();
     const opp = this.getOpponentFighter();
+    if (
+      local.heavyBufferedUntilMs > 0 &&
+      nowMs <= local.heavyBufferedUntilMs &&
+      local.heavyCooldown <= 0.005 &&
+      (this.canAct(local) || local.state === 'dash')
+    ) {
+      local.heavyBufferedUntilMs = 0;
+      this.triggerHeavy(undefined, true);
+    } else if (local.heavyBufferedUntilMs > 0 && nowMs > local.heavyBufferedUntilMs) {
+      local.heavyBufferedUntilMs = 0;
+    }
     this.applyLocalControl(local, opp, dt);
     this.stepFighterPhysics(local, dt, true);
 
@@ -2609,6 +3154,7 @@ export class PillowDuelGame {
           item: local.item,
           itemCharges: local.itemCharges,
           pillowSkin: local.pillowSkin,
+          invulnMs: Math.max(0, Math.round(local.invulnTimer * 1000)),
           seq: this.stateSendSeq++,
         });
       }
@@ -2740,6 +3286,7 @@ export class PillowDuelGame {
     if (f.y >= GROUND_Y) {
       f.y = GROUND_Y;
       f.vy = 0;
+      f.airJumpsLeft = 1;
       if (wasAirborne) {
         // Trigger landing squash & elastic rebound!
         f.squashKind = 'land';
@@ -2811,6 +3358,16 @@ export class PillowDuelGame {
     if (f.state === 'dash' && f.stateTime >= DASH_DUR) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
+    } else if (f.state === 'dodge') {
+      f.vx *= Math.max(0, 1 - dt * 6);
+      if (Math.random() < Math.min(0.85, dt * 36)) {
+        this.spawnCyberAfterimage(f.x, f.y - 54, f.dodgeDir * 0.12, 42, 66);
+      }
+      if (f.stateTime >= DODGE_DUR) {
+        f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
+        f.stateTime = 0;
+        this.updateAutoFacing(f, this.getOpponentOf(f), true);
+      }
     } else if (f.state === 'light') {
       const dur = f.swingHeavyGiant ? GIANT_TOTAL : LIGHT_TOTAL;
       if (f.stateTime >= dur) {
@@ -2863,15 +3420,15 @@ export class PillowDuelGame {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
       f.wallBouncedThisHurt = false;
-      // Grant wakeup / recovery invulnerability (~0.42s) to prevent infinite corner traps
-      f.invulnTimer = Math.max(f.invulnTimer, WAKEUP_INVULN_SEC);
+      // Grant capped wakeup / recovery invulnerability (<= 0.5s hard cap)
+      this.grantInvuln(f, WAKEUP_INVULN_SEC);
       f.comboHitsTaken = 0;
       this.updateAutoFacing(f, this.getOpponentOf(f), true);
     } else if (f.state === 'guard_break' && f.stateTime >= f.stunDur) {
       f.state = 'idle';
       f.stateTime = 0;
       f.wallBouncedThisHurt = false;
-      f.invulnTimer = Math.max(f.invulnTimer, WAKEUP_INVULN_SEC);
+      this.grantInvuln(f, WAKEUP_INVULN_SEC);
       f.comboHitsTaken = 0;
       this.updateAutoFacing(f, this.getOpponentOf(f), true);
     }
@@ -2899,7 +3456,7 @@ export class PillowDuelGame {
 
     // Complete a queued AI Air Slam near the apex of its jump
     if (this.aiPendingAirSlam) {
-      if (ai.state === 'jump' && ai.y < GROUND_Y - 76 && (ai.vy > -180 || dist < 125)) {
+      if (ai.state === 'jump' && ai.heavyCooldown <= 0 && ai.y < GROUND_Y - 76 && (ai.vy > -180 || dist < 125)) {
         this.aiPendingAirSlam = false;
         this.triggerAirSlam(ai);
         return;
@@ -2911,13 +3468,14 @@ export class PillowDuelGame {
     // Low-frequency AI anti-air Uppercut when player jumps or dives in close!
     if (
       ai.y >= GROUND_Y - 4 &&
+      ai.heavyCooldown <= 0 &&
       this.canAct(ai) &&
       nowMs >= this.aiNextUppercutAt &&
       dist < 142 &&
       (player.state === 'air_slam' || (player.y < GROUND_Y - 46 && this.aiPlayerAirRecentSec > 0.35))
     ) {
-      this.aiNextUppercutAt = nowMs + 5500 + Math.random() * 3500;
-      if (Math.random() < (player.state === 'air_slam' ? 0.42 : 0.28)) {
+      this.aiNextUppercutAt = nowMs + 5800 + Math.random() * 3500;
+      if (Math.random() < (player.state === 'air_slam' ? 0.38 : 0.24)) {
         ai.facing = dirToPlayer;
         this.triggerUppercut(ai);
         return;
@@ -2981,14 +3539,15 @@ export class PillowDuelGame {
           dist >= 100 &&
           dist <= 230 &&
           ai.y >= GROUND_Y - 4 &&
+          ai.heavyCooldown <= 0 &&
           nowMs >= this.aiNextAirSlamAt &&
           (player.state === 'guard' || this.aiPlayerGuardHoldSec > 0.55) &&
           this.canAct(ai) &&
-          Math.random() < 0.3
+          Math.random() < 0.26
         ) {
           // Low-frequency jump -> Air Slam to crack a turtling/guarding player
           ai.facing = dirToPlayer;
-          this.aiNextAirSlamAt = nowMs + 6000 + Math.random() * 3500;
+          this.aiNextAirSlamAt = nowMs + 6500 + Math.random() * 3500;
           ai.vx = dirToPlayer * MOVE_SPEED * 0.95;
           this.triggerJump(ai);
           this.aiPendingAirSlam = true;
@@ -3015,7 +3574,7 @@ export class PillowDuelGame {
           } else if (playerSwingingHeavy && roll < 0.5) {
             this.triggerLight(ai);
             return;
-          } else if (player.state === 'guard' && roll < 0.54) {
+          } else if (player.state === 'guard' && ai.heavyCooldown <= 0 && roll < 0.48) {
             this.triggerHeavy(ai);
             return;
           } else if ((player.state === 'light' || player.state === 'heavy') && roll < 0.3) {
@@ -3023,10 +3582,10 @@ export class PillowDuelGame {
             ai.state = 'guard';
             this.aiGuardUntil = nowMs + 320;
             return;
-          } else if (roll < 0.54) {
+          } else if (roll < 0.58) {
             this.triggerLight(ai);
             return;
-          } else if (roll < 0.72) {
+          } else if (ai.heavyCooldown <= 0 && roll < 0.72) {
             this.triggerHeavy(ai);
             return;
           } else {
@@ -3458,10 +4017,9 @@ export class PillowDuelGame {
     antiAir = false
   ): void {
     const atkSkin: PillowSkinId = proj?.pillowSkin ?? atk.pillowSkin ?? 'cloud';
-    const skinMeta = PILLOW_SKIN_META[atkSkin];
 
     if (!this.soloAiMode) {
-      // Online: attacker immediately plays juicy feedback & broadcasts qos:1 hit event
+      // Online: send authoritative hit request — defer FLUFF!/BOP! popup & HP drop until defender's hit_confirm!
       const hitId = `${atk.slot}-h-${this.hitSeq++}-${Date.now().toString(36)}`;
       this.hooks.sendPacket({
         game: 'pillowduel',
@@ -3481,67 +4039,44 @@ export class PillowDuelGame {
         hitY,
         projId: proj?.id,
       });
-
-      const isBig =
-        moveKind === 'heavy' ||
-        moveKind === 'air_slam' ||
-        moveKind === 'uppercut' ||
-        moveKind === 'giant' ||
-        moveKind === 'special';
-      this.hitStopMs = isBig ? 70 : 50;
-      this.shakeAmp = moveKind === 'special' || moveKind === 'giant' ? 8 : isBig ? 6 : 3;
-      this.hooks.onPlayPillowHit?.(
-        moveKind === 'slipper' || moveKind === 'mini_pillow'
-          ? 'light'
-          : moveKind === 'air_slam' || moveKind === 'uppercut'
-            ? 'heavy'
-            : moveKind
-      );
-      this.spawnSkinParticles(hitX, hitY, moveKind === 'giant' ? 32 : isBig ? 18 : 10, atkSkin, isBig);
-      const word =
-        antiAir && moveKind === 'uppercut'
-          ? PARTY_TEXT.pdAntiAirPop()
-          : moveKind === 'uppercut'
-            ? UPPERCUT_WORDS[Math.floor(Math.random() * UPPERCUT_WORDS.length)]
-            : moveKind === 'giant'
-              ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
-              : moveKind === 'air_slam'
-                ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
-                : moveKind === 'slipper'
-                  ? 'BONK!'
-                  : moveKind === 'mini_pillow'
-                    ? damage >= 12
-                      ? 'BONK!'
-                      : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
-                    : isBig
-                      ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-                      : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
-      this.spawnPopup(
-        hitX,
-        hitY - 24,
-        word,
-        isBig ? skinMeta.popupBigFill : skinMeta.popupFill,
-        isBig ? skinMeta.popupBigStroke : skinMeta.popupStroke,
-        isBig ? 1.2 : 0.95
-      );
+      this.spawnPuffBurst(hitX, hitY, 4, '#fff7e8');
       return;
     }
 
-    if (def.invulnTimer > 0) return;
-
-    // Solo AI mode: full local resolution including Perfect Parry & Slipper Reflect!
     const now = performance.now();
+    if (this.isInvulnerable(def, now)) {
+      console.debug('[PillowDuel] damageBlockedReason: invuln_active (solo)', {
+        moveKind,
+        state: def.state,
+        invulnTimer: Number(def.invulnTimer.toFixed(3)),
+      });
+      return;
+    }
+
+    // Solo AI mode: full local resolution including Just Dodge, Perfect Parry, & Special Guard Break!
     const isDefenderLocal = def.slot === this.getMySlot();
     const defGuarding = def.state === 'guard' || (isDefenderLocal && this.inputGuard);
-    const inParryWindow = defGuarding && now - def.guardPressedAt <= PARRY_WINDOW_MS;
+    const guardAgeMs = now - def.guardPressedAt;
+    const isSpecialHit = moveKind === 'special';
+
+    if (isDefenderLocal && (isSpecialHit || moveKind === 'heavy' || moveKind === 'air_slam' || moveKind === 'giant')) {
+      const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
+      if (moveDir !== 0 && defGuarding && guardAgeMs <= SPECIAL_DODGE_WINDOW_MS) {
+        this.performJustDodge(def, moveDir as 1 | -1, undefined, false);
+        return;
+      }
+    }
+
+    const parryLimitMs = isSpecialHit ? SPECIAL_PARRY_WINDOW_MS : PARRY_WINDOW_MS;
+    const inParryWindow = defGuarding && guardAgeMs <= parryLimitMs;
 
     if (inParryWindow) {
       def.state = 'parry';
       def.stateTime = 0;
       def.parryFlash = 0.45;
       def.energy = Math.min(MAX_ENERGY, def.energy + 28);
-      this.hitStopMs = 70;
-      this.shakeAmp = 6;
+      this.hitStopMs = isSpecialHit ? 95 : 70;
+      this.shakeAmp = isSpecialHit ? 8 : 6;
       this.hooks.onPlayPillowParry?.();
       this.spawnParryEffect(def.x, def.y - 54, def.pillowSkin);
 
@@ -3564,19 +4099,19 @@ export class PillowDuelGame {
           hitDone: false,
           pillowSkin: isMini ? def.pillowSkin : undefined,
         });
-      } else if (!proj) {
-        // Bounce melee attacker back
+      } else if (!proj || isSpecialHit) {
         const pushDir = atk.x < def.x ? -1 : 1;
-        atk.vx = pushDir * 320;
+        atk.vx = pushDir * (isSpecialHit ? 440 : 320);
+        if (isSpecialHit) atk.vy = -220;
         atk.state = 'hurt';
         atk.stateTime = 0;
-        atk.stunDur = 0.36;
+        atk.stunDur = isSpecialHit ? 0.62 : 0.36;
       }
       return;
     }
 
     const isOverheadBypass = moveKind === 'air_slam';
-    if (defGuarding && !guardBreak && !isOverheadBypass && moveKind !== 'special') {
+    if (defGuarding && !guardBreak && !isOverheadBypass && !isSpecialHit) {
       def.energy = Math.min(MAX_ENERGY, def.energy + 10);
       def.vx = kbX * 0.42;
       this.hitStopMs = 45;
@@ -3588,11 +4123,16 @@ export class PillowDuelGame {
 
     let finalDmg = damage;
     let brokeGuard = false;
-    if (defGuarding && (guardBreak || isOverheadBypass)) {
+    if (defGuarding && isSpecialHit) {
+      finalDmg = damage;
+      brokeGuard = true;
+    } else if (defGuarding && (guardBreak || isOverheadBypass)) {
       finalDmg = isOverheadBypass ? Math.round(damage * 0.92) : Math.round(damage * 0.65);
       brokeGuard = true;
-    } else if (defGuarding && moveKind === 'special') {
-      finalDmg = Math.max(6, Math.round(damage * 0.28));
+    }
+
+    if (moveKind === 'light') {
+      this.refundHeavyCdOnLightHit(atk);
     }
 
     this.applyDamageToFighter(def, finalDmg, kbX, kbY, moveKind, brokeGuard, atkSkin, antiAir);
@@ -3633,10 +4173,11 @@ export class PillowDuelGame {
     if (target.hp <= 0) {
       target.state = 'ko';
       target.stateTime = 0;
+      this.clearInvuln(target);
     } else if (brokeGuard) {
       target.state = 'guard_break';
       target.stateTime = 0;
-      target.stunDur = moveKind === 'air_slam' ? 0.68 : 0.52;
+      target.stunDur = moveKind === 'air_slam' || moveKind === 'special' ? 0.68 : 0.52;
       this.hooks.onPlayEnergyBreak?.();
     } else {
       target.state = 'hurt';
@@ -3651,9 +4192,9 @@ export class PillowDuelGame {
               : moveKind === 'mini_pillow'
                 ? 0.2
                 : 0.22;
-      // Corner combo escape protection: after 2 consecutive hits in a combo, grant immediate brief invuln window!
+      // Corner combo escape protection: after 2 consecutive hits in a combo, grant capped brief invuln window!
       if (target.comboHitsTaken >= 2 && nearCorner && !antiAir) {
-        target.invulnTimer = Math.max(target.invulnTimer, WAKEUP_INVULN_SEC);
+        this.grantInvuln(target, WAKEUP_INVULN_SEC);
         target.stunDur = 0.24;
       }
     }
@@ -4002,6 +4543,19 @@ export class PillowDuelGame {
       lightLbl.textContent = PARTY_TEXT.pdLight();
       heavyIco.textContent = '💥';
       heavyLbl.textContent = PARTY_TEXT.pdHeavy();
+    }
+
+    // Shared 1.0s Heavy radial cooldown mask + countdown + ready highlight
+    const heavyCd = local.heavyCooldown;
+    const onHeavyCd = heavyCd > 0.01;
+    this.btnHeavy.classList.toggle('on-cd', onHeavyCd);
+    if (onHeavyCd) {
+      const deg = Math.round(clamp(heavyCd / HEAVY_COOLDOWN_SEC, 0, 1) * 360);
+      this.btnHeavyCdMask.style.setProperty('--cd-deg', `${deg}deg`);
+      this.btnHeavyCdNum.textContent = heavyCd.toFixed(1);
+    } else {
+      this.btnHeavyCdMask.style.setProperty('--cd-deg', '0deg');
+      this.btnHeavyCdNum.textContent = '';
     }
 
     // Mini-pillow throw 4.0s circular radial cooldown mask
@@ -4523,22 +5077,51 @@ export class PillowDuelGame {
       ctx.restore();
     }
 
-    // Special / Heavy anticipation charge aura
+    // Special (0.45s telegraph ring + sweet-spot flash!) & Heavy anticipation charge aura
     if (
       (f.state === 'heavy' && f.stateTime < HEAVY_STARTUP) ||
       (f.state === 'special' && f.stateTime < SPECIAL_STARTUP)
     ) {
-      const dur = f.state === 'special' ? SPECIAL_STARTUP : HEAVY_STARTUP;
+      const isSpec = f.state === 'special';
+      const dur = isSpec ? SPECIAL_STARTUP : HEAVY_STARTUP;
       const p = clamp(f.stateTime / dur, 0, 1);
+      const inSweetSpot = isSpec && SPECIAL_STARTUP - f.stateTime <= SPECIAL_DODGE_WINDOW_MS / 1000;
       ctx.save();
-      ctx.strokeStyle =
-        f.state === 'special'
-          ? `rgba(255, 224, 102, ${0.48 + p * 0.5})`
-          : `rgba(255, 178, 66, ${0.4 + p * 0.55})`;
-      ctx.lineWidth = f.state === 'special' ? 5 : 4;
-      ctx.beginPath();
-      ctx.arc(drawX, drawY - 52, 58 - p * 22, 0, Math.PI * 2);
-      ctx.stroke();
+      if (isSpec) {
+        // Outer shrinking telegraph ring
+        ctx.strokeStyle = inSweetSpot
+          ? `rgba(255, 92, 92, ${0.82 + 0.18 * Math.sin(this.elapsedSec * 45)})`
+          : `rgba(255, 220, 96, ${0.52 + p * 0.45})`;
+        ctx.lineWidth = inSweetSpot ? 6.5 : 4.5;
+        ctx.beginPath();
+        ctx.arc(drawX, drawY - 52, 74 - p * 42, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner inflating glow aura
+        const glow = ctx.createRadialGradient(drawX, drawY - 52, 8, drawX, drawY - 52, 48 + p * 24);
+        glow.addColorStop(0, inSweetSpot ? 'rgba(255, 110, 90, 0.48)' : 'rgba(255, 232, 120, 0.42)');
+        glow.addColorStop(1, 'rgba(255, 200, 90, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(drawX, drawY - 52, 48 + p * 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp warning badge above caster head
+        ctx.font = 'bold 16px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = inSweetSpot ? '#ff595e' : '#ffe066';
+        ctx.strokeStyle = '#381a12';
+        ctx.lineWidth = 3.5;
+        const warnTxt = inSweetSpot ? '⚡ DODGE / PARRY!' : '⚠️ 蓄力预警';
+        ctx.strokeText(warnTxt, drawX, drawY - 122);
+        ctx.fillText(warnTxt, drawX, drawY - 122);
+      } else {
+        ctx.strokeStyle = `rgba(255, 178, 66, ${0.4 + p * 0.55})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(drawX, drawY - 52, 58 - p * 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -4601,6 +5184,11 @@ export class PillowDuelGame {
       rot = dashDir * 0.18;
       scaleX *= 1.12;
       scaleY *= 0.91;
+    } else if (f.state === 'dodge') {
+      rot = f.dodgeDir * 0.22;
+      scaleX *= 1.16;
+      scaleY *= 0.86;
+      offsetY = -4;
     } else if (f.state === 'jump') {
       if (f.vy < -180) {
         scaleX *= 0.91;

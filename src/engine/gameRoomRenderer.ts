@@ -874,6 +874,40 @@ export function drawNpcHeldProp(
       ctx.stroke();
       break;
     }
+    case 'code_pegs': {
+      // 4 colorful Mastermind pegs on miniature board
+      ctx.fillStyle = '#4e3120';
+      roundRectPath(ctx, -8, -5, 16, 10, 3);
+      ctx.fill();
+      const pegColors = ['#e05a47', '#f4c44e', '#4fa36b', '#4d8ad6'];
+      pegColors.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(-5.4 + i * 3.6, 0, 2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      break;
+    }
+    case 'fishing_rod': {
+      // Bamboo fishing rod + line + red/white bobber
+      ctx.strokeStyle = '#c9974c';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-7, 7);
+      ctx.lineTo(5, -8);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(5, -8);
+      ctx.lineTo(7, 4);
+      ctx.stroke();
+      ctx.fillStyle = '#e84848';
+      ctx.beginPath();
+      ctx.arc(7, 5, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
     case 'gomoku': {
       // Black & white Go stones
       ctx.fillStyle = '#1f232c';

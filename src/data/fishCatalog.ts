@@ -1,444 +1,1105 @@
 import type { TimeOfDay, WeatherType } from '../types';
 
 export type FishRarity = 1 | 2 | 3;
+export type FishRarityTier = 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'SR' | 'SSR';
+
+export const FISH_RARITY_TIERS: readonly FishRarityTier[] = [
+  'E',
+  'D',
+  'C',
+  'B',
+  'A',
+  'S',
+  'SR',
+  'SSR',
+] as const;
+
+export interface FishTierMeta {
+  tier: FishRarityTier;
+  label: string;
+  labelId: string;
+  color: string;
+  bg: string;
+  border: string;
+  numericRank: FishRarity;
+  dropLabel: string;
+}
+
+export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
+  E: {
+    tier: 'E',
+    label: 'E · 常见小鱼',
+    labelId: 'E · Umum',
+    color: '#5c677d',
+    bg: '#eef1f6',
+    border: '#b8c2d1',
+    numericRank: 1,
+    dropLabel: '32%',
+  },
+  D: {
+    tier: 'D',
+    label: 'D · 浅水常客',
+    labelId: 'D · Dangkal',
+    color: '#2d6a4f',
+    bg: '#e5f7ee',
+    border: '#74c69d',
+    numericRank: 1,
+    dropLabel: '24%',
+  },
+  C: {
+    tier: 'C',
+    label: 'C · 溪畔良鱼',
+    labelId: 'C · Bagus',
+    color: '#1d5fa7',
+    bg: '#e3f1ff',
+    border: '#6ea8fe',
+    numericRank: 1,
+    dropLabel: '16%',
+  },
+  B: {
+    tier: 'B',
+    label: 'B · 珍稀渔获',
+    labelId: 'B · Langka',
+    color: '#6b3fa0',
+    bg: '#f2e8ff',
+    border: '#b185db',
+    numericRank: 2,
+    dropLabel: '11%',
+  },
+  A: {
+    tier: 'A',
+    label: 'A · 精致名鱼',
+    labelId: 'A · Istimewa',
+    color: '#b51763',
+    bg: '#ffe8f3',
+    border: '#f075ab',
+    numericRank: 2,
+    dropLabel: '7.5%',
+  },
+  S: {
+    tier: 'S',
+    label: 'S · 湖畔秘宝',
+    labelId: 'S · Super',
+    color: '#b8620a',
+    bg: '#fff3d6',
+    border: '#f4a261',
+    numericRank: 2,
+    dropLabel: '5%',
+  },
+  SR: {
+    tier: 'SR',
+    label: 'SR · 史诗巨物',
+    labelId: 'SR · Epik',
+    color: '#c1292e',
+    bg: '#ffe5dc',
+    border: '#ff6b4a',
+    numericRank: 3,
+    dropLabel: '3%',
+  },
+  SSR: {
+    tier: 'SSR',
+    label: 'SSR · 传说幻鱼',
+    labelId: 'SSR · Legenda',
+    color: '#8a5200',
+    bg: '#fff4bd',
+    border: '#ffd000',
+    numericRank: 3,
+    dropLabel: '1.5%',
+  },
+};
+
+export type PixelFishShape =
+  | 'classic'
+  | 'slender'
+  | 'round'
+  | 'koi'
+  | 'puffer'
+  | 'shrimp'
+  | 'crab'
+  | 'jelly'
+  | 'shark'
+  | 'dragon'
+  | 'mola'
+  | 'seahorse';
 
 export interface FishSpecies {
   id: string;
   icon: string;
   name: string;
-  /** Bahasa Indonesia name */
-  nameId?: string;
+  /** Bahasa Indonesia fun name */
+  nameId: string;
+  tier: FishRarityTier;
+  /** Legacy 1|2|3 numeric rank for multiplayer packet compatibility */
   rarity: FishRarity;
+  basePrice: number;
   minCm: number;
   maxCm: number;
   desc: string;
   conditionHint: string;
   weight: number;
-  speed: number;
-  zonePref?: 'shallow' | 'deep';
+  shape: PixelFishShape;
+  /** [bodyMain, accent/stripe, fin/tail] */
+  colors: [string, string, string];
   timePref?: TimeOfDay[];
   weatherPref?: WeatherType[];
 }
 
 export const FISH_SPECIES: FishSpecies[] = [
-  // ★ 普通 (6)
+  // ==================== E 级 · 常见小鱼 (5) ====================
   {
     id: 'crucian',
     icon: '🐠',
     name: '银鳞小鲫鱼',
+    nameId: 'Ikan Mujair Kecil',
+    tier: 'E',
     rarity: 1,
+    basePrice: 10,
     minCm: 12,
     maxCm: 25,
     desc: '圆滚滚的湖边常客，吐了一串晶莹小泡泡～',
-    conditionHint: '全时段 · 近岸浅水常见',
-    weight: 26,
-    speed: 0.72,
-    zonePref: 'shallow',
+    conditionHint: '全时段 · 轻松常见',
+    weight: 64,
+    shape: 'classic',
+    colors: ['#c0cbd6', '#eef4fa', '#8d9fb0'],
   },
   {
     id: 'minnow',
     icon: '🐟',
     name: '溪流小鲦鱼',
+    nameId: 'Ikan Wader',
+    tier: 'E',
     rarity: 1,
+    basePrice: 10,
     minCm: 8,
     maxCm: 16,
     desc: '成群游在木栈桥桩影下，游动时像一道银色闪电。',
-    conditionHint: '全时段 · 近岸浅水常见',
-    weight: 24,
-    speed: 0.8,
-    zonePref: 'shallow',
+    conditionHint: '全时段 · 浅水常见',
+    weight: 62,
+    shape: 'slender',
+    colors: ['#9fb6c8', '#dce9f2', '#6d8aa0'],
   },
   {
     id: 'shrimp',
     icon: '🦐',
     name: '晶莹河虾',
+    nameId: 'Udang Sungai',
+    tier: 'E',
     rarity: 1,
+    basePrice: 12,
     minCm: 6,
     maxCm: 13,
     desc: '半透明的小河虾，举着两根长须好奇地打量你。',
-    conditionHint: '全时段 · 浅水草丛',
-    weight: 20,
-    speed: 0.65,
-    zonePref: 'shallow',
+    conditionHint: '全时段 · 水草边',
+    weight: 60,
+    shape: 'shrimp',
+    colors: ['#f4978e', '#ffdab9', '#e56b6f'],
   },
   {
     id: 'loach',
     icon: '🐍',
     name: '软萌泥鳅',
+    nameId: 'Ikan Uceng',
+    tier: 'E',
     rarity: 1,
+    basePrice: 14,
     minCm: 11,
     maxCm: 22,
     desc: '滑溜溜的小家伙，一上岸就扭成波浪形。',
     conditionHint: '全时段 · 雨天更活跃',
-    weight: 18,
-    speed: 0.78,
+    weight: 56,
+    shape: 'slender',
+    colors: ['#9c8468', '#d4be9e', '#6f5a44'],
     weatherPref: ['rain'],
   },
+  {
+    id: 'pond_guppy',
+    icon: '🐠',
+    name: '彩虹孔雀鱼',
+    nameId: 'Ikan Guppy Mini',
+    tier: 'E',
+    rarity: 1,
+    basePrice: 15,
+    minCm: 4,
+    maxCm: 8,
+    desc: '扇子一样的小尾巴闪着蓝橘光彩，迷你又治愈！',
+    conditionHint: '白天 · 栈桥边常见',
+    weight: 58,
+    shape: 'round',
+    colors: ['#72b5e8', '#ff9f68', '#f9c74f'],
+    timePref: ['day'],
+  },
+
+  // ==================== D 级 · 浅水常客 (5) ====================
   {
     id: 'perch',
     icon: '🐟',
     name: '湖畔小鲈鱼',
+    nameId: 'Ikan Kakap Danau',
+    tier: 'D',
     rarity: 1,
+    basePrice: 22,
     minCm: 18,
     maxCm: 34,
     desc: '背鳍带着漂亮条纹，力气比想象中要大一点点。',
     conditionHint: '白天 / 黄昏常见',
-    weight: 19,
-    speed: 0.85,
+    weight: 48,
+    shape: 'classic',
+    colors: ['#6b9e78', '#cde3be', '#476e52'],
     timePref: ['day', 'dusk'],
   },
   {
     id: 'catfish',
     icon: '🐟',
     name: '胡须小鲶鱼',
+    nameId: 'Ikan Lele Santai',
+    tier: 'D',
     rarity: 1,
+    basePrice: 24,
     minCm: 22,
     maxCm: 42,
     desc: '慢悠悠躲在木栈桥阴影下的贪吃小家伙。',
     conditionHint: '黄昏 / 夜晚常见',
-    weight: 18,
-    speed: 0.82,
+    weight: 46,
+    shape: 'slender',
+    colors: ['#636c7a', '#9ea7b8', '#434a54'],
     timePref: ['dusk', 'night'],
   },
+  {
+    id: 'betta_cupang',
+    icon: '🐠',
+    name: '绸尾小斗鱼',
+    nameId: 'Ikan Cupang',
+    tier: 'D',
+    rarity: 1,
+    basePrice: 28,
+    minCm: 5,
+    maxCm: 10,
+    desc: '尾鳍如绸缎般华丽飘逸的印尼人气小斗鱼！',
+    conditionHint: '全时段 · 浅水活跃',
+    weight: 46,
+    shape: 'round',
+    colors: ['#4361ee', '#f72585', '#7209b7'],
+  },
+  {
+    id: 'clownfish_badut',
+    icon: '🐠',
+    name: '活泼小丑鱼',
+    nameId: 'Ikan Badut',
+    tier: 'D',
+    rarity: 1,
+    basePrice: 26,
+    minCm: 7,
+    maxCm: 14,
+    desc: '橙白条纹相间的活泼小可爱，总爱在水草间探头。',
+    conditionHint: '白天 / 黄昏活跃',
+    weight: 45,
+    shape: 'classic',
+    colors: ['#ff7b00', '#ffffff', '#2b2d42'],
+    timePref: ['day', 'dusk'],
+  },
+  {
+    id: 'mud_crab',
+    icon: '🦀',
+    name: '椰岸青蟹',
+    nameId: 'Kepiting Bakau',
+    tier: 'D',
+    rarity: 1,
+    basePrice: 30,
+    minCm: 10,
+    maxCm: 20,
+    desc: '横着走的小钳子大将，夹住鱼饵就不肯松手！',
+    conditionHint: '全时段 · 岸边岩缝',
+    weight: 44,
+    shape: 'crab',
+    colors: ['#d64933', '#f7b267', '#9e2a2b'],
+  },
 
-  // ★★ 稀有 (6)
+  // ==================== C 级 · 溪畔良鱼 (5) ====================
   {
     id: 'puffer',
     icon: '🐡',
-    name: '呆萌河豚',
-    rarity: 2,
+    name: '呆萌气球河豚',
+    nameId: 'Ikan Buntal',
+    tier: 'C',
+    rarity: 1,
+    basePrice: 45,
     minCm: 14,
     maxCm: 28,
-    desc: '一拉上来就气鼓鼓地胀成小圆球，太可爱了！',
-    conditionHint: '全时段 · 浅水/深水均有',
-    weight: 12,
-    speed: 0.92,
+    desc: '一提竿就气鼓鼓地胀成小圆球，太可爱了！',
+    conditionHint: '全时段 · 湖面常客',
+    weight: 33,
+    shape: 'puffer',
+    colors: ['#f4c95d', '#fff3c4', '#b88628'],
   },
   {
     id: 'goldfish',
     icon: '🐠',
     name: '红白琉金鱼',
-    rarity: 2,
+    nameId: 'Ikan Mas Koki',
+    tier: 'C',
+    rarity: 1,
+    basePrice: 48,
     minCm: 15,
     maxCm: 29,
     desc: '飘逸的尾鳍像湖面上落下的晚霞，格外讨喜。',
     conditionHint: '晴天 / 黄昏概率提升',
-    weight: 11,
-    speed: 0.9,
+    weight: 32,
+    shape: 'round',
+    colors: ['#e63946', '#fff8f0', '#ff9f1c'],
     timePref: ['day', 'dusk'],
   },
+  {
+    id: 'milkfish_bandeng',
+    icon: '🐟',
+    name: '银光虱目鱼',
+    nameId: 'Ikan Bandeng',
+    tier: 'C',
+    rarity: 1,
+    basePrice: 46,
+    minCm: 26,
+    maxCm: 50,
+    desc: '印尼家常餐桌的鲜香代表，鱼鳞像镜面般闪亮！',
+    conditionHint: '白天 · 晴天常见',
+    weight: 31,
+    shape: 'slender',
+    colors: ['#90c2e7', '#f0f8ff', '#457b9d'],
+    timePref: ['day'],
+  },
+  {
+    id: 'gourami_gurame',
+    icon: '🐟',
+    name: '丝足飞船鱼',
+    nameId: 'Ikan Gurame',
+    tier: 'C',
+    rarity: 1,
+    basePrice: 52,
+    minCm: 24,
+    maxCm: 46,
+    desc: '慢悠悠摇着长须的印尼招牌淡水大鱼，憨厚又优雅。',
+    conditionHint: '全时段 · 温暖湖域',
+    weight: 30,
+    shape: 'classic',
+    colors: ['#a8763e', '#e6ccb2', '#6f4518'],
+  },
+  {
+    id: 'coral_seahorse',
+    icon: '🦄',
+    name: '珊瑚小海马',
+    nameId: 'Kuda Laut Karang',
+    tier: 'C',
+    rarity: 1,
+    basePrice: 55,
+    minCm: 8,
+    maxCm: 17,
+    desc: '卷着小尾巴晃晃悠悠浮上水面，像童话里的小精灵。',
+    conditionHint: '晴天 · 白天/黄昏',
+    weight: 28,
+    shape: 'seahorse',
+    colors: ['#ff8fab', '#ffe5ec', '#fb6f92'],
+    weatherPref: ['clear'],
+  },
+
+  // ==================== B 级 · 珍稀渔获 (5) ====================
   {
     id: 'koi',
     icon: '🐟',
     name: '湖畔花锦鲤',
+    nameId: 'Ikan Koi Taman',
+    tier: 'B',
     rarity: 2,
+    basePrice: 82,
     minCm: 30,
     maxCm: 58,
     desc: '鳞片在湖光里泛着暖橙金光，幸运值满满！',
-    conditionHint: '雨天概率大幅提升',
-    weight: 10,
-    speed: 1.0,
+    conditionHint: '雨天概率提升',
+    weight: 23,
+    shape: 'koi',
+    colors: ['#f77f00', '#ffffff', '#d62828'],
     weatherPref: ['rain'],
   },
   {
     id: 'rainbow_trout',
     icon: '🐟',
     name: '彩虹鳟鱼',
+    nameId: 'Ikan Trout Pelangi',
+    tier: 'B',
     rarity: 2,
+    basePrice: 86,
     minCm: 28,
     maxCm: 52,
-    desc: '鱼身侧面闪耀着淡淡的粉紫虹彩，喜欢清凉深水。',
-    conditionHint: '湖心深水 · 白天/黄昏',
-    weight: 9,
-    speed: 1.08,
-    zonePref: 'deep',
+    desc: '鱼身侧面闪耀着淡淡的粉紫虹彩，喜欢清凉湖水。',
+    conditionHint: '白天 / 黄昏',
+    weight: 22,
+    shape: 'slender',
+    colors: ['#74a4bc', '#ff9ebb', '#52796f'],
     timePref: ['day', 'dusk'],
   },
   {
     id: 'cherry_salmon',
     icon: '🍣',
     name: '樱花鲑鱼',
+    nameId: 'Salmon Sakura',
+    tier: 'B',
     rarity: 2,
+    basePrice: 90,
     minCm: 32,
     maxCm: 60,
     desc: '带着樱粉光泽的洄游鱼，黄昏时分最容易咬钩。',
-    conditionHint: '黄昏 · 湖心深水',
-    weight: 8,
-    speed: 1.1,
-    zonePref: 'deep',
+    conditionHint: '黄昏概率提升',
+    weight: 21,
+    shape: 'classic',
+    colors: ['#f28482', '#ffd6e0', '#b56576'],
     timePref: ['dusk'],
   },
   {
     id: 'lantern_fish',
     icon: '🏮',
-    name: '灯笼小鱼',
+    name: '提灯小鱼',
+    nameId: 'Ikan Lentera',
+    tier: 'B',
     rarity: 2,
+    basePrice: 92,
     minCm: 14,
     maxCm: 26,
     desc: '头顶微微发光的小鱼，像湖底漂浮的小提灯。',
     conditionHint: '夜晚概率大幅提升',
-    weight: 9,
-    speed: 0.98,
+    weight: 21,
+    shape: 'round',
+    colors: ['#3a506b', '#ffe66d', '#5bc0be'],
     timePref: ['night'],
-  },
-
-  // ★★★ 传说鱼王 (4)
-  {
-    id: 'moon_jelly',
-    icon: '🪼',
-    name: '月光水母',
-    rarity: 3,
-    minCm: 20,
-    maxCm: 46,
-    desc: '在深夜湖心缓缓律动的半透明水母，散发温柔月辉。',
-    conditionHint: '夜晚 · 湖心深水限定',
-    weight: 4,
-    speed: 1.15,
-    zonePref: 'deep',
-    timePref: ['night'],
-  },
-  {
-    id: 'golden_arowana',
-    icon: '🐉',
-    name: '黄金龙鱼',
-    rarity: 3,
-    minCm: 65,
-    maxCm: 112,
-    desc: '通体金鳞熠熠生辉的湖中霸主，上钩时水花四溅！',
-    conditionHint: '湖心深水 · 传说级稀客',
-    weight: 3.5,
-    speed: 1.25,
-    zonePref: 'deep',
-  },
-  {
-    id: 'frost_sturgeon',
-    icon: '❄️',
-    name: '霜雪鲟鱼',
-    rarity: 3,
-    minCm: 70,
-    maxCm: 126,
-    desc: '只在微凉雪夜浮出深水区的古老大鱼，自带冰晶光泽。',
-    conditionHint: '雪天 / 夜晚 · 湖心深水',
-    weight: 3.5,
-    speed: 1.28,
-    zonePref: 'deep',
-    weatherPref: ['snow'],
-    timePref: ['night'],
-  },
-  {
-    id: 'starlight_koi',
-    icon: '✨',
-    name: '星辉锦鲤王',
-    nameId: 'Raja Koi Bintang',
-    rarity: 3,
-    minCm: 55,
-    maxCm: 96,
-    desc: '仿佛把整片湖畔星河都披在身上的传说锦鲤！',
-    conditionHint: '晴朗夜晚 · 湖心深水传说',
-    weight: 3,
-    speed: 1.22,
-    zonePref: 'deep',
-    timePref: ['night'],
-    weatherPref: ['clear'],
-  },
-
-  // === 🇮🇩 印尼特色与热带鱼种 (11) ===
-  {
-    id: 'betta_cupang',
-    icon: '🐠',
-    name: '斗鱼',
-    nameId: 'Ikan Cupang',
-    rarity: 1,
-    minCm: 5,
-    maxCm: 10,
-    desc: '尾鳍如绸缎般华丽飘逸的印尼人气小斗鱼，色彩绚丽！',
-    conditionHint: '全时段 · 近岸浅水常见',
-    weight: 19,
-    speed: 0.85,
-    zonePref: 'shallow',
-  },
-  {
-    id: 'clownfish_badut',
-    icon: '🐠',
-    name: '小丑鱼',
-    nameId: 'Ikan Badut',
-    rarity: 1,
-    minCm: 7,
-    maxCm: 14,
-    desc: '橙白条纹相间的活泼小可爱，总喜欢在水草间钻来钻去。',
-    conditionHint: '白天 / 黄昏 · 浅水活跃',
-    weight: 18,
-    speed: 0.88,
-    zonePref: 'shallow',
-    timePref: ['day', 'dusk'],
-  },
-  {
-    id: 'datz_tiger',
-    icon: '🐟',
-    name: '印尼虎鱼',
-    nameId: 'Ikan Datz',
-    rarity: 2,
-    minCm: 25,
-    maxCm: 48,
-    desc: '金黄鱼身配粗黑虎纹，印尼加里曼丹与苏门答腊极具代表性的观赏霸主！',
-    conditionHint: '全时段 · 浅水/深水均有',
-    weight: 10,
-    speed: 1.15,
   },
   {
     id: 'blue_angel',
     icon: '🐠',
     name: '蓝面神仙鱼',
     nameId: 'Ikan Angel Biru',
+    tier: 'B',
     rarity: 2,
+    basePrice: 95,
     minCm: 18,
     maxCm: 35,
-    desc: '宝蓝与金黄交织的热带精灵，游姿优雅却十分敏捷。',
+    desc: '宝蓝与金黄交织的热带精灵，游姿优雅灵动。',
     conditionHint: '白天 / 晴天概率提升',
-    weight: 10,
-    speed: 1.12,
+    weight: 20,
+    shape: 'round',
+    colors: ['#1d4ed8', '#ffd166', '#60a5fa'],
     timePref: ['day'],
     weatherPref: ['clear'],
+  },
+
+  // ==================== A 级 · 精致名鱼 (5) ====================
+  {
+    id: 'datz_tiger',
+    icon: '🐟',
+    name: '印尼虎鱼',
+    nameId: 'Ikan Datz Kalimantan',
+    tier: 'A',
+    rarity: 2,
+    basePrice: 155,
+    minCm: 25,
+    maxCm: 48,
+    desc: '金黄鱼身配粗黑虎纹，加里曼丹极具代表性的观赏霸主！',
+    conditionHint: '全时段 · 珍稀名鱼',
+    weight: 16,
+    shape: 'classic',
+    colors: ['#f4b942', '#222222', '#e09f3e'],
   },
   {
     id: 'lionfish_lepu',
     icon: '🐡',
-    name: '狮子鱼',
+    name: '羽鳍狮子鱼',
     nameId: 'Ikan Lepu Ayam',
+    tier: 'A',
     rarity: 2,
+    basePrice: 165,
     minCm: 20,
     maxCm: 38,
-    desc: '张开华丽羽状鳍条的热带王者，拉竿时极具爆发力！',
-    conditionHint: '黄昏 / 夜晚 · 湖心深水',
-    weight: 9,
-    speed: 1.18,
-    zonePref: 'deep',
+    desc: '张开华丽羽状鳍条的热带王者，气场全开！',
+    conditionHint: '黄昏 / 夜晚活跃',
+    weight: 15,
+    shape: 'puffer',
+    colors: ['#c1121f', '#fdf0d5', '#780000'],
     timePref: ['dusk', 'night'],
   },
   {
     id: 'grouper_kerapu',
     icon: '🐟',
-    name: '石斑鱼',
-    nameId: 'Ikan Kerapu',
+    name: '海岛石斑鱼',
+    nameId: 'Ikan Kerapu Karang',
+    tier: 'A',
     rarity: 2,
+    basePrice: 170,
     minCm: 35,
     maxCm: 75,
-    desc: '印尼海岛餐桌的顶级美味，沉稳厚重、拉力十足！',
-    conditionHint: '全时段 · 湖心深水',
-    weight: 9.5,
-    speed: 1.16,
-    zonePref: 'deep',
+    desc: '印尼海岛餐桌的顶级美味，沉稳厚重、体态饱满！',
+    conditionHint: '全时段 · 深水名鱼',
+    weight: 15,
+    shape: 'classic',
+    colors: ['#9e4736', '#f4d3b8', '#6b2d23'],
   },
   {
-    id: 'super_red_arowana',
-    icon: '🐉',
-    name: '超级红龙鱼',
-    nameId: 'Arwana Super Red',
-    rarity: 3,
-    minCm: 58,
-    maxCm: 98,
-    desc: '源自西加里曼丹卡普阿斯河的稀世赤红龙鱼，通体如烈焰流光！',
-    conditionHint: '黄昏 / 夜晚 · 湖心深水传说',
-    weight: 4,
-    speed: 1.38,
-    zonePref: 'deep',
+    id: 'discus_royal',
+    icon: '🐠',
+    name: '七彩神仙鱼',
+    nameId: 'Ikan Diskus Pelangi',
+    tier: 'A',
+    rarity: 2,
+    basePrice: 175,
+    minCm: 15,
+    maxCm: 28,
+    desc: '像一枚会游泳的彩绘圆盘，在水中折射宝石光芒。',
+    conditionHint: '白天 · 晴天概率提升',
+    weight: 14,
+    shape: 'round',
+    colors: ['#00b4d8', '#ff6b6b', '#ffd166'],
+    timePref: ['day'],
   },
   {
-    id: 'bali_mola',
+    id: 'mandarin_fish',
+    icon: '🐠',
+    name: '五彩麒麟鱼',
+    nameId: 'Ikan Mandarin',
+    tier: 'A',
+    rarity: 2,
+    basePrice: 185,
+    minCm: 8,
+    maxCm: 15,
+    desc: '青蓝与赤橙交织出迷幻花纹，堪称水下艺术品！',
+    conditionHint: '黄昏 · 精致稀有',
+    weight: 14,
+    shape: 'classic',
+    colors: ['#0077b6', '#ff8500', '#06d6a0'],
+    timePref: ['dusk'],
+  },
+
+  // ==================== S 级 · 湖畔秘宝 (5) ====================
+  {
+    id: 'moon_jelly',
+    icon: '🪼',
+    name: '月光水母',
+    nameId: 'Ubur-ubur Bulan',
+    tier: 'S',
+    rarity: 2,
+    basePrice: 310,
+    minCm: 20,
+    maxCm: 46,
+    desc: '在深夜湖心缓缓律动的半透明水母，散发温柔月辉。',
+    conditionHint: '夜晚概率大幅提升',
+    weight: 10.5,
+    shape: 'jelly',
+    colors: ['#b8c0ff', '#e7c6ff', '#80ffdb'],
+    timePref: ['night'],
+  },
+  {
+    id: 'napoleon_wrasse',
     icon: '🐟',
-    name: '巴厘翻车鱼',
-    nameId: 'Ikan Mola-mola',
-    rarity: 3,
-    minCm: 120,
-    maxCm: 240,
-    desc: '巴厘岛努沙佩尼达海域的梦幻巨星，圆润呆萌却力量惊人！',
-    conditionHint: '晴天 · 湖心深水传说',
-    weight: 3.5,
-    speed: 1.42,
-    zonePref: 'deep',
-    weatherPref: ['clear'],
+    name: '苏眉王鱼',
+    nameId: 'Ikan Napoleon',
+    tier: 'S',
+    rarity: 2,
+    basePrice: 330,
+    minCm: 70,
+    maxCm: 145,
+    desc: '额头圆润饱满的翡翠蓝大鱼，自带温柔的微笑弧度！',
+    conditionHint: '白天 / 晴天秘宝',
+    weight: 10,
+    shape: 'classic',
+    colors: ['#2a9d8f', '#a8f0d8', '#264653'],
   },
   {
-    id: 'arapaima',
-    icon: '🐊',
-    name: '巨骨舌鱼',
-    nameId: 'Arapaima',
-    rarity: 3,
-    minCm: 130,
-    maxCm: 230,
-    desc: '史前巨兽般的淡水巨无霸，甩尾瞬间激起漫天水花！',
-    conditionHint: '雨天 / 黄昏 · 湖心深水传说',
-    weight: 3.5,
-    speed: 1.45,
-    zonePref: 'deep',
+    id: 'giant_trevally',
+    icon: '🐟',
+    name: '银甲巨鲹',
+    nameId: 'Ikan Kuwe Gerong',
+    tier: 'S',
+    rarity: 2,
+    basePrice: 340,
+    minCm: 65,
+    maxCm: 135,
+    desc: '热带群岛垂钓者的梦想猎物，银甲熠熠生辉！',
+    conditionHint: '全时段 · 秘宝级',
+    weight: 9.8,
+    shape: 'shark',
+    colors: ['#b5c4d4', '#f8fafc', '#5c738a'],
   },
   {
-    id: 'blacktip_shark',
-    icon: '🦈',
-    name: '黑鳍礁鲨',
-    nameId: 'Hiu Karang',
+    id: 'frost_sturgeon',
+    icon: '❄️',
+    name: '霜雪鲟鱼',
+    nameId: 'Ikan Sturgeon Salju',
+    tier: 'S',
     rarity: 3,
-    minCm: 100,
-    maxCm: 175,
-    desc: '背鳍缀着酷炫黑尖的珊瑚礁巡游者，变速冲刺考验极限手感！',
-    conditionHint: '夜晚 · 湖心深水传说',
-    weight: 3.2,
-    speed: 1.48,
-    zonePref: 'deep',
-    timePref: ['night', 'dusk'],
+    basePrice: 360,
+    minCm: 70,
+    maxCm: 126,
+    desc: '微凉雪夜浮出深水区的古老大鱼，自带冰晶光泽。',
+    conditionHint: '雪天 / 夜晚概率提升',
+    weight: 9.5,
+    shape: 'slender',
+    colors: ['#90e0ef', '#ffffff', '#0096c7'],
+    weatherPref: ['snow'],
+    timePref: ['night'],
   },
   {
     id: 'yellowfin_tuna',
     icon: '🐟',
     name: '黄鳍金枪鱼',
     nameId: 'Tuna Sirip Kuning',
+    tier: 'S',
     rarity: 3,
+    basePrice: 380,
     minCm: 95,
     maxCm: 180,
-    desc: '流线型金色鱼鳍宛如水下鱼雷，游速极快的深海级传说渔获！',
-    conditionHint: '全时段 · 湖心深水传说',
+    desc: '流线型金色鱼鳍宛如水下鱼雷，闪耀深海豪光！',
+    conditionHint: '全时段 · 湖心秘宝',
+    weight: 9.5,
+    shape: 'shark',
+    colors: ['#2b59c3', '#ffd60a', '#1b2845'],
+  },
+
+  // ==================== SR 级 · 史诗巨物 (5) ====================
+  {
+    id: 'golden_arowana',
+    icon: '🐉',
+    name: '黄金龙鱼',
+    nameId: 'Arwana Emas',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 660,
+    minCm: 65,
+    maxCm: 112,
+    desc: '通体金鳞熠熠生辉的湖中霸主，上钩时金光漫天！',
+    conditionHint: '全时段 · 史诗巨物',
+    weight: 6.4,
+    shape: 'dragon',
+    colors: ['#f4a261', '#ffe66d', '#e76f51'],
+  },
+  {
+    id: 'bali_mola',
+    icon: '🐟',
+    name: '巴厘翻车鱼',
+    nameId: 'Ikan Mola-mola Bali',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 700,
+    minCm: 120,
+    maxCm: 240,
+    desc: '巴厘岛努沙佩尼达海域的梦幻巨星，圆润呆萌！',
+    conditionHint: '晴天概率提升',
+    weight: 6.0,
+    shape: 'mola',
+    colors: ['#8ecae6', '#f1faee', '#219ebc'],
+    weatherPref: ['clear'],
+  },
+  {
+    id: 'arapaima',
+    icon: '🐊',
+    name: '远古巨骨舌鱼',
+    nameId: 'Arapaima Raksasa',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 720,
+    minCm: 130,
+    maxCm: 230,
+    desc: '史前巨兽般的淡水巨无霸，赤红尾鳞震撼全场！',
+    conditionHint: '雨天 / 黄昏概率提升',
+    weight: 5.8,
+    shape: 'dragon',
+    colors: ['#52796f', '#e63946', '#2f3e46'],
+    weatherPref: ['rain'],
+  },
+  {
+    id: 'blacktip_shark',
+    icon: '🦈',
+    name: '黑鳍礁鲨',
+    nameId: 'Hiu Karang Sirip Hitam',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 750,
+    minCm: 100,
+    maxCm: 175,
+    desc: '背鳍缀着酷炫黑尖的珊瑚礁巡游者，帅气满分！',
+    conditionHint: '黄昏 / 夜晚概率提升',
+    weight: 5.8,
+    shape: 'shark',
+    colors: ['#7f8c99', '#e5ecf2', '#1f2429'],
+    timePref: ['dusk', 'night'],
+  },
+  {
+    id: 'oarfish_ribbon',
+    icon: '🐲',
+    name: '皇带深海龙',
+    nameId: 'Ikan Dayung Naga',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 790,
+    minCm: 180,
+    maxCm: 360,
+    desc: '飘逸如银色绸带并顶着赤红羽冠的神秘深海游龙！',
+    conditionHint: '夜晚 · 史诗稀客',
+    weight: 5.4,
+    shape: 'dragon',
+    colors: ['#dbe7f0', '#ef233c', '#8d99ae'],
+    timePref: ['night'],
+  },
+
+  // ==================== SSR 级 · 传说幻鱼 (5) ====================
+  {
+    id: 'super_red_arowana',
+    icon: '🐉',
+    name: '超级红龙鱼',
+    nameId: 'Arwana Super Red',
+    tier: 'SSR',
+    rarity: 3,
+    basePrice: 1450,
+    minCm: 58,
+    maxCm: 98,
+    desc: '源自西加里曼丹卡普阿斯河的稀世赤红龙鱼，通体如烈焰流光！',
+    conditionHint: '全时段 · 传说幻鱼',
+    weight: 3.4,
+    shape: 'dragon',
+    colors: ['#d90429', '#ffb703', '#8d0801'],
+  },
+  {
+    id: 'starlight_koi',
+    icon: '✨',
+    name: '星辉锦鲤王',
+    nameId: 'Raja Koi Bintang',
+    tier: 'SSR',
+    rarity: 3,
+    basePrice: 1550,
+    minCm: 55,
+    maxCm: 96,
+    desc: '仿佛把整片湖畔星河都披在身上的传说锦鲤！',
+    conditionHint: '夜晚概率提升 · 传说幻鱼',
     weight: 3.2,
-    speed: 1.5,
-    zonePref: 'deep',
+    shape: 'koi',
+    colors: ['#ffd166', '#9b5de5', '#00bbf9'],
+    timePref: ['night'],
+  },
+  {
+    id: 'whale_shark',
+    icon: '🐋',
+    name: '星空斑点鲸鲨',
+    nameId: 'Hiu Paus Bintang',
+    tier: 'SSR',
+    rarity: 3,
+    basePrice: 1680,
+    minCm: 260,
+    maxCm: 480,
+    desc: '温柔如宇宙星图的海洋巨星，背上撒满银河白点！',
+    conditionHint: '晴天 / 夜晚 · 传说幻鱼',
+    weight: 2.9,
+    shape: 'shark',
+    colors: ['#2b4c7e', '#fff4cc', '#16294a'],
+  },
+  {
+    id: 'celestial_koi',
+    icon: '🌌',
+    name: '月桂极光锦鲤',
+    nameId: 'Koi Aurora Bulan',
+    tier: 'SSR',
+    rarity: 3,
+    basePrice: 1760,
+    minCm: 62,
+    maxCm: 108,
+    desc: '游过湖面时会留下青金极光波纹的梦境神鱼！',
+    conditionHint: '全时段 · 极稀传说',
+    weight: 2.8,
+    shape: 'koi',
+    colors: ['#06d6a0', '#ffd166', '#118ab2'],
+  },
+  {
+    id: 'golden_coelacanth',
+    icon: '👑',
+    name: '苏拉威西金腔棘鱼',
+    nameId: 'Ikan Raja Laut Emas',
+    tier: 'SSR',
+    rarity: 3,
+    basePrice: 2000,
+    minCm: 110,
+    maxCm: 195,
+    desc: '印尼美娜多深海活化石的金色变种，亿万年时光的璀璨奇迹！',
+    conditionHint: '雨夜概率提升 · 终极传说',
+    weight: 2.6,
+    shape: 'mola',
+    colors: ['#f5b700', '#fff3b0', '#9e5a00'],
   },
 ];
 
-export function formatFishRarity(rarity: FishRarity): string {
-  return rarity === 3 ? '★★★ 传说' : rarity === 2 ? '★★ 稀有' : '★ 普通';
+export const FISH_BY_ID: Record<string, FishSpecies> = Object.fromEntries(
+  FISH_SPECIES.map((s) => [s.id, s])
+);
+
+export function formatFishRarity(rarity: FishRarity | FishRarityTier): string {
+  if (typeof rarity === 'string' && rarity in FISH_RARITY_META) {
+    return FISH_RARITY_META[rarity as FishRarityTier].label;
+  }
+  return rarity === 3 ? 'SSR · 传说' : rarity === 2 ? 'B · 稀有' : 'E · 常见';
+}
+
+export function getFishTierMeta(tier: FishRarityTier): FishTierMeta {
+  return FISH_RARITY_META[tier];
+}
+
+// === Crisp Procedural 16x12 Pixel Fish SVG Renderer ===
+
+const PIXEL_GRIDS: Record<PixelFishShape, string[]> = {
+  classic: [
+    '......222.......',
+    '....1111111.....',
+    '..1111211111..3.',
+    '.11E11211111133.',
+    '111111211111333.',
+    '111111211111333.',
+    '.11111211111133.',
+    '..1111211111..3.',
+    '....1111111.....',
+    '......33........',
+  ],
+  slender: [
+    '................',
+    '.....2222.......',
+    '..1111111111..3.',
+    '.11E11221111133.',
+    '111111221111333.',
+    '.11111111111133.',
+    '...11111111...3.',
+    '......333.......',
+    '................',
+    '................',
+  ],
+  round: [
+    '.....333........',
+    '...1111111..33..',
+    '..111221111.333.',
+    '.11E12211113333.',
+    '.11112211113333.',
+    '.11112211113333.',
+    '..111221111.333.',
+    '...1111111..33..',
+    '.....333........',
+    '................',
+  ],
+  koi: [
+    '.....2222.......',
+    '...11221111...3.',
+    '..1112211211.33.',
+    '.11E11112211333.',
+    '111112211111333.',
+    '.11112211211333.',
+    '..1111112211.33.',
+    '...11111111...3.',
+    '.....333........',
+    '................',
+  ],
+  puffer: [
+    '....3..3..3.....',
+    '...11111111.....',
+    '..1112221111.3..',
+    '.11E1222111133..',
+    '31111222111133..',
+    '.1111222111133..',
+    '..1111111111.3..',
+    '...11111111.....',
+    '....3..3..3.....',
+    '................',
+  ],
+  shrimp: [
+    '..3.............',
+    '...3..1111......',
+    '....31121111....',
+    '...11E1211121...',
+    '..111111111211..',
+    '...3.3.3..1111..',
+    '...........1133.',
+    '..........333...',
+    '................',
+    '................',
+  ],
+  crab: [
+    '..33........33..',
+    '.333........333.',
+    '..3..111111..3..',
+    '....11E11E11....',
+    '...1112222111...',
+    '..311122221113..',
+    '.3..11111111..3.',
+    '..3..3....3..3..',
+    '................',
+    '................',
+  ],
+  jelly: [
+    '.....11111......',
+    '...112222211....',
+    '..11221112211...',
+    '..11111111111...',
+    '..11211211211...',
+    '...3.3.3.3.3....',
+    '..3..3.3.3..3...',
+    '...3.3..3..3....',
+    '..3...3..3......',
+    '................',
+  ],
+  shark: [
+    '.......33.......',
+    '......333.......',
+    '....1111111...3.',
+    '..1111111111.33.',
+    '.11E11111111333.',
+    '111122222221133.',
+    '..222222221...3.',
+    '.....33.........',
+    '................',
+    '................',
+  ],
+  dragon: [
+    '..2..3..3..3....',
+    '.11111211111..3.',
+    '11E111211111133.',
+    '.11221112211333.',
+    '..1111111111133.',
+    '...22111221...3.',
+    '....3..3........',
+    '................',
+    '................',
+    '................',
+  ],
+  mola: [
+    '......333.......',
+    '......333.......',
+    '....1111111.....',
+    '...11E121113....',
+    '..11111211133...',
+    '..11111211133...',
+    '...111121113....',
+    '....1111111.....',
+    '......333.......',
+    '......333.......',
+  ],
+  seahorse: [
+    '......111.......',
+    '.....11E113.....',
+    '....111113......',
+    '......11213.....',
+    '.....112213.....',
+    '.....11221......',
+    '......111.......',
+    '.......111......',
+    '......11.1......',
+    '.......11.......',
+  ],
+};
+
+export function renderPixelFishSvg(species: FishSpecies, locked = false, size = 44): string {
+  const grid = PIXEL_GRIDS[species.shape] ?? PIXEL_GRIDS.classic;
+  const [c1, c2, c3] = species.colors;
+  const rects: string[] = [];
+  for (let y = 0; y < grid.length; y++) {
+    const row = grid[y];
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      if (ch === '.') continue;
+      let fill = locked ? '#3b2e28' : c1;
+      if (!locked) {
+        if (ch === '2') fill = c2;
+        else if (ch === '3') fill = c3;
+        else if (ch === 'E') fill = '#1a1210';
+      } else if (ch === 'E') {
+        fill = '#59473e';
+      }
+      rects.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="${fill}"/>`);
+    }
+  }
+  const h = Math.round((size * 10) / 16);
+  return `<svg class="pixel-fish-svg${locked ? ' locked' : ''}" viewBox="0 0 16 10" width="${size}" height="${h}" shape-rendering="crispEdges" aria-hidden="true">${rects.join('')}</svg>`;
+}
+
+// === Dedicated localStorage Encyclopedia Mirror ===
+
+const FISH_DEX_LOCAL_KEY = 'villia_fish_dex_v2';
+
+export function loadLocalFishDex(): Record<string, { count: number; maxCm: number }> {
+  try {
+    const raw = window.localStorage.getItem(FISH_DEX_LOCAL_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, { count?: number; maxCm?: number }>;
+    const out: Record<string, { count: number; maxCm: number }> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (!v || typeof v !== 'object') continue;
+        const count = typeof v.count === 'number' && Number.isFinite(v.count) && v.count > 0 ? Math.floor(v.count) : 0;
+        const maxCm = typeof v.maxCm === 'number' && Number.isFinite(v.maxCm) && v.maxCm > 0 ? Math.round(v.maxCm * 10) / 10 : 0;
+        if (count > 0 || maxCm > 0) out[k] = { count, maxCm };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalFishDex(records: Record<string, { count: number; maxCm: number }>): void {
+  try {
+    window.localStorage.setItem(FISH_DEX_LOCAL_KEY, JSON.stringify(records));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function mergeFishRecords(
+  primary: Record<string, { count: number; maxCm: number }>,
+  secondary: Record<string, { count: number; maxCm: number }>
+): Record<string, { count: number; maxCm: number }> {
+  const merged: Record<string, { count: number; maxCm: number }> = { ...secondary };
+  for (const [k, rec] of Object.entries(primary)) {
+    const prev = merged[k];
+    if (!prev) {
+      merged[k] = { count: rec.count, maxCm: rec.maxCm };
+    } else {
+      merged[k] = {
+        count: Math.max(prev.count, rec.count),
+        maxCm: Math.max(prev.maxCm, rec.maxCm),
+      };
+    }
+  }
+  return merged;
 }
 
 export function rollFishingCatch(
-  zone: 'shallow' | 'deep',
+  _zone: 'shallow' | 'deep',
   tod: TimeOfDay,
   weather: WeatherType,
   luckBoost: number
 ): { isBottle: true } | { isBottle: false; species: FishSpecies; sizeCm: number } {
-  // Drift bottle chance (higher in deep water or night)
-  const bottleChance = (zone === 'deep' ? 0.2 : 0.12) + (tod === 'night' ? 0.05 : 0);
+  // Relaxed 9% drift bottle chance (slightly higher at night)
+  const bottleChance = tod === 'night' ? 0.12 : 0.085;
   if (Math.random() < bottleChance) {
     return { isBottle: true };
   }
 
+  const tierBoostIndex: Record<FishRarityTier, number> = {
+    E: 0,
+    D: 0,
+    C: 0.12,
+    B: 0.25,
+    A: 0.42,
+    S: 0.6,
+    SR: 0.85,
+    SSR: 1.1,
+  };
+
   const weighted = FISH_SPECIES.map((sp) => {
     let w = sp.weight;
-    if (sp.zonePref && sp.zonePref === zone) w *= 1.65;
-    else if (sp.zonePref === 'deep' && zone === 'shallow') w *= 0.25;
-
-    if (sp.timePref) {
-      if (sp.timePref.includes(tod)) w *= 1.85;
-      else if (sp.rarity === 3) w *= 0.18;
-      else w *= 0.65;
+    if (sp.timePref && sp.timePref.includes(tod)) {
+      w *= 1.45;
     }
-
-    if (sp.weatherPref) {
-      if (sp.weatherPref.includes(weather)) w *= 2.1;
-      else w *= 0.7;
+    if (sp.weatherPref && sp.weatherPref.includes(weather)) {
+      w *= 1.55;
     }
-
-    if (luckBoost > 0 && sp.rarity >= 2) {
-      w *= 1 + luckBoost * (sp.rarity === 3 ? 0.85 : 0.45);
+    if (luckBoost > 0) {
+      w *= 1 + luckBoost * tierBoostIndex[sp.tier];
     }
-
     return { sp, w: Math.max(0.2, w) };
   });
 

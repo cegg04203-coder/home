@@ -71,6 +71,7 @@ import { WindowPanoramaView } from './ui/windowView';
 import { PolaroidController } from './ui/polaroidModal';
 import { detectPolaroidSceneName, MAX_POLAROID_PHOTOS } from './systems/polaroid';
 import { getFoodDef } from './data/foodCatalog';
+import { loadLocalFishDex, mergeFishRecords, saveLocalFishDex } from './data/fishCatalog';
 import { judgeGuessWithAi, loadAiJudgeConfig, matchGuessLocally } from './systems/pictionaryJudge';
 import {
   generateCatCozyLine,
@@ -257,7 +258,7 @@ class VillaApp {
       harvestedBouquets: { ...save.harvestedBouquets },
       bottleLetters: save.bottleLetters,
       fishCaught: { ...save.fishCaught },
-      fishRecords: { ...(save.fishRecords ?? {}) },
+      fishRecords: mergeFishRecords(save.fishRecords ?? {}, loadLocalFishDex()),
       wishCards: save.wishCards ?? [],
       christmasGiftClaimedBy: save.unlockedChristmasGift ? [save.nickname] : [],
       xmasTreeMusicPlaying: false,
@@ -1429,6 +1430,7 @@ class VillaApp {
           ...this.world.fishRecords,
           [catchId]: { count: prevRec.count + 1, maxCm: nextMaxCm },
         };
+        saveLocalFishDex(this.world.fishRecords);
         if (catchId !== 'bottle') {
           this.lakeLuckBoost = 0;
           this.localFishingSession = {
@@ -2192,6 +2194,8 @@ class VillaApp {
       onOpenClassicMiniGame: (tab) => this.miniGames.open(tab),
       onOpenHideSeek: () => this.hideSeek?.openEntry(),
       onOpenWordSync: () => this.wordSync?.open(),
+      onOpenMastermind: () => this.featureModals.openMastermind(),
+      onOpenFishing: () => this.featureModals.openFishing(true),
     });
 
     this.hideSeek = new HideSeekController({
@@ -3617,6 +3621,10 @@ class VillaApp {
     }
     if (id === 'gomoku' || id === 'pictionary' || id === 'memory') {
       this.miniGames.open(id);
+    } else if (id === 'mastermind') {
+      this.featureModals.openMastermind();
+    } else if (id === 'fishing') {
+      this.featureModals.openFishing(true);
     } else if (id === 'hideseek') {
       if (this.localPlayer.floor === 'gameroom') {
         this.hsReturnFloor = 'gameroom';
