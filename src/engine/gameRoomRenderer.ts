@@ -440,6 +440,9 @@ export function drawGameHallNpcBody(
   ) => HTMLCanvasElement | null
 ): GameRoomBox {
   const entry = GAME_HALL_BY_ID[gameId];
+  if (!entry) {
+    return { x: iso.x, y: iso.y, w: 0, h: 0, footY: iso.y };
+  }
   const phase = (entry.tx * 1.7 + entry.ty * 2.3) % (Math.PI * 2);
   const breathe = Math.sin(timeSec * 2.7 + phase);
   const cx = Math.round(iso.x);
@@ -557,6 +560,7 @@ export function drawGameHallNpcSignboard(
   isMobileUi: boolean
 ): void {
   const entry = GAME_HALL_BY_ID[gameId];
+  if (!entry) return;
   const phase = (entry.tx * 1.7 + entry.ty * 2.3) % (Math.PI * 2);
   const floatY = Math.sin(timeSec * 2.2 + phase) * 2.8;
   const cx = Math.round(iso.x);

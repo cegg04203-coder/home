@@ -379,6 +379,59 @@ export const WYR_QUESTIONS: WyrQuestion[] = [
   },
 ];
 
+export type WyrStyleId = 'random' | 'imagination' | 'food' | 'lifestyle' | 'travel';
+
+export interface WyrStyleMeta {
+  id: WyrStyleId;
+  icon: string;
+  labelZh: string;
+  labelId: string;
+  hint: string;
+  localCategoryZh?: string;
+}
+
+export const WYR_STYLES: readonly WyrStyleMeta[] = [
+  {
+    id: 'random',
+    icon: '🎲',
+    labelZh: '随机综合',
+    labelId: 'Acak',
+    hint: '融合脑洞、美食、生活与旅行的多元趣味题',
+  },
+  {
+    id: 'imagination',
+    icon: '🧠',
+    labelZh: '日常脑洞',
+    labelId: 'Imajinasi',
+    hint: '超能力、奇思妙想、反差假设等轻松脑洞题',
+    localCategoryZh: '脑洞',
+  },
+  {
+    id: 'food',
+    icon: '🍜',
+    labelZh: '美食偏好',
+    labelId: 'Kuliner',
+    hint: '夜宵、甜品、饮品、火锅烧烤与中印美食选择',
+    localCategoryZh: '美食',
+  },
+  {
+    id: 'lifestyle',
+    icon: '🏡',
+    labelZh: '生活习惯',
+    labelId: 'Harian',
+    hint: '作息、周末宅家、养宠、约会仪式感与小习惯',
+    localCategoryZh: '日常',
+  },
+  {
+    id: 'travel',
+    icon: '✈️',
+    labelZh: '旅游冒险',
+    labelId: 'Wisata',
+    hint: '海岛、雪山、露营、夜市与说走就走的旅行偏好',
+    localCategoryZh: '旅行',
+  },
+];
+
 export function pickWyrQuestionIds(count = 5): string[] {
   const pool = [...WYR_QUESTIONS];
   for (let i = pool.length - 1; i > 0; i--) {
@@ -386,6 +439,34 @@ export function pickWyrQuestionIds(count = 5): string[] {
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
   return pool.slice(0, Math.min(count, pool.length)).map((q) => q.id);
+}
+
+export function pickLocalWyrQuestions(
+  count = 5,
+  styleId: WyrStyleId = 'random',
+  excludePrompts?: Set<string>
+): WyrQuestion[] {
+  const shuffle = <T>(arr: T[]): T[] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+  const styleMeta = WYR_STYLES.find((s) => s.id === styleId);
+  const notSeen = (q: WyrQuestion) => !excludePrompts || !excludePrompts.has(q.promptZh);
+
+  const preferred = styleMeta?.localCategoryZh
+    ? shuffle(WYR_QUESTIONS.filter((q) => q.categoryZh === styleMeta.localCategoryZh && notSeen(q)))
+    : [];
+  const restFresh = shuffle(
+    WYR_QUESTIONS.filter((q) => !preferred.includes(q) && notSeen(q))
+  );
+  const fallbackPool = shuffle(
+    WYR_QUESTIONS.filter((q) => !preferred.includes(q) && !restFresh.includes(q))
+  );
+  return [...preferred, ...restFresh, ...fallbackPool].slice(0, Math.min(count, WYR_QUESTIONS.length));
 }
 
 export function getWyrQuestionById(id: string): WyrQuestion {

@@ -2352,7 +2352,7 @@ export const FLOOR_GAMEROOM_MAP: FloorMapConfig = {
   floor: 'gameroom',
   title: '🎮 游戏室 · 像素游乐大厅',
   shortTitle: '🎮 游戏室',
-  subtitle: 'Hypixel 风格游乐大厅 · 17 位专属游戏 NPC 点击或靠近即可秒进，支持双人联机同逛',
+  subtitle: 'Hypixel 风格游乐大厅 · 14 位专属游戏 NPC 点击或靠近即可秒进，支持双人联机同逛',
   spawnPos: { x: 18.6, y: 18.6 },
   elevatorArrivalPos: { x: 18.6, y: 18.6 },
   bounds: { minX: 1.4, maxX: 22.8, minY: 1.4, maxY: 22.8 },

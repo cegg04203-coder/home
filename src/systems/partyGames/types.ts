@@ -9,6 +9,7 @@ import type {
   ScooterLiveryId,
   WorldSyncState,
 } from '../../types';
+import type { WyrQuestion } from './wyrData';
 
 export type PartyGameId =
   | 'snakes'
@@ -34,6 +35,20 @@ export type PillowUltSkillId =
   | 'feather_tornado'
   | 'spring_shield'
   | 'feather_veil';
+export type PillowMaterialId = 'cotton' | 'feather_fast' | 'memory_heavy' | 'buckwheat_hard';
+export type PajamaArmorId = 'standard_pajama' | 'thick_robe' | 'silk_pajama' | 'plush_shoulder';
+export type PillowTrinketId =
+  | 'earplugs'
+  | 'alarm_clock'
+  | 'spare_mini'
+  | 'silk_eyemask'
+  | 'spring_slippers';
+
+export interface PillowLoadout {
+  material: PillowMaterialId;
+  armor: PajamaArmorId;
+  trinkets: PillowTrinketId[];
+}
 export type PillowComboStep = 1 | 2 | 3;
 export type PillowDuelItemKind = 'giant_pillow' | 'slipper';
 export type PillowDuelMoveKind =
@@ -153,6 +168,9 @@ export type PartyGameMsg =
       k: 'start';
       gameId: string;
       questionIds: string[];
+      questions?: WyrQuestion[];
+      source?: 'ai' | 'local';
+      styleTag?: string;
       starterName: string;
     }
   | {
@@ -365,6 +383,7 @@ export type PartyGameMsg =
       starterSlot?: PartySlot;
       pillowSkin?: PillowSkinId;
       ultSkillId?: PillowUltSkillId;
+      loadout?: PillowLoadout;
     }
   | {
       game: 'pillowduel';
@@ -385,6 +404,13 @@ export type PartyGameMsg =
       gameId: string | null;
       slot: PartySlot;
       ultSkillId: PillowUltSkillId;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'loadout';
+      gameId: string | null;
+      slot: PartySlot;
+      loadout: PillowLoadout;
     }
   | {
       game: 'pillowduel';
@@ -422,6 +448,8 @@ export type PartyGameMsg =
       knockbackX: number;
       knockbackY: number;
       guardBreak: boolean;
+      poiseBonus?: number;
+      guardBreakMul?: number;
       antiAir?: boolean;
       hitX: number;
       hitY: number;
@@ -465,6 +493,8 @@ export type PartyGameMsg =
       hitId: string;
       defenderSlot: PartySlot;
       specialParry?: boolean;
+      healedHp?: number;
+      newHp?: number;
       reflectedProj?: {
         id: string;
         kind?: 'slipper' | 'mini_pillow';

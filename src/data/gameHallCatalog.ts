@@ -55,14 +55,14 @@ export interface GameHallEntry {
 }
 
 /**
- * Canonical catalog of all 17 villa minigames automatically displayed as
+ * Canonical catalog of all 14 villa minigames automatically displayed as
  * Hypixel-style clickable NPCs inside the 🎮 Game Room.
  *
  * Isometric coordinate note:
  *   sx = (tx - ty) * 32,  sy = (tx + ty) * 16
  *   u = tx + ty (screen Y row),  v = tx - ty (screen X col)
- * Three spacious arcs flanking the grand central red carpet ensure
- * >= 138px horizontal and >= 134px vertical spacing with zero signboard overlap.
+ * Three spacious symmetric arcs flanking the grand central red carpet ensure
+ * generous horizontal and vertical spacing with zero signboard overlap.
  */
 export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
   // === Row 1: Hero Spotlight Grand Arc — 5 Core Recommended Games ===
@@ -147,22 +147,7 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     featured: true,
   },
 
-  // === Row 2: Mid Wing Arc ===
-  {
-    id: 'lantern',
-    icon: '🕯️',
-    name: () => tx('雨夜守灯', 'Penjaga Lentera'),
-    category: 'story',
-    categoryBadge: () => tx('微恐解谜', 'Misteri'),
-    categoryColor: '#d98a3c',
-    pedestalAccent: '#f5b851',
-    npcChar: 'lin',
-    npcCostume: 'detective_trench',
-    npcHat: 'beret',
-    propKind: 'lantern',
-    tx: 3.1,
-    ty: 20.6,
-  },
+  // === Row 2: Mid Wing Arc — 4 Symmetric Games ===
   {
     id: 'wordsync',
     icon: '🧠',
@@ -175,8 +160,8 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcCostume: 'preppy_academy',
     npcHat: 'beret',
     propKind: 'crystal',
-    tx: 5.0,
-    ty: 18.4,
+    tx: 6.3,
+    ty: 17.1,
   },
   {
     id: 'scooter',
@@ -190,22 +175,7 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcCostume: 'island_resort',
     npcHat: 'baseball_cap',
     propKind: 'helmet',
-    tx: 7.2,
-    ty: 16.0,
-  },
-  {
-    id: 'sate',
-    icon: '🔥',
-    name: () => tx('烤沙爹节奏', 'Bakar Sate'),
-    category: 'action',
-    categoryBadge: () => tx('节奏炭烤', 'Ritme'),
-    categoryColor: '#e87c45',
-    pedestalAccent: '#ff9d5c',
-    npcChar: 'lin',
-    npcCostume: 'batik_shirt',
-    npcHat: 'straw_hat',
-    propKind: 'skewer',
-    tx: 9.4,
+    tx: 9.2,
     ty: 13.6,
   },
   {
@@ -221,55 +191,25 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcHat: 'beret',
     propKind: 'palette',
     tx: 13.6,
-    ty: 9.4,
+    ty: 9.2,
   },
   {
     id: 'wyr',
     icon: '⚡',
     name: () => tx('默契二选一', 'Pilih Mana'),
     category: 'word',
-    categoryBadge: () => tx('文字默契', 'Pilihan'),
+    categoryBadge: () => tx('AI 出题', 'Pilihan AI'),
     categoryColor: '#f0b840',
     pedestalAccent: '#ffd966',
     npcChar: 'milo',
     npcCostume: 'retro_college',
     npcHat: 'beanie',
     propKind: 'choice_cards',
-    tx: 16.0,
-    ty: 7.2,
-  },
-  {
-    id: 'wordchain',
-    icon: '🔤',
-    name: () => tx('尾字接龙', 'Sambung Kata'),
-    category: 'word',
-    categoryBadge: () => tx('双语接龙', 'Kata'),
-    categoryColor: '#66bb6a',
-    pedestalAccent: '#8ae08e',
-    npcChar: 'lin',
-    npcCostume: 'neo_chinese',
-    npcHat: 'none',
-    propKind: 'scroll',
-    tx: 18.4,
-    ty: 5.0,
-  },
-  {
-    id: 'lanternWalk',
-    icon: '🏮',
-    name: () => tx('守灯·漫步版', 'Lentera · Jalan'),
-    category: 'story',
-    categoryBadge: () => tx('提灯探索', 'Eksplor'),
-    categoryColor: '#e09848',
-    pedestalAccent: '#ffd166',
-    npcChar: 'milo',
-    npcCostume: 'yellow_raincoat',
-    npcHat: 'bucket_hat',
-    propKind: 'lantern_walk',
-    tx: 20.6,
-    ty: 3.1,
+    tx: 17.1,
+    ty: 6.3,
   },
 
-  // === Row 3: Front Wing Arc ===
+  // === Row 3: Front Wing Arc — 5 Symmetric Games ===
   {
     id: 'energyclash',
     icon: '⚡',
@@ -282,7 +222,7 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcCostume: 'gym_sport',
     npcHat: 'sport_headband',
     propKind: 'energy',
-    tx: 10.0,
+    tx: 10.2,
     ty: 21.2,
   },
   {
@@ -297,8 +237,8 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcCostume: 'gym_sport',
     npcHat: 'sport_headband',
     propKind: 'rope',
-    tx: 12.2,
-    ty: 19.0,
+    tx: 12.6,
+    ty: 18.2,
   },
   {
     id: 'hideseek',
@@ -312,8 +252,8 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcCostume: 'casual_hoodie',
     npcHat: 'dino_hood',
     propKind: 'magnifier',
-    tx: 14.4,
-    ty: 16.8,
+    tx: 15.2,
+    ty: 15.2,
   },
   {
     id: 'snakes',
@@ -327,23 +267,8 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcCostume: 'preppy_academy',
     npcHat: 'baseball_cap',
     propKind: 'dice',
-    tx: 16.8,
-    ty: 14.4,
-  },
-  {
-    id: 'gobblet',
-    icon: '⭕',
-    name: () => tx('套娃井字棋', 'Gobblet'),
-    category: 'board',
-    categoryBadge: () => tx('大吃小', '3×3'),
-    categoryColor: '#f0944d',
-    pedestalAccent: '#ffb36b',
-    npcChar: 'lin',
-    npcCostume: 'retro_college',
-    npcHat: 'bucket_hat',
-    propKind: 'gobblet',
-    tx: 19.0,
-    ty: 12.2,
+    tx: 18.2,
+    ty: 12.6,
   },
   {
     id: 'gomoku',
@@ -358,10 +283,10 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     npcHat: 'none',
     propKind: 'gomoku',
     tx: 21.2,
-    ty: 10.0,
+    ty: 10.2,
   },
 ];
 
-export const GAME_HALL_BY_ID: Record<GameHallLaunchId, GameHallEntry> = Object.fromEntries(
+export const GAME_HALL_BY_ID: Partial<Record<GameHallLaunchId, GameHallEntry>> = Object.fromEntries(
   GAME_HALL_CATALOG.map((e) => [e.id, e])
-) as Record<GameHallLaunchId, GameHallEntry>;
+) as Partial<Record<GameHallLaunchId, GameHallEntry>>;

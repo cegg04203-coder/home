@@ -735,7 +735,7 @@ export class VillaHud {
 
     this.treeDesignDockBtnEl.classList.add('hidden');
     this.gymMemoryDockBtnEl.classList.toggle('hidden', !dining?.nearGymMemory);
-    this.sateYardDockBtnEl.classList.toggle('hidden', !dining?.inYardSate);
+    this.sateYardDockBtnEl.classList.add('hidden');
     this.roadRaceDockBtnEl.classList.toggle('hidden', !dining?.inRoadZone);
     this.roadLiveryDockBtnEl.classList.toggle('hidden', !dining?.inRoadZone);
   }

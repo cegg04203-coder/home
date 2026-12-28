@@ -1136,11 +1136,6 @@ export class VillaFeatureModals {
           <strong>围炉烤火取暖</strong>
           <small>伸手烤暖暖，冒出幸福小气泡</small>
         </button>
-        <button type="button" class="campfire-card sate-launch" id="cf-open-sate-btn">
-          <div class="cf-icon">🍢</div>
-          <strong>🔥 庭院烤沙爹节奏战</strong>
-          <small>30s 限时翻串刷花生酱 · 双人联机比拼</small>
-        </button>
         ${
           xmasOn
             ? `

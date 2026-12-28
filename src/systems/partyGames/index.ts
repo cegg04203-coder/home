@@ -357,22 +357,6 @@ export class PartyGamesHub {
         </div>
 
         <div class="pg-hub-sec">
-          <div class="pg-hub-sec-title">${PARTY_TEXT.catStory()}</div>
-          <div class="pg-hub-grid">
-            <button type="button" class="pg-hub-tile new pg-hub-tile-lantern" data-launch="lantern">
-              <span class="pg-tile-ico">🕯️</span>
-              <span class="pg-tile-name">${tx('雨夜守灯', 'Penjaga Lentera')}</span>
-              <span class="pg-tile-sub">${tx('双人非对称 · 三幕微恐', '2P Asimetris · 3 Babak')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile new pg-hub-tile-lantern-walk" data-launch="lanternWalk">
-              <span class="pg-tile-ico">🕯️</span>
-              <span class="pg-tile-name">${tx('雨夜守灯·漫步版', 'Penjaga Lentera · Eksplorasi')}</span>
-              <span class="pg-tile-sub">${tx('像素小人自由漫步 · 提灯隔屏探索', 'Karakter Piksel · Lentera 2P')}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catAction()}</div>
           <div class="pg-hub-grid">
             <button type="button" class="pg-hub-tile new" data-launch="tongxin">
@@ -383,7 +367,7 @@ export class PartyGamesHub {
             <button type="button" class="pg-hub-tile new" data-launch="pillowduel">
               <span class="pg-tile-ico">🥊</span>
               <span class="pg-tile-name">${tx('枕头大乱斗', 'Perang Bantal')}</span>
-              <span class="pg-tile-sub">${tx('横屏 1v1', 'Lanskap 1v1')} · ${pillowNetTag}</span>
+              <span class="pg-tile-sub">${tx('横屏 1v1 · 10点配装', 'Lanskap 1v1')} · ${pillowNetTag}</span>
             </button>
             <button type="button" class="pg-hub-tile" data-launch="hideseek">
               <span class="pg-tile-ico">🙈</span>
@@ -400,11 +384,6 @@ export class PartyGamesHub {
               <span class="pg-tile-name">${tx('小摩托冲刺', 'Balap Motor')}</span>
               <span class="pg-tile-sub">${tx('500m 椰林大道', '幽灵镜像 1v1')}</span>
             </button>
-            <button type="button" class="pg-hub-tile" data-launch="sate">
-              <span class="pg-tile-ico">🔥</span>
-              <span class="pg-tile-name">${tx('烤沙爹节奏', 'Bakar Sate')}</span>
-              <span class="pg-tile-sub">${tx('30s 庭院战', '金黄 +2')}</span>
-            </button>
             <button type="button" class="pg-hub-tile" data-launch="pictionary">
               <span class="pg-tile-ico">🎨</span>
               <span class="pg-tile-name">${tx('你画我猜', 'Gambar Tebak')}</span>
@@ -419,12 +398,7 @@ export class PartyGamesHub {
             <button type="button" class="pg-hub-tile new" data-launch="wyr">
               <span class="pg-tile-ico">⚡</span>
               <span class="pg-tile-name">${tx('默契二选一', 'Pilih Mana')}</span>
-              <span class="pg-tile-sub">${tx('双盲 5 题', '28 双语卡')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile new" data-launch="wordchain">
-              <span class="pg-tile-ico">🔤</span>
-              <span class="pg-tile-name">${tx('尾字接龙', 'Sambung Kata')}</span>
-              <span class="pg-tile-sub">${tx('中/印 12s', '3 颗心对决')}</span>
+              <span class="pg-tile-sub">${tx('DeepSeek AI 动态 5 题', 'AI DeepSeek · 5 Soal')}</span>
             </button>
           </div>
         </div>
@@ -451,11 +425,6 @@ export class PartyGamesHub {
               <span class="pg-tile-ico">🎲</span>
               <span class="pg-tile-name">${tx('蛇梯棋', 'Ular Tangga')}</span>
               <span class="pg-tile-sub">${tx('掷骰攀梯', '6×6 / 8×8')}</span>
-            </button>
-            <button type="button" class="pg-hub-tile" data-launch="gobblet">
-              <span class="pg-tile-ico">⭕</span>
-              <span class="pg-tile-name">${tx('套娃井字棋', 'Gobblet')}</span>
-              <span class="pg-tile-sub">${tx('大吃小三连', '3×3 吞噬')}</span>
             </button>
             <button type="button" class="pg-hub-tile" data-launch="gomoku">
               <span class="pg-tile-ico">⚫</span>
