@@ -27,6 +27,13 @@ export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
 export type PillowSkinId = 'cloud' | 'batik' | 'porcelain' | 'cyber' | 'baguette';
+export type PillowUltSkillId =
+  | 'pillow_nova'
+  | 'meteor_pillows'
+  | 'phantom_strike'
+  | 'feather_tornado'
+  | 'spring_shield'
+  | 'feather_veil';
 export type PillowComboStep = 1 | 2 | 3;
 export type PillowDuelItemKind = 'giant_pillow' | 'slipper';
 export type PillowDuelMoveKind =
@@ -357,6 +364,7 @@ export type PartyGameMsg =
       starterName: string;
       starterSlot?: PartySlot;
       pillowSkin?: PillowSkinId;
+      ultSkillId?: PillowUltSkillId;
     }
   | {
       game: 'pillowduel';
@@ -370,6 +378,27 @@ export type PartyGameMsg =
       gameId: string | null;
       slot: PartySlot;
       pillowSkin: PillowSkinId;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'ult_skill';
+      gameId: string | null;
+      slot: PartySlot;
+      ultSkillId: PillowUltSkillId;
+    }
+  | {
+      game: 'pillowduel';
+      k: 'ult_cast';
+      gameId: string;
+      round: number;
+      slot: PartySlot;
+      ultSkillId: PillowUltSkillId;
+      x: number;
+      y: number;
+      facing: 1 | -1;
+      pillowSkin: PillowSkinId;
+      targets?: number[];
+      healHp?: number;
     }
   | {
       game: 'pillowduel';
@@ -808,8 +837,12 @@ export interface PillowStatePacket {
   item: PillowDuelItemKind | null;
   itemCharges: number;
   pillowSkin?: PillowSkinId;
+  ultSkillId?: PillowUltSkillId;
   comboStep?: PillowComboStep;
   invulnMs?: number;
+  guardGauge?: number;
+  guardExhaustMs?: number;
+  springShieldMs?: number;
   seq: number;
 }
 

@@ -13,12 +13,98 @@ import type {
   PillowDuelStage,
   PillowSkinId,
   PillowStatePacket,
+  PillowUltSkillId,
 } from './types';
 
 type MatchPhase = 'lobby' | 'round_intro' | 'fighting' | 'round_over' | 'match_over';
 
 const PILLOW_SKIN_STORAGE_KEY = 'villia_pillow_skin_v1';
 const PILLOW_SKIN_IDS: readonly PillowSkinId[] = ['cloud', 'batik', 'porcelain', 'cyber', 'baguette'];
+
+const PILLOW_ULT_STORAGE_KEY = 'villia_pillow_ult_v1';
+const PILLOW_ULT_SKILL_IDS: readonly PillowUltSkillId[] = [
+  'pillow_nova',
+  'meteor_pillows',
+  'phantom_strike',
+  'feather_tornado',
+  'spring_shield',
+  'feather_veil',
+];
+
+interface PillowUltSkillMeta {
+  id: PillowUltSkillId;
+  icon: string;
+  name: () => string;
+  tag: () => string;
+  isAttack: boolean;
+}
+
+const PILLOW_ULT_META: Record<PillowUltSkillId, PillowUltSkillMeta> = {
+  pillow_nova: {
+    id: 'pillow_nova',
+    icon: '💥',
+    name: () => PARTY_TEXT.pdUltNovaName(),
+    tag: () => PARTY_TEXT.pdUltNovaTag(),
+    isAttack: true,
+  },
+  meteor_pillows: {
+    id: 'meteor_pillows',
+    icon: '☄️',
+    name: () => PARTY_TEXT.pdUltMeteorName(),
+    tag: () => PARTY_TEXT.pdUltMeteorTag(),
+    isAttack: true,
+  },
+  phantom_strike: {
+    id: 'phantom_strike',
+    icon: '👻',
+    name: () => PARTY_TEXT.pdUltPhantomName(),
+    tag: () => PARTY_TEXT.pdUltPhantomTag(),
+    isAttack: true,
+  },
+  feather_tornado: {
+    id: 'feather_tornado',
+    icon: '🌪️',
+    name: () => PARTY_TEXT.pdUltTornadoName(),
+    tag: () => PARTY_TEXT.pdUltTornadoTag(),
+    isAttack: true,
+  },
+  spring_shield: {
+    id: 'spring_shield',
+    icon: '🛡️',
+    name: () => PARTY_TEXT.pdUltSpringName(),
+    tag: () => PARTY_TEXT.pdUltSpringTag(),
+    isAttack: false,
+  },
+  feather_veil: {
+    id: 'feather_veil',
+    icon: '🦚',
+    name: () => PARTY_TEXT.pdUltVeilName(),
+    tag: () => PARTY_TEXT.pdUltVeilTag(),
+    isAttack: false,
+  },
+};
+
+function isValidPillowUlt(v: unknown): v is PillowUltSkillId {
+  return typeof v === 'string' && (PILLOW_ULT_SKILL_IDS as readonly string[]).includes(v);
+}
+
+function loadSavedPillowUlt(): PillowUltSkillId {
+  try {
+    const raw = window.localStorage.getItem(PILLOW_ULT_STORAGE_KEY);
+    if (isValidPillowUlt(raw)) return raw;
+  } catch {
+    // ignore storage restriction
+  }
+  return 'pillow_nova';
+}
+
+function savePillowUlt(skill: PillowUltSkillId): void {
+  try {
+    window.localStorage.setItem(PILLOW_ULT_STORAGE_KEY, skill);
+  } catch {
+    // ignore storage restriction
+  }
+}
 
 type SkinParticleKind = 'feather' | 'petal' | 'porcelain' | 'pixel_sq' | 'crumb';
 
@@ -190,6 +276,36 @@ interface Fighter {
   hpSyncLockUntilMs: number;
   specialWarnPlayed: boolean;
   pillowSkin: PillowSkinId;
+  ultSkillId: PillowUltSkillId;
+  ultCooldown: number;
+  guardGauge: number;
+  guardExhaustLock: number;
+  guardRechargeDelay: number;
+  springShieldTimer: number;
+  blindTimer: number;
+}
+
+interface NovaWave {
+  id: string;
+  owner: PartySlot;
+  x: number;
+  radius: number;
+  maxRadius: number;
+  speed: number;
+  pillowSkin: PillowSkinId;
+  hitDone: boolean;
+}
+
+interface MeteorStrike {
+  id: string;
+  owner: PartySlot;
+  x: number;
+  delay: number;
+  warnAge: number;
+  warnDur: number;
+  pillowSkin: PillowSkinId;
+  impacted: boolean;
+  fadeAge: number;
 }
 
 interface BalloonItem {
@@ -216,6 +332,8 @@ interface Projectile {
   reflected: boolean;
   hitDone: boolean;
   pillowSkin?: PillowSkinId;
+  lastHitAt?: number;
+  hitCount?: number;
 }
 
 interface FeatherParticle {
@@ -335,8 +453,26 @@ const MINI_THROW_STARTUP = 0.18;
 const MINI_THROW_TOTAL = 0.44;
 
 const SPECIAL_STARTUP = 0.45;
+const SPECIAL_UTILITY_STARTUP = 0.16;
 const SPECIAL_ACTIVE = 0.18;
-const SPECIAL_TOTAL = 0.9;
+const SPECIAL_TOTAL = 0.82;
+const SPECIAL_UTILITY_TOTAL = 0.36;
+
+const ULT_COOLDOWN_SEC = 18.0;
+const GUARD_MAX_SEC = 2.0;
+const GUARD_EXHAUST_LOCK_SEC = 0.6;
+const GUARD_RECHARGE_DELAY_SEC = 0.35;
+const GUARD_RECHARGE_RATE = 1.65;
+
+const SPRING_SHIELD_DUR = 1.8;
+const FEATHER_VEIL_BLIND_DUR = 0.9;
+const FEATHER_VEIL_HEAL_HP = 11;
+const TORNADO_DUR = 2.0;
+const TORNADO_TICK_SEC = 0.45;
+const METEOR_WARN_DUR = 0.42;
+const METEOR_RADIUS = 54;
+const NOVA_MAX_RADIUS = 215;
+const NOVA_SPEED = 560;
 
 const LIGHT_WORDS = ['POOF!', 'FLUFF!', 'BOP!'];
 const HEAVY_WORDS = ['BONK!', 'WHAM!', 'BOOF!'];
@@ -355,7 +491,8 @@ function makeFighter(
   character: CharacterId,
   costume: CostumeId,
   parts?: OutfitParts,
-  pillowSkin: PillowSkinId = 'cloud'
+  pillowSkin: PillowSkinId = 'cloud',
+  ultSkillId: PillowUltSkillId = 'pillow_nova'
 ): Fighter {
   const startX = slot === 'host' ? 250 : ARENA_W - 250;
   return {
@@ -410,6 +547,13 @@ function makeFighter(
     hpSyncLockUntilMs: 0,
     specialWarnPlayed: false,
     pillowSkin,
+    ultSkillId,
+    ultCooldown: 0,
+    guardGauge: GUARD_MAX_SEC,
+    guardExhaustLock: 0,
+    guardRechargeDelay: 0,
+    springShieldTimer: 0,
+    blindTimer: 0,
   };
 }
 
@@ -435,8 +579,6 @@ export class PillowDuelGame {
   private p1HpTrail: HTMLDivElement;
   private p2HpFill: HTMLDivElement;
   private p2HpTrail: HTMLDivElement;
-  private p1EnFill: HTMLDivElement;
-  private p2EnFill: HTMLDivElement;
   private p1WinsEl: HTMLSpanElement;
   private p2WinsEl: HTMLSpanElement;
   private p1ItemEl: HTMLSpanElement;
@@ -455,7 +597,10 @@ export class PillowDuelGame {
   private btnHeavyCdMask: HTMLSpanElement;
   private btnHeavyCdNum: HTMLSpanElement;
   private btnGuard: HTMLButtonElement;
+  private btnGuardRing: HTMLSpanElement;
   private btnSpecial: HTMLButtonElement;
+  private btnSpecialCdMask: HTMLSpanElement;
+  private btnSpecialCdNum: HTMLSpanElement;
   private btnThrow: HTMLButtonElement;
   private btnThrowCdMask: HTMLSpanElement;
   private btnThrowCdNum: HTMLSpanElement;
@@ -475,6 +620,8 @@ export class PillowDuelGame {
   private guestFighter!: Fighter;
   private balloonItems: BalloonItem[] = [];
   private projectiles: Projectile[] = [];
+  private novaWaves: NovaWave[] = [];
+  private meteorStrikes: MeteorStrike[] = [];
   private particles: FeatherParticle[] = [];
   private popups: ComicPopup[] = [];
 
@@ -492,9 +639,11 @@ export class PillowDuelGame {
   private specialBannerTimer = 0;
   private elapsedSec = 0;
 
-  // Skin state
+  // Skin & Ultimate selection state
   private localPillowSkin: PillowSkinId = loadSavedPillowSkin();
   private remotePillowSkin: PillowSkinId = 'cloud';
+  private localUltSkill: PillowUltSkillId = loadSavedPillowUlt();
+  private remoteUltSkill: PillowUltSkillId = 'pillow_nova';
 
   // Input state
   private inputLeft = false;
@@ -579,10 +728,6 @@ export class PillowDuelGame {
                   <div class="pd-hp-fill p1" id="pd-p1-hp-fill"></div>
                   <span class="pd-bar-caption">${PARTY_TEXT.pdVitality()}</span>
                 </div>
-                <div class="pd-en-track">
-                  <div class="pd-en-fill" id="pd-p1-en-fill"></div>
-                  <span class="pd-en-caption">${PARTY_TEXT.pdEnergy()}</span>
-                </div>
               </div>
 
               <!-- Center Clock & BO3 -->
@@ -602,10 +747,6 @@ export class PillowDuelGame {
                   <div class="pd-hp-trail" id="pd-p2-hp-trail"></div>
                   <div class="pd-hp-fill p2" id="pd-p2-hp-fill"></div>
                   <span class="pd-bar-caption">${PARTY_TEXT.pdVitality()}</span>
-                </div>
-                <div class="pd-en-track">
-                  <div class="pd-en-fill" id="pd-p2-en-fill"></div>
-                  <span class="pd-en-caption">${PARTY_TEXT.pdEnergy()}</span>
                 </div>
               </div>
             </div>
@@ -645,9 +786,11 @@ export class PillowDuelGame {
                 <span class="pd-throw-cd-num" id="pd-throw-cd-num"></span>
               </button>
               <div class="pd-act-row top">
-                <button type="button" class="pd-act-btn special" id="pd-btn-special" disabled>
-                  <span class="pd-btn-ico">🌟</span>
+                <button type="button" class="pd-act-btn special" id="pd-btn-special">
+                  <span class="pd-btn-ico">${PILLOW_ULT_META[this.localUltSkill].icon}</span>
                   <span class="pd-btn-lbl">${PARTY_TEXT.pdSpecial()}</span>
+                  <span class="pd-special-cd-mask" id="pd-special-cd-mask"></span>
+                  <span class="pd-special-cd-num" id="pd-special-cd-num"></span>
                 </button>
                 <button type="button" class="pd-act-btn heavy" id="pd-btn-heavy">
                   <span class="pd-btn-ico">💥</span>
@@ -658,6 +801,7 @@ export class PillowDuelGame {
               </div>
               <div class="pd-act-row bottom">
                 <button type="button" class="pd-act-btn guard" id="pd-btn-guard">
+                  <span class="pd-guard-ring" id="pd-guard-ring"></span>
                   <span class="pd-btn-ico">🛡️</span>
                   <span class="pd-btn-lbl">${PARTY_TEXT.pdGuard()}</span>
                 </button>
@@ -693,8 +837,6 @@ export class PillowDuelGame {
     this.p1HpTrail = this.overlay.querySelector('#pd-p1-hp-trail')!;
     this.p2HpFill = this.overlay.querySelector('#pd-p2-hp-fill')!;
     this.p2HpTrail = this.overlay.querySelector('#pd-p2-hp-trail')!;
-    this.p1EnFill = this.overlay.querySelector('#pd-p1-en-fill')!;
-    this.p2EnFill = this.overlay.querySelector('#pd-p2-en-fill')!;
     this.p1WinsEl = this.overlay.querySelector('#pd-p1-wins')!;
     this.p2WinsEl = this.overlay.querySelector('#pd-p2-wins')!;
     this.p1ItemEl = this.overlay.querySelector('#pd-p1-item')!;
@@ -712,7 +854,10 @@ export class PillowDuelGame {
     this.btnHeavyCdMask = this.overlay.querySelector('#pd-heavy-cd-mask')!;
     this.btnHeavyCdNum = this.overlay.querySelector('#pd-heavy-cd-num')!;
     this.btnGuard = this.overlay.querySelector('#pd-btn-guard')!;
+    this.btnGuardRing = this.overlay.querySelector('#pd-guard-ring')!;
     this.btnSpecial = this.overlay.querySelector('#pd-btn-special')!;
+    this.btnSpecialCdMask = this.overlay.querySelector('#pd-special-cd-mask')!;
+    this.btnSpecialCdNum = this.overlay.querySelector('#pd-special-cd-num')!;
     this.btnThrow = this.overlay.querySelector('#pd-btn-throw')!;
     this.btnThrowCdMask = this.overlay.querySelector('#pd-throw-cd-mask')!;
     this.btnThrowCdNum = this.overlay.querySelector('#pd-throw-cd-num')!;
@@ -782,6 +927,9 @@ export class PillowDuelGame {
       this.soloAiMode
         ? PILLOW_SKIN_IDS[(PILLOW_SKIN_IDS.indexOf(this.localPillowSkin) + 1) % PILLOW_SKIN_IDS.length]
         : this.remotePillowSkin;
+    const aiPartnerUlt: PillowUltSkillId = this.soloAiMode
+      ? PILLOW_ULT_SKILL_IDS[Math.floor(Math.random() * PILLOW_ULT_SKILL_IDS.length)]
+      : this.remoteUltSkill;
 
     if (!this.soloAiMode && role === 'guest') {
       this.hostFighter = makeFighter(
@@ -790,7 +938,8 @@ export class PillowDuelGame {
         partnerChar,
         partnerCostume,
         partnerParts,
-        aiPartnerSkin
+        aiPartnerSkin,
+        aiPartnerUlt
       );
       this.guestFighter = makeFighter(
         'guest',
@@ -798,7 +947,8 @@ export class PillowDuelGame {
         localChar,
         localCostume,
         localParts,
-        this.localPillowSkin
+        this.localPillowSkin,
+        this.localUltSkill
       );
     } else {
       this.hostFighter = makeFighter(
@@ -807,7 +957,8 @@ export class PillowDuelGame {
         localChar,
         localCostume,
         localParts,
-        this.localPillowSkin
+        this.localPillowSkin,
+        this.localUltSkill
       );
       this.guestFighter = makeFighter(
         'guest',
@@ -815,7 +966,8 @@ export class PillowDuelGame {
         partnerChar,
         partnerCostume,
         partnerParts,
-        aiPartnerSkin
+        aiPartnerSkin,
+        aiPartnerUlt
       );
     }
   }
@@ -855,6 +1007,8 @@ export class PillowDuelGame {
     this.roundTimeLeft = ROUND_TIME_SEC;
     this.balloonItems = [];
     this.projectiles = [];
+    this.novaWaves = [];
+    this.meteorStrikes = [];
     this.particles = [];
     this.popups = [];
     this.seenHitIds.clear();
@@ -875,6 +1029,13 @@ export class PillowDuelGame {
         gameId: this.gameId || null,
         slot: this.getMySlot(),
         pillowSkin: this.localPillowSkin,
+      });
+      this.hooks.sendPacket({
+        game: 'pillowduel',
+        k: 'ult_skill',
+        gameId: this.gameId || null,
+        slot: this.getMySlot(),
+        ultSkillId: this.localUltSkill,
       });
     }
 
@@ -1130,6 +1291,36 @@ export class PillowDuelGame {
         gameId: this.gameId || null,
         slot: this.getMySlot(),
         pillowSkin: skin,
+      });
+    }
+  }
+
+  private syncUltUi(): void {
+    this.lobbyCardEl.querySelectorAll<HTMLButtonElement>('[data-lobby-ult]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.lobbyUlt === this.localUltSkill);
+    });
+    const specIco = this.btnSpecial.querySelector('.pd-btn-ico');
+    if (specIco) specIco.textContent = PILLOW_ULT_META[this.localUltSkill].icon;
+  }
+
+  private setLocalUltSkill(skill: PillowUltSkillId, broadcast = true): void {
+    if (!isValidPillowUlt(skill)) return;
+    this.localUltSkill = skill;
+    savePillowUlt(skill);
+    const local = this.getLocalFighter();
+    if (local) {
+      local.ultSkillId = skill;
+    }
+    this.syncUltUi();
+    this.syncActionButtonsUI();
+    this.hooks.onPlayPop(640);
+    if (broadcast && this.isOnlineAvailable()) {
+      this.hooks.sendPacket({
+        game: 'pillowduel',
+        k: 'ult_skill',
+        gameId: this.gameId || null,
+        slot: this.getMySlot(),
+        ultSkillId: skill,
       });
     }
   }
@@ -1478,21 +1669,46 @@ export class PillowDuelGame {
     const graceSec = this.getRttGraceMs() / 1000;
     const dodgeSec = SPECIAL_DODGE_WINDOW_MS / 1000 + graceSec;
 
-    // 1) Opponent winding up special in the final 150ms (+RTT grace) before release
-    if (opp.state === 'special' && opp.stateTime >= Math.max(0.08, SPECIAL_STARTUP - dodgeSec) && opp.stateTime <= SPECIAL_STARTUP + 0.14) {
-      if (Math.abs(opp.x - def.x) < 420) return true;
+    // 1) Opponent winding up an attack ultimate in the final 150ms (+RTT grace) before release
+    const oppUltMeta = PILLOW_ULT_META[opp.ultSkillId] ?? PILLOW_ULT_META.pillow_nova;
+    if (
+      opp.state === 'special' &&
+      oppUltMeta.isAttack &&
+      opp.stateTime >= Math.max(0.08, SPECIAL_STARTUP - dodgeSec) &&
+      opp.stateTime <= SPECIAL_STARTUP + 0.14
+    ) {
+      if (opp.ultSkillId === 'phantom_strike' || Math.abs(opp.x - def.x) < 440) return true;
     }
 
-    // 2) Enemy special projectile about to collide within 150ms (+RTT grace)
+    // 2) Enemy special projectile (tornado/cannon) about to collide within 150ms (+RTT grace)
     for (const p of this.projectiles) {
       if (p.hitDone || p.owner === def.slot) continue;
       if (p.kind !== 'tornado' && p.kind !== 'cannon') continue;
       const distX = def.x - p.x;
-      const movingToward = (p.vx > 0 && distX >= -40) || (p.vx < 0 && distX <= 40);
+      const movingToward = (p.vx > 0 && distX >= -46) || (p.vx < 0 && distX <= 46);
       if (!movingToward) continue;
       const speed = Math.max(120, Math.abs(p.vx));
       const tti = Math.max(0, (Math.abs(distX) - 52) / speed);
-      if (tti <= dodgeSec + 0.04 && Math.abs(def.y - 46 - p.y) < 110) {
+      if (tti <= dodgeSec + 0.05 && Math.abs(def.y - 46 - p.y) < 110) {
+        return true;
+      }
+    }
+
+    // 2b) Expanding Nova Shockwave approaching defender along the ground
+    for (const w of this.novaWaves) {
+      if (w.hitDone || w.owner === def.slot) continue;
+      const distFromEdge = Math.abs(Math.abs(def.x - w.x) - w.radius);
+      const tti = distFromEdge / Math.max(120, w.speed);
+      if (tti <= dodgeSec + 0.05 && def.y >= GROUND_Y - 72) {
+        return true;
+      }
+    }
+
+    // 2c) Incoming Meteor Pillow about to impact near defender
+    for (const m of this.meteorStrikes) {
+      if (m.impacted || m.owner === def.slot || m.delay > 0) continue;
+      const rem = m.warnDur - m.warnAge;
+      if (rem >= -0.05 && rem <= dodgeSec + 0.04 && Math.abs(def.x - m.x) <= METEOR_RADIUS + 36) {
         return true;
       }
     }
@@ -1522,12 +1738,11 @@ export class PillowDuelGame {
     }
     this.grantInvuln(f, DODGE_INVULN_SEC, nowMs);
 
-    // Reward Just Dodge: immediately reset heavy CD & grant bonus energy!
+    // Reward Just Dodge: immediately reset 3.5s heavy CD!
     const hadCd = f.heavyCooldown > 0.02;
     f.heavyCooldown = 0;
     f.heavyBufferedUntilMs = 0;
     f.heavyReadyFlash = hadCd ? 0.55 : 0.35;
-    f.energy = Math.min(MAX_ENERGY, f.energy + 16);
     if (f.slot === this.getMySlot()) {
       this.triggerHeavyReadyHighlight();
     }
@@ -1618,12 +1833,16 @@ export class PillowDuelGame {
       state: local.state,
       stateTime: Math.round(local.stateTime * 1000) / 1000,
       hp: Math.round(local.hp),
-      energy: Math.round(local.energy),
+      energy: 0,
       item: local.item,
       itemCharges: local.itemCharges,
       pillowSkin: local.pillowSkin,
+      ultSkillId: local.ultSkillId,
       comboStep: local.lightComboStep,
       invulnMs: Math.max(0, Math.round(local.invulnTimer * 1000)),
+      guardGauge: Math.round((local.guardGauge / GUARD_MAX_SEC) * 100),
+      guardExhaustMs: Math.max(0, Math.round(local.guardExhaustLock * 1000)),
+      springShieldMs: Math.max(0, Math.round(local.springShieldTimer * 1000)),
       seq: this.stateSendSeq++,
     });
   }
@@ -1715,6 +1934,7 @@ export class PillowDuelGame {
   private triggerAirSlam(f: Fighter): void {
     this.clearInvuln(f);
     this.resetLightCombo(f);
+    f.springShieldTimer = 0;
     f.heavyCooldown = HEAVY_COOLDOWN_SEC;
     f.heavyBufferedUntilMs = 0;
     const opp = this.getOpponentOf(f);
@@ -1741,6 +1961,7 @@ export class PillowDuelGame {
   private triggerUppercut(f: Fighter): void {
     this.clearInvuln(f);
     this.resetLightCombo(f);
+    f.springShieldTimer = 0;
     f.heavyCooldown = HEAVY_COOLDOWN_SEC;
     f.heavyBufferedUntilMs = 0;
     const opp = this.getOpponentOf(f);
@@ -1784,6 +2005,7 @@ export class PillowDuelGame {
   private startLightComboSwing(f: Fighter, step: PillowComboStep, usingGiant: boolean): void {
     const nowMs = performance.now();
     this.clearInvuln(f);
+    f.springShieldTimer = 0;
     const opp = this.getOpponentOf(f);
     this.updateAutoFacing(f, opp, true);
 
@@ -1911,6 +2133,7 @@ export class PillowDuelGame {
 
     this.clearInvuln(f);
     this.resetLightCombo(f);
+    f.springShieldTimer = 0;
     f.heavyCooldown = HEAVY_COOLDOWN_SEC;
     f.heavyBufferedUntilMs = 0;
 
@@ -1931,7 +2154,6 @@ export class PillowDuelGame {
     const f = this.getLocalFighter();
     if (held && !this.inputGuard) {
       const now = performance.now();
-      f.guardPressedAt = now;
       // Just Dodge (zero new buttons): Direction + Guard during imminent special/heavy threat!
       const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
       if (
@@ -1940,43 +2162,59 @@ export class PillowDuelGame {
         (this.canAct(f) || f.state === 'dash') &&
         this.isSpecialThreatImminent(f, now)
       ) {
+        f.guardPressedAt = now;
         this.inputGuard = true;
         this.performJustDodge(f, moveDir as 1 | -1, undefined, true);
         return;
       }
+      if (f.guardExhaustLock > 0 || f.guardGauge <= 0.02) {
+        this.inputGuard = false;
+        this.hooks.onPlayPop(210);
+        return;
+      }
+      f.guardPressedAt = now;
     }
     this.inputGuard = held;
     if (!held && f.state === 'guard') {
       f.state = f.y < GROUND_Y - 2 ? 'jump' : 'idle';
       f.stateTime = 0;
+      f.guardRechargeDelay = Math.max(f.guardRechargeDelay, GUARD_RECHARGE_DELAY_SEC);
     }
   }
 
   private triggerSpecial(fighter?: Fighter): void {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
-    if (f.energy < MAX_ENERGY) return;
+    if (f.ultCooldown > 0.01) {
+      if (!fighter) this.hooks.onPlayPop(240);
+      return;
+    }
     if (!this.canAct(f) && f.state !== 'dash') return;
 
     this.clearInvuln(f);
     this.resetLightCombo(f);
+    f.springShieldTimer = 0;
     this.updateAutoFacing(f, this.getOpponentOf(f), true);
-    f.energy = 0;
+    f.ultCooldown = ULT_COOLDOWN_SEC;
     f.state = 'special';
     f.stateTime = 0;
     f.hitConfirmedThisSwing = false;
     f.specialWarnPlayed = true;
     f.vx = 0;
-    // Clear 0.45s telegraph sound & visual cue before projectile release!
-    this.hooks.onPlayEnergyCharge?.();
-    this.hooks.onPlayPillowSpecial?.();
 
-    const kind: 'tornado' | 'cannon' = f.character === 'lin' ? 'tornado' : 'cannon';
-    this.specialBannerText =
-      kind === 'tornado' ? PARTY_TEXT.pdSpecialTornado() : PARTY_TEXT.pdSpecialCannon();
-    this.specialBannerTimer = 1.15;
-    this.spawnFeathers(f.x, f.y - 54, 18, true);
+    const meta = PILLOW_ULT_META[f.ultSkillId] ?? PILLOW_ULT_META.pillow_nova;
+    if (meta.isAttack) {
+      // Clear 0.45s telegraph sound & visual cue before release!
+      this.hooks.onPlayEnergyCharge?.();
+    }
+    this.hooks.onPlayPillowSpecial?.();
+    this.specialBannerText = `${meta.icon} ${meta.name()}!`;
+    this.specialBannerTimer = 1.05;
+    this.spawnSkinParticles(f.x, f.y - 54, 14, f.pillowSkin, true);
     this.syncActionButtonsUI();
+    if (this.isOnlineMatch() && f.slot === this.getMySlot()) {
+      this.sendLocalStateNow();
+    }
   }
 
   private triggerThrowCooldownFeedback(f: Fighter): void {
@@ -2003,6 +2241,7 @@ export class PillowDuelGame {
 
     this.updateAutoFacing(f, this.getOpponentOf(f), true);
     this.resetLightCombo(f);
+    f.springShieldTimer = 0;
     f.state = 'mini_throw';
     f.stateTime = 0;
     f.hitConfirmedThisSwing = false;
@@ -2014,6 +2253,7 @@ export class PillowDuelGame {
 
   private performSlipperThrow(f: Fighter): void {
     this.updateAutoFacing(f, this.getOpponentOf(f), true);
+    f.springShieldTimer = 0;
     f.item = null;
     f.itemCharges = 0;
     f.state = 'throw';
@@ -2078,6 +2318,7 @@ export class PillowDuelGame {
         starterName: this.hooks.getLocalName(),
         starterSlot: this.getMySlot(),
         pillowSkin: this.localPillowSkin,
+        ultSkillId: this.localUltSkill,
       });
     }
 
@@ -2092,6 +2333,8 @@ export class PillowDuelGame {
     this.roundTimeLeft = ROUND_TIME_SEC;
     this.balloonItems = [];
     this.projectiles = [];
+    this.novaWaves = [];
+    this.meteorStrikes = [];
     this.seenHitIds.clear();
     this.hitStopMs = 0;
     this.shakeAmp = 0;
@@ -2110,8 +2353,13 @@ export class PillowDuelGame {
       f.stateTime = 0;
       f.hp = MAX_HP;
       f.trailHp = MAX_HP;
-      // Keep partial energy carry-over (up to 35%) between rounds for exciting pacing
-      f.energy = roundNo === 1 ? 0 : Math.min(35, Math.round(f.energy * 0.5));
+      f.energy = 0;
+      f.ultCooldown = 0;
+      f.guardGauge = GUARD_MAX_SEC;
+      f.guardExhaustLock = 0;
+      f.guardRechargeDelay = 0;
+      f.springShieldTimer = 0;
+      f.blindTimer = 0;
       f.item = null;
       f.itemCharges = 0;
       f.dashCooldown = 0;
@@ -2223,6 +2471,18 @@ export class PillowDuelGame {
     this.guestFighter.miniThrowCooldown = 0;
     this.hostFighter.heavyCooldown = 0;
     this.guestFighter.heavyCooldown = 0;
+    this.hostFighter.ultCooldown = 0;
+    this.guestFighter.ultCooldown = 0;
+    this.hostFighter.guardGauge = GUARD_MAX_SEC;
+    this.guestFighter.guardGauge = GUARD_MAX_SEC;
+    this.hostFighter.guardExhaustLock = 0;
+    this.guestFighter.guardExhaustLock = 0;
+    this.hostFighter.springShieldTimer = 0;
+    this.guestFighter.springShieldTimer = 0;
+    this.hostFighter.blindTimer = 0;
+    this.guestFighter.blindTimer = 0;
+    this.novaWaves = [];
+    this.meteorStrikes = [];
     this.resetLightCombo(this.hostFighter);
     this.resetLightCombo(this.guestFighter);
     this.clearInvuln(this.hostFighter);
@@ -2316,13 +2576,29 @@ export class PillowDuelGame {
       ${headerHtml}
       <div class="pd-card-net ${net.tone}">${net.text}</div>
       <div class="pd-card-rules">
-        <span>☁️ <b>${PARTY_TEXT.pdLight()}</b> ${tx('快攻打断', 'Cepat')}</span>
-        <span>💥 <b>${PARTY_TEXT.pdHeavy()}</b> ${tx('前摇破防', 'Tembus')}</span>
-        <span>⬇️ <b>${PARTY_TEXT.pdAirSlamRule()}</b></span>
-        <span>⬆️ <b>${PARTY_TEXT.pdUppercutRule()}</b></span>
-        <span>🛡️ <b>${PARTY_TEXT.pdGuard()}</b> ${tx('瞬按弹反', 'Tangkis')}</span>
+        <span>☁️ <b>${PARTY_TEXT.pdLight()}</b> ${tx('三连快攻', 'Kombo 3x')}</span>
+        <span>💥 <b>${PARTY_TEXT.pdHeavy()}</b> ${tx('3.5s破防', '3.5d Tembus')}</span>
+        <span>🛡️ <b>${PARTY_TEXT.pdGuard()}</b> ${tx('上限2s/弹反', 'Maks 2d/Tangkis')}</span>
         <span>🧸 <b>${PARTY_TEXT.pdThrowRule()}</b></span>
-        <span>🌟 <b>${PARTY_TEXT.pdSpecial()}</b> ${tx('满气一键', 'Penuh')}</span>
+        <span>🌟 <b>${PARTY_TEXT.pdSpecial()}</b> ${tx('18s自选必杀', 'CD 18d')}</span>
+      </div>
+      <div class="pd-lobby-ults">
+        <div class="pd-lobby-skins-head">🌟 ${PARTY_TEXT.pdUltLabel()}</div>
+        <div class="pd-lobby-ults-grid">
+          ${PILLOW_ULT_SKILL_IDS.map((id) => {
+            const m = PILLOW_ULT_META[id];
+            return `
+            <button type="button" class="pd-lobby-ult-btn${
+              id === this.localUltSkill ? ' active' : ''
+            }" data-lobby-ult="${id}">
+              <span class="pd-ult-ico">${m.icon}</span>
+              <span class="pd-ult-info">
+                <span class="pd-ult-name">${m.name()}</span>
+                <span class="pd-ult-tag">${m.tag()}</span>
+              </span>
+            </button>`;
+          }).join('')}
+        </div>
       </div>
       <div class="pd-lobby-skins">
         <div class="pd-lobby-skins-head">🎨 ${PARTY_TEXT.pdSkinLabel()}</div>
@@ -2357,6 +2633,13 @@ export class PillowDuelGame {
     `;
 
     this.lobbyCardEl.classList.remove('hidden');
+    this.lobbyCardEl.querySelectorAll<HTMLButtonElement>('[data-lobby-ult]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextUlt = btn.dataset.lobbyUlt as PillowUltSkillId;
+        if (!isValidPillowUlt(nextUlt) || nextUlt === this.localUltSkill) return;
+        this.setLocalUltSkill(nextUlt, true);
+      });
+    });
     this.lobbyCardEl.querySelectorAll<HTMLButtonElement>('[data-lobby-skin]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextSkin = btn.dataset.lobbySkin as PillowSkinId;
@@ -2386,21 +2669,36 @@ export class PillowDuelGame {
         if (isValidPillowSkin(msg.pillowSkin)) {
           this.remotePillowSkin = msg.pillowSkin;
         }
+        if (isValidPillowUlt(msg.ultSkillId)) {
+          this.remoteUltSkill = msg.ultSkillId;
+        }
         this.wins = { host: 0, guest: 0 };
         this.initFighters();
         if (isValidPillowSkin(msg.pillowSkin)) {
           const opp = this.getOpponentFighter();
           opp.pillowSkin = msg.pillowSkin;
         }
+        if (isValidPillowUlt(msg.ultSkillId)) {
+          const opp = this.getOpponentFighter();
+          opp.ultSkillId = msg.ultSkillId;
+        }
         this.syncStageChipUI();
         this.syncSkinUi();
-        // Reply immediately with our own pillow skin so starter sees it right away
+        this.syncUltUi();
+        // Reply immediately with our own pillow skin & ult skill so starter sees them right away
         this.hooks.sendPacket({
           game: 'pillowduel',
           k: 'skin',
           gameId: this.gameId,
           slot: this.getMySlot(),
           pillowSkin: this.localPillowSkin,
+        });
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'ult_skill',
+          gameId: this.gameId,
+          slot: this.getMySlot(),
+          ultSkillId: this.localUltSkill,
         });
         this.hooks.onToast(
           tx(`🥊 ${msg.starterName} 发起了枕头大乱斗！`, `🥊 ${msg.starterName} memulai Perang Bantal!`)
@@ -2423,6 +2721,76 @@ export class PillowDuelGame {
         if (opp) {
           opp.pillowSkin = msg.pillowSkin;
           this.spawnSkinParticles(opp.x + opp.facing * 24, opp.y - 54, 7, msg.pillowSkin, false);
+        }
+        break;
+      }
+      case 'ult_skill': {
+        if (msg.gameId && this.gameId && msg.gameId !== this.gameId) return;
+        if (!isValidPillowUlt(msg.ultSkillId)) return;
+        if (msg.slot === this.getMySlot()) return;
+        this.remoteUltSkill = msg.ultSkillId;
+        const opp = msg.slot === 'host' ? this.hostFighter : this.guestFighter;
+        if (opp) opp.ultSkillId = msg.ultSkillId;
+        break;
+      }
+      case 'ult_cast': {
+        if (msg.gameId !== this.gameId || msg.round !== this.round) return;
+        if (msg.slot === this.getMySlot()) return;
+        const caster = msg.slot === 'host' ? this.hostFighter : this.guestFighter;
+        const local = this.getLocalFighter();
+        const skin = isValidPillowSkin(msg.pillowSkin) ? msg.pillowSkin : caster.pillowSkin;
+        const meta = PILLOW_ULT_META[msg.ultSkillId] ?? PILLOW_ULT_META.pillow_nova;
+        this.specialBannerText = `${meta.icon} ${meta.name()}!`;
+        this.specialBannerTimer = 0.95;
+        this.hooks.onPlayPillowSpecial?.();
+        if (msg.ultSkillId === 'pillow_nova') {
+          this.novaWaves.push({
+            id: `${msg.slot}-nova-r-${this.projSeq++}`,
+            owner: msg.slot,
+            x: msg.x,
+            radius: 26,
+            maxRadius: NOVA_MAX_RADIUS,
+            speed: NOVA_SPEED,
+            pillowSkin: skin,
+            hitDone: false,
+          });
+          this.shakeAmp = Math.max(this.shakeAmp, 6);
+          this.hooks.onPlayLowThud();
+          this.spawnSkinParticles(msg.x, GROUND_Y - 18, 16, skin, true);
+        } else if (msg.ultSkillId === 'meteor_pillows') {
+          const xs = msg.targets && msg.targets.length > 0 ? msg.targets : [local.x];
+          xs.forEach((txPos, idx) => {
+            this.meteorStrikes.push({
+              id: `${msg.slot}-met-r-${this.projSeq++}`,
+              owner: msg.slot,
+              x: clamp(txPos, LEFT_WALL + 20, RIGHT_WALL - 20),
+              delay: idx * 0.36,
+              warnAge: 0,
+              warnDur: METEOR_WARN_DUR,
+              pillowSkin: skin,
+              impacted: false,
+              fadeAge: 0,
+            });
+          });
+        } else if (msg.ultSkillId === 'phantom_strike') {
+          for (let i = 0; i < 3; i++) {
+            this.spawnCyberAfterimage(caster.x, caster.y - 54, caster.facing * 0.14, 44, 68);
+          }
+          caster.x = clamp(msg.x, LEFT_WALL, RIGHT_WALL);
+          caster.targetX = caster.x;
+          caster.facing = msg.facing;
+          this.spawnSkinParticles(caster.x, caster.y - 52, 12, skin, true);
+        } else if (msg.ultSkillId === 'spring_shield') {
+          caster.springShieldTimer = SPRING_SHIELD_DUR;
+          this.spawnPuffBurst(caster.x, caster.y - 52, 10, '#88f4ff');
+          this.spawnPopup(caster.x, caster.y - 102, `${meta.icon}`, '#a8f0ff', '#165a7a', 1.1);
+        } else if (msg.ultSkillId === 'feather_veil') {
+          const healAmt = typeof msg.healHp === 'number' ? msg.healHp : FEATHER_VEIL_HEAL_HP;
+          caster.hp = Math.min(MAX_HP, caster.hp + healAmt);
+          local.blindTimer = FEATHER_VEIL_BLIND_DUR;
+          this.spawnSkinParticles(caster.x, caster.y - 54, 18, skin, true);
+          this.spawnPopup(caster.x, caster.y - 104, PARTY_TEXT.pdVeilHealPop(healAmt), '#98ffbe', '#1b6b3a', 1.08);
+          this.syncBarsUI();
         }
         break;
       }
@@ -2687,7 +3055,21 @@ export class PillowDuelGame {
       case 'blocked': {
         if (msg.gameId !== this.gameId || msg.round !== this.round) return;
         const defender = msg.defenderSlot === this.getMySlot() ? this.getLocalFighter() : this.getOpponentFighter();
-        if (msg.reason === 'normal_guard' || !msg.reason) {
+        if (msg.reason === 'spring_shield') {
+          const local = this.getLocalFighter();
+          this.hooks.onPlayEnergyBlock?.();
+          this.hooks.onPlayPop(540);
+          this.spawnPopup(defender.x, defender.y - 104, PARTY_TEXT.pdSpringBouncePop(), '#9cf4ff', '#13557a', 1.12);
+          if (msg.defenderSlot !== this.getMySlot()) {
+            const pushDir = local.x < defender.x ? -1 : 1;
+            local.vx = pushDir * 290;
+            local.vy = -120;
+            local.state = 'hurt';
+            local.stateTime = 0;
+            local.stunDur = 0.26;
+            this.resetLightCombo(local);
+          }
+        } else if (msg.reason === 'normal_guard' || !msg.reason) {
           this.hooks.onPlayEnergyBlock?.();
           this.spawnPopup(defender.x, defender.y - 98, 'BOING!', '#7fd6ff', '#1b4766', 0.95);
         }
@@ -2714,6 +3096,13 @@ export class PillowDuelGame {
           gameId: this.gameId,
           slot: this.getMySlot(),
           pillowSkin: this.localPillowSkin,
+        });
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'ult_skill',
+          gameId: this.gameId,
+          slot: this.getMySlot(),
+          ultSkillId: this.localUltSkill,
         });
         if (this.getMySlot() === 'host') {
           this.hooks.sendPacket({
@@ -2792,6 +3181,19 @@ export class PillowDuelGame {
       remote.pillowSkin = pkt.pillowSkin;
       this.remotePillowSkin = pkt.pillowSkin;
     }
+    if (isValidPillowUlt(pkt.ultSkillId)) {
+      remote.ultSkillId = pkt.ultSkillId;
+      this.remoteUltSkill = pkt.ultSkillId;
+    }
+    if (typeof pkt.guardGauge === 'number') {
+      remote.guardGauge = clamp((pkt.guardGauge / 100) * GUARD_MAX_SEC, 0, GUARD_MAX_SEC);
+    }
+    if (typeof pkt.guardExhaustMs === 'number') {
+      remote.guardExhaustLock = clamp(pkt.guardExhaustMs / 1000, 0, GUARD_EXHAUST_LOCK_SEC);
+    }
+    if (typeof pkt.springShieldMs === 'number') {
+      remote.springShieldTimer = clamp(pkt.springShieldMs / 1000, 0, SPRING_SHIELD_DUR);
+    }
     if (pkt.state === 'air_slam') {
       remote.airSlamPlunged = pkt.stateTime >= AIR_SLAM_STARTUP;
       const landedNow = pkt.y >= GROUND_Y - 4 && pkt.stateTime >= AIR_SLAM_STARTUP;
@@ -2848,6 +3250,82 @@ export class PillowDuelGame {
       return;
     }
 
+    // 1b. Check active Spring Shield (reflects ranged mini-pillows/slippers & bounces normal melee attacks!)
+    if (local.springShieldTimer > 0) {
+      const isRanged = msg.moveKind === 'mini_pillow' || msg.moveKind === 'slipper';
+      const isNormalMelee =
+        msg.moveKind === 'light' ||
+        msg.moveKind === 'heavy' ||
+        msg.moveKind === 'air_slam' ||
+        msg.moveKind === 'uppercut' ||
+        msg.moveKind === 'giant';
+      if (isRanged) {
+        logBlocked('spring_shield_reflect');
+        if (msg.projId) {
+          const existing = this.projectiles.find((p) => p.id === msg.projId);
+          if (existing) existing.hitDone = true;
+        }
+        const opp = this.getOpponentFighter();
+        const dir: 1 | -1 = opp.x >= local.x ? 1 : -1;
+        const isMini = msg.moveKind === 'mini_pillow';
+        const rId = `${local.slot}-sref-${this.projSeq++}`;
+        const reflectedProj = {
+          id: rId,
+          kind: (isMini ? 'mini_pillow' : 'slipper') as 'slipper' | 'mini_pillow',
+          pillowSkin: isMini ? local.pillowSkin : undefined,
+          x: local.x + dir * 38,
+          y: local.y - 50,
+          vx: dir * (isMini ? 600 : 620),
+          vy: isMini ? -38 : -52,
+        };
+        this.projectiles.push({
+          id: rId,
+          owner: local.slot,
+          kind: reflectedProj.kind,
+          x: reflectedProj.x,
+          y: reflectedProj.y,
+          vx: reflectedProj.vx,
+          vy: reflectedProj.vy,
+          age: 0,
+          maxAge: 2.0,
+          spin: 0,
+          reflected: true,
+          hitDone: false,
+          pillowSkin: reflectedProj.pillowSkin,
+        });
+        this.hooks.onPlayEnergyBlock?.();
+        this.spawnPopup(local.x, local.y - 102, PARTY_TEXT.pdSpringBouncePop(), '#9cf4ff', '#13557a', 1.12);
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'parry',
+          gameId: this.gameId,
+          round: this.round,
+          hitId: msg.hitId,
+          defenderSlot: local.slot,
+          specialParry: false,
+          reflectedProj,
+        });
+        return;
+      }
+      if (isNormalMelee) {
+        logBlocked('spring_shield');
+        this.hitStopMs = 55;
+        this.hooks.onPlayEnergyBlock?.();
+        this.spawnPuffBurst(local.x + local.facing * 24, local.y - 52, 10, '#9cf4ff');
+        this.spawnPopup(local.x, local.y - 104, PARTY_TEXT.pdSpringBouncePop(), '#9cf4ff', '#13557a', 1.12);
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'blocked',
+          gameId: this.gameId,
+          round: this.round,
+          hitId: msg.hitId,
+          defenderSlot: local.slot,
+          reason: 'spring_shield',
+        });
+        return;
+      }
+    }
+
     // 2. Check Just Dodge (Direction + Guard pressed within 150ms + RTT grace)
     const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
     const guardAgeMs = now - local.guardPressedAt;
@@ -2870,15 +3348,16 @@ export class PillowDuelGame {
     }
 
     // 3. Check Perfect Parry: Special requires tight 120ms (+RTT grace) timing; normal moves use 170ms (+RTT grace)
+    const guardAvailable = local.guardExhaustLock <= 0 && local.guardGauge > 0.01;
     const parryLimitMs = (isSpecialHit ? SPECIAL_PARRY_WINDOW_MS : PARRY_WINDOW_MS) + rttGraceMs;
-    const inParryWindow = (local.state === 'guard' || this.inputGuard) && guardAgeMs <= parryLimitMs;
+    const inParryWindow =
+      guardAvailable && (local.state === 'guard' || this.inputGuard) && guardAgeMs <= parryLimitMs;
 
     if (inParryWindow) {
       logBlocked('perfect_parry');
       local.state = 'parry';
       local.stateTime = 0;
       local.parryFlash = 0.45;
-      local.energy = Math.min(MAX_ENERGY, local.energy + 28);
       this.hitStopMs = isSpecialHit ? 95 : 70;
       this.shakeAmp = isSpecialHit ? 8 : 6;
       this.hooks.onPlayPillowParry?.();
@@ -2947,11 +3426,10 @@ export class PillowDuelGame {
     }
 
     // 4. Normal Guard (cannot block Specials — holding Guard > 120ms gets guard-broken by Specials!)
-    const holdingGuard = local.state === 'guard' || this.inputGuard;
+    const holdingGuard = guardAvailable && (local.state === 'guard' || this.inputGuard);
     const isOverheadBypass = msg.moveKind === 'air_slam';
     if (holdingGuard && !msg.guardBreak && !isOverheadBypass && !isSpecialHit) {
       logBlocked('normal_guard');
-      local.energy = Math.min(MAX_ENERGY, local.energy + 10);
       local.vx = msg.knockbackX * 0.45;
       this.hitStopMs = 45;
       this.hooks.onPlayEnergyBlock?.();
@@ -3091,6 +3569,10 @@ export class PillowDuelGame {
         }
       }
       if (f.heavyReadyFlash > 0) f.heavyReadyFlash = Math.max(0, f.heavyReadyFlash - dt);
+      if (f.ultCooldown > 0) f.ultCooldown = Math.max(0, f.ultCooldown - dt);
+      if (f.guardExhaustLock > 0) f.guardExhaustLock = Math.max(0, f.guardExhaustLock - dt);
+      if (f.springShieldTimer > 0) f.springShieldTimer = Math.max(0, f.springShieldTimer - dt);
+      if (f.blindTimer > 0) f.blindTimer = Math.max(0, f.blindTimer - dt);
       if (f.hurtFlash > 0) f.hurtFlash = Math.max(0, f.hurtFlash - dt);
       if (f.parryFlash > 0) f.parryFlash = Math.max(0, f.parryFlash - dt);
       if (f.miniThrowShake > 0) f.miniThrowShake = Math.max(0, f.miniThrowShake - dt);
@@ -3301,6 +3783,7 @@ export class PillowDuelGame {
 
     this.updateBalloonItems(dt);
     this.updateMeleeAndSpecialSpawns();
+    this.updateUltimates(dt);
     this.updateProjectiles(dt);
 
     // Check KO
@@ -3328,12 +3811,16 @@ export class PillowDuelGame {
           state: local.state,
           stateTime: Math.round(local.stateTime * 1000) / 1000,
           hp: Math.round(local.hp),
-          energy: Math.round(local.energy),
+          energy: 0,
           item: local.item,
           itemCharges: local.itemCharges,
           pillowSkin: local.pillowSkin,
+          ultSkillId: local.ultSkillId,
           comboStep: local.lightComboStep,
           invulnMs: Math.max(0, Math.round(local.invulnTimer * 1000)),
+          guardGauge: Math.round((local.guardGauge / GUARD_MAX_SEC) * 100),
+          guardExhaustMs: Math.max(0, Math.round(local.guardExhaustLock * 1000)),
+          springShieldMs: Math.max(0, Math.round(local.springShieldTimer * 1000)),
           seq: this.stateSendSeq++,
         });
       }
@@ -3346,7 +3833,12 @@ export class PillowDuelGame {
   private applyLocalControl(f: Fighter, opp: Fighter, dt: number): void {
     const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
 
-    if (this.inputGuard && (f.state === 'idle' || f.state === 'walk' || f.state === 'guard')) {
+    if (
+      this.inputGuard &&
+      f.guardExhaustLock <= 0 &&
+      f.guardGauge > 0.01 &&
+      (f.state === 'idle' || f.state === 'walk' || f.state === 'guard')
+    ) {
       f.state = 'guard';
       f.vx *= Math.max(0, 1 - dt * 14);
       this.updateAutoFacing(f, opp);
@@ -3377,6 +3869,28 @@ export class PillowDuelGame {
     f.stateTime += dt;
     if (f.dashCooldown > 0) f.dashCooldown = Math.max(0, f.dashCooldown - dt);
     if (f.miniThrowCooldown > 0) f.miniThrowCooldown = Math.max(0, f.miniThrowCooldown - dt);
+
+    // Guard duration limit (2.0s max continuous guard -> 0.6s exhaust recovery lock; quick auto-recharge after release)
+    if (advanceStates) {
+      if (f.state === 'guard') {
+        f.guardGauge = Math.max(0, f.guardGauge - dt);
+        if (f.guardGauge <= 0) {
+          f.state = f.y < GROUND_Y - 2 ? 'jump' : 'idle';
+          f.stateTime = 0;
+          f.guardExhaustLock = GUARD_EXHAUST_LOCK_SEC;
+          f.guardRechargeDelay = GUARD_EXHAUST_LOCK_SEC;
+          this.hooks.onPlayLowThud();
+          this.spawnPuffBurst(f.x, f.y - 44, 8, '#ff9f9f');
+          this.spawnPopup(f.x, f.y - 102, PARTY_TEXT.pdGuardExhaustPop(), '#ffb8b8', '#7a1c1c', 1.04);
+        }
+      } else {
+        if (f.guardRechargeDelay > 0) {
+          f.guardRechargeDelay = Math.max(0, f.guardRechargeDelay - dt);
+        } else if (f.guardExhaustLock <= 0 && f.guardGauge < GUARD_MAX_SEC) {
+          f.guardGauge = Math.min(GUARD_MAX_SEC, f.guardGauge + GUARD_RECHARGE_RATE * dt);
+        }
+      }
+    }
 
     // Air slam dive impulse once anticipation completes (fast vertical slam + acceleration)
     if (f.state === 'air_slam' && !f.airSlamPlunged && f.stateTime >= AIR_SLAM_STARTUP) {
@@ -3611,9 +4125,13 @@ export class PillowDuelGame {
     } else if (f.state === 'mini_throw' && f.stateTime >= MINI_THROW_TOTAL) {
       f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
       f.stateTime = 0;
-    } else if (f.state === 'special' && f.stateTime >= SPECIAL_TOTAL) {
-      f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
-      f.stateTime = 0;
+    } else if (f.state === 'special') {
+      const ultMeta = PILLOW_ULT_META[f.ultSkillId] ?? PILLOW_ULT_META.pillow_nova;
+      const specTotal = ultMeta.isAttack ? SPECIAL_TOTAL : SPECIAL_UTILITY_TOTAL;
+      if (f.stateTime >= specTotal) {
+        f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
+        f.stateTime = 0;
+      }
     } else if (f.state === 'parry' && f.stateTime >= 0.24) {
       f.state = 'idle';
       f.stateTime = 0;
@@ -3708,13 +4226,28 @@ export class PillowDuelGame {
       }
     }
 
-    // React to incoming slipper or giant cannon!
+    // React to incoming slipper or mini-pillow!
     const incomingProj = this.projectiles.find(
       (p) => p.owner !== ai.slot && !p.hitDone && Math.abs(p.x - ai.x) < 145
     );
     if (incomingProj && this.canAct(ai)) {
+      if (
+        ai.ultSkillId === 'spring_shield' &&
+        ai.ultCooldown <= 0.01 &&
+        (incomingProj.kind === 'mini_pillow' || incomingProj.kind === 'slipper') &&
+        Math.random() < 0.28
+      ) {
+        ai.facing = dirToPlayer;
+        this.triggerSpecial(ai);
+        return;
+      }
       if (Math.random() < 0.075) {
-        if ((incomingProj.kind === 'slipper' || incomingProj.kind === 'mini_pillow') && Math.random() < 0.5) {
+        if (
+          ai.guardExhaustLock <= 0 &&
+          ai.guardGauge > 0.35 &&
+          (incomingProj.kind === 'slipper' || incomingProj.kind === 'mini_pillow') &&
+          Math.random() < 0.5
+        ) {
           ai.guardPressedAt = nowMs;
           ai.state = 'guard';
           this.aiGuardUntil = nowMs + 260;
@@ -3728,9 +4261,10 @@ export class PillowDuelGame {
 
     // Release temporary AI guard
     if (ai.state === 'guard') {
-      if (nowMs >= this.aiGuardUntil) {
+      if (nowMs >= this.aiGuardUntil || ai.guardGauge < 0.35 || ai.guardExhaustLock > 0) {
         ai.state = 'idle';
         ai.stateTime = 0;
+        ai.guardRechargeDelay = Math.max(ai.guardRechargeDelay, GUARD_RECHARGE_DELAY_SEC);
       } else {
         ai.vx *= Math.max(0, 1 - dt * 12);
         ai.facing = dirToPlayer;
@@ -3751,9 +4285,21 @@ export class PillowDuelGame {
       } else {
         // Chase dropped balloon item if close and reachable
         const activeItem = this.balloonItems.find((b) => !b.picked && b.y > GROUND_Y - 125);
+        const aiCanCastUlt = ai.ultCooldown <= 0.01 && this.canAct(ai);
+        const aiShouldCastUlt =
+          aiCanCastUlt &&
+          ((ai.ultSkillId === 'pillow_nova' && dist < 210 && Math.random() < 0.35) ||
+            (ai.ultSkillId === 'meteor_pillows' && dist > 150 && dist < 560 && Math.random() < 0.32) ||
+            (ai.ultSkillId === 'phantom_strike' && dist > 130 && dist < 480 && Math.random() < 0.34) ||
+            (ai.ultSkillId === 'feather_tornado' && dist > 120 && dist < 500 && Math.random() < 0.34) ||
+            (ai.ultSkillId === 'spring_shield' &&
+              dist < 175 &&
+              (player.state === 'light' || player.state === 'heavy' || player.state === 'dash') &&
+              Math.random() < 0.42) ||
+            (ai.ultSkillId === 'feather_veil' && (ai.hp <= 84 || dist > 150) && Math.random() < 0.32));
         if (activeItem && Math.abs(activeItem.x - ai.x) < 260 && dist > 100) {
           this.aiMoveDir = activeItem.x > ai.x ? 1 : -1;
-        } else if (ai.energy >= MAX_ENERGY && dist < 440 && this.canAct(ai) && Math.random() < 0.4) {
+        } else if (aiShouldCastUlt) {
           ai.facing = dirToPlayer;
           this.triggerSpecial(ai);
           return;
@@ -3804,7 +4350,12 @@ export class PillowDuelGame {
           } else if (player.state === 'guard' && ai.heavyCooldown <= 0 && roll < 0.48) {
             this.triggerHeavy(ai);
             return;
-          } else if ((player.state === 'light' || player.state === 'heavy') && roll < 0.3) {
+          } else if (
+            (player.state === 'light' || player.state === 'heavy') &&
+            ai.guardExhaustLock <= 0 &&
+            ai.guardGauge > 0.45 &&
+            roll < 0.3
+          ) {
             ai.guardPressedAt = nowMs;
             ai.state = 'guard';
             this.aiGuardUntil = nowMs + 320;
@@ -3947,45 +4498,13 @@ export class PillowDuelGame {
         continue;
       }
 
-      // Special projectile spawn
-      if (atk.state === 'special' && !atk.hitConfirmedThisSwing && atk.stateTime >= SPECIAL_STARTUP) {
-        atk.hitConfirmedThisSwing = true;
-        const kind: 'tornado' | 'cannon' = atk.character === 'lin' ? 'tornado' : 'cannon';
-        const projId = `${atk.slot}-sp-${this.projSeq++}-${Date.now().toString(36)}`;
-        const px = atk.x + atk.facing * 56;
-        const py = atk.y - (kind === 'cannon' ? 48 : 52);
-        const vx = atk.facing * (kind === 'tornado' ? 430 : 535);
-        this.projectiles.push({
-          id: projId,
-          owner: atk.slot,
-          kind,
-          x: px,
-          y: py,
-          vx,
-          vy: 0,
-          age: 0,
-          maxAge: 2.0,
-          spin: 0,
-          reflected: false,
-          hitDone: false,
-          pillowSkin: atk.pillowSkin,
-        });
-        this.shakeAmp = 5;
-        if (this.isOnlineMatch() && atk.slot === this.getMySlot()) {
-          this.hooks.sendPacket({
-            game: 'pillowduel',
-            k: 'projectile',
-            gameId: this.gameId,
-            round: this.round,
-            projId,
-            ownerSlot: atk.slot,
-            kind,
-            pillowSkin: atk.pillowSkin,
-            x: px,
-            y: py,
-            vx,
-            vy: 0,
-          });
+      // Ultimate skill execution (0.45s telegraph for 4 attack ults, 0.16s flourish for 2 utility ults)
+      if (atk.state === 'special' && !atk.hitConfirmedThisSwing) {
+        const ultMeta = PILLOW_ULT_META[atk.ultSkillId] ?? PILLOW_ULT_META.pillow_nova;
+        const releaseAt = ultMeta.isAttack ? SPECIAL_STARTUP : SPECIAL_UTILITY_STARTUP;
+        if (atk.stateTime >= releaseAt) {
+          atk.hitConfirmedThisSwing = true;
+          this.executeUltSkill(atk, def);
         }
         continue;
       }
@@ -4045,7 +4564,6 @@ export class PillowDuelGame {
           const guardBreak = isGiant;
           const hitX = (atk.x + def.x) * 0.5;
           const hitY = Math.min(atk.y, def.y) - 62;
-          atk.energy = Math.min(MAX_ENERGY, atk.energy + (isAntiAir ? 18 : 14));
           this.resolveHitByAttacker(
             atk,
             def,
@@ -4100,10 +4618,6 @@ export class PillowDuelGame {
           );
         }
 
-        atk.energy = Math.min(
-          MAX_ENERGY,
-          atk.energy + (isGiant ? 16 : isHeavy || isAirSlam ? 15 : comboStep === 3 ? 14 : 11)
-        );
         this.resolveHitByAttacker(
           atk,
           def,
@@ -4120,6 +4634,313 @@ export class PillowDuelGame {
         );
       }
     }
+  }
+
+  private executeUltSkill(atk: Fighter, def: Fighter): void {
+    const isLocalCast = this.isOnlineMatch() && atk.slot === this.getMySlot();
+    const skill = atk.ultSkillId;
+
+    if (skill === 'pillow_nova') {
+      // 1. 巨型枕芯爆破 (范围): ground-hugging shockwave left & right, medium-low dmg (24), jumpable/dodgeable/parryable
+      const novaId = `${atk.slot}-nova-${this.projSeq++}`;
+      this.novaWaves.push({
+        id: novaId,
+        owner: atk.slot,
+        x: atk.x,
+        radius: 26,
+        maxRadius: NOVA_MAX_RADIUS,
+        speed: NOVA_SPEED,
+        pillowSkin: atk.pillowSkin,
+        hitDone: false,
+      });
+      this.shakeAmp = Math.max(this.shakeAmp, 6);
+      this.hooks.onPlayLowThud();
+      this.spawnSkinParticles(atk.x, GROUND_Y - 18, 16, atk.pillowSkin, true);
+      if (isLocalCast) {
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'ult_cast',
+          gameId: this.gameId,
+          round: this.round,
+          slot: atk.slot,
+          ultSkillId: skill,
+          x: Math.round(atk.x),
+          y: Math.round(atk.y),
+          facing: atk.facing,
+          pillowSkin: atk.pillowSkin,
+        });
+      }
+      return;
+    }
+
+    if (skill === 'meteor_pillows') {
+      // 2. 陨石连环抱枕 (远程): 3 staggered small-radius pillows with red warning circles near opponent (9 dmg each)
+      const spreadDir = def.x >= atk.x ? 1 : -1;
+      const targets = [
+        clamp(Math.round(def.x), LEFT_WALL + 24, RIGHT_WALL - 24),
+        clamp(Math.round(def.x + spreadDir * 76), LEFT_WALL + 24, RIGHT_WALL - 24),
+        clamp(Math.round(def.x - spreadDir * 68), LEFT_WALL + 24, RIGHT_WALL - 24),
+      ];
+      targets.forEach((txPos, idx) => {
+        this.meteorStrikes.push({
+          id: `${atk.slot}-met-${this.projSeq++}`,
+          owner: atk.slot,
+          x: txPos,
+          delay: idx * 0.36,
+          warnAge: 0,
+          warnDur: METEOR_WARN_DUR,
+          pillowSkin: atk.pillowSkin,
+          impacted: false,
+          fadeAge: 0,
+        });
+      });
+      if (isLocalCast) {
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'ult_cast',
+          gameId: this.gameId,
+          round: this.round,
+          slot: atk.slot,
+          ultSkillId: skill,
+          x: Math.round(atk.x),
+          y: Math.round(atk.y),
+          facing: atk.facing,
+          pillowSkin: atk.pillowSkin,
+          targets,
+        });
+      }
+      return;
+    }
+
+    if (skill === 'phantom_strike') {
+      // 3. 幽灵闪现背拍 (突进): blink behind opponent and deliver a swift back-slap (26 dmg, moderate kb)
+      for (let i = 0; i < 3; i++) {
+        this.spawnCyberAfterimage(atk.x, atk.y - 54, atk.facing * 0.14, 44, 68);
+      }
+      const behindX = clamp(def.x - def.facing * 72, LEFT_WALL + 14, RIGHT_WALL - 14);
+      atk.x = behindX;
+      atk.targetX = behindX;
+      atk.facing = def.x >= atk.x ? 1 : -1;
+      this.hooks.onPlayPillowWhoosh?.(true);
+      this.spawnSkinParticles(atk.x, atk.y - 52, 12, atk.pillowSkin, true);
+      if (isLocalCast) {
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'ult_cast',
+          gameId: this.gameId,
+          round: this.round,
+          slot: atk.slot,
+          ultSkillId: skill,
+          x: Math.round(atk.x),
+          y: Math.round(atk.y),
+          facing: atk.facing,
+          pillowSkin: atk.pillowSkin,
+        });
+        this.sendLocalStateNow();
+      }
+      if (
+        def.state !== 'ko' &&
+        def.invulnTimer <= 0 &&
+        Math.abs(def.x - atk.x) <= 132 &&
+        Math.abs(def.y - atk.y) <= 95
+      ) {
+        this.resolveHitByAttacker(
+          atk,
+          def,
+          'special',
+          26,
+          atk.facing * 310,
+          -185,
+          true,
+          (atk.x + def.x) * 0.5,
+          def.y - 54
+        );
+      }
+      return;
+    }
+
+    if (skill === 'feather_tornado') {
+      // 4. 羽毛龙卷风 (控场): slow-moving compact pixel feather whirlwind (~2.0s), multi-hit low dmg & gentle push
+      const projId = `${atk.slot}-tor-${this.projSeq++}-${Date.now().toString(36)}`;
+      const px = atk.x + atk.facing * 48;
+      const py = GROUND_Y - 50;
+      const vx = atk.facing * 175;
+      this.projectiles.push({
+        id: projId,
+        owner: atk.slot,
+        kind: 'tornado',
+        x: px,
+        y: py,
+        vx,
+        vy: 0,
+        age: 0,
+        maxAge: TORNADO_DUR,
+        spin: 0,
+        reflected: false,
+        hitDone: false,
+        pillowSkin: atk.pillowSkin,
+        lastHitAt: -10,
+        hitCount: 0,
+      });
+      this.shakeAmp = Math.max(this.shakeAmp, 3.8);
+      if (isLocalCast) {
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'projectile',
+          gameId: this.gameId,
+          round: this.round,
+          projId,
+          ownerSlot: atk.slot,
+          kind: 'tornado',
+          pillowSkin: atk.pillowSkin,
+          x: px,
+          y: py,
+          vx,
+          vy: 0,
+        });
+      }
+      return;
+    }
+
+    if (skill === 'spring_shield') {
+      // 5. 弹簧枕盾 (反制): 1.8s elastic barrier reflecting ranged pillows & bouncing back normal melee
+      atk.springShieldTimer = SPRING_SHIELD_DUR;
+      this.hooks.onPlayEnergyBlock?.();
+      this.spawnPuffBurst(atk.x, atk.y - 52, 10, '#9cf4ff');
+      this.spawnPopup(atk.x, atk.y - 102, '🛡️ BOING!', '#a8f0ff', '#165a7a', 1.08);
+      if (isLocalCast) {
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'ult_cast',
+          gameId: this.gameId,
+          round: this.round,
+          slot: atk.slot,
+          ultSkillId: skill,
+          x: Math.round(atk.x),
+          y: Math.round(atk.y),
+          facing: atk.facing,
+          pillowSkin: atk.pillowSkin,
+        });
+        this.sendLocalStateNow();
+      }
+      return;
+    }
+
+    if (skill === 'feather_veil') {
+      // 6. 彩羽遮目 (干扰/微续航): lightly obscure opponent vision for 0.9s + heal caster 11% HP
+      const healAmt = Math.min(FEATHER_VEIL_HEAL_HP, MAX_HP - atk.hp);
+      atk.hp = Math.min(MAX_HP, atk.hp + FEATHER_VEIL_HEAL_HP);
+      def.blindTimer = FEATHER_VEIL_BLIND_DUR;
+      this.hooks.onPlayComboChord?.(3);
+      this.spawnSkinParticles(atk.x, atk.y - 54, 22, atk.pillowSkin, true);
+      this.spawnPopup(
+        atk.x,
+        atk.y - 104,
+        PARTY_TEXT.pdVeilHealPop(Math.max(1, Math.round(healAmt || FEATHER_VEIL_HEAL_HP))),
+        '#98ffbe',
+        '#1b6b3a',
+        1.1
+      );
+      if (isLocalCast) {
+        this.hooks.sendPacket({
+          game: 'pillowduel',
+          k: 'ult_cast',
+          gameId: this.gameId,
+          round: this.round,
+          slot: atk.slot,
+          ultSkillId: skill,
+          x: Math.round(atk.x),
+          y: Math.round(atk.y),
+          facing: atk.facing,
+          pillowSkin: atk.pillowSkin,
+          healHp: FEATHER_VEIL_HEAL_HP,
+        });
+        this.sendLocalStateNow();
+      }
+      this.syncBarsUI();
+    }
+  }
+
+  private updateUltimates(dt: number): void {
+    const localSlot = this.getMySlot();
+
+    // 1. Update Pillow Nova ground-hugging shockwaves
+    for (const w of this.novaWaves) {
+      w.radius += w.speed * dt;
+      if (!w.hitDone) {
+        const target = w.owner === 'host' ? this.guestFighter : this.hostFighter;
+        const ownerFighter = w.owner === 'host' ? this.hostFighter : this.guestFighter;
+        const distX = Math.abs(target.x - w.x);
+        const onGround = target.y >= GROUND_Y - 58;
+        if (
+          target.state !== 'ko' &&
+          target.invulnTimer <= 0 &&
+          onGround &&
+          distX <= w.radius + 16 &&
+          distX >= Math.max(0, w.radius - 46)
+        ) {
+          w.hitDone = true;
+          if (this.soloAiMode || w.owner === localSlot) {
+            const dir: 1 | -1 = target.x >= w.x ? 1 : -1;
+            this.resolveHitByAttacker(
+              ownerFighter,
+              target,
+              'special',
+              24,
+              dir * 290,
+              -195,
+              true,
+              target.x,
+              GROUND_Y - 36
+            );
+          }
+        }
+      }
+    }
+    this.novaWaves = this.novaWaves.filter((w) => w.radius < w.maxRadius);
+
+    // 2. Update Meteor Pillow strikes (3 staggered red-circle drops)
+    for (const m of this.meteorStrikes) {
+      if (m.delay > 0) {
+        m.delay = Math.max(0, m.delay - dt);
+        continue;
+      }
+      if (!m.impacted) {
+        m.warnAge += dt;
+        if (m.warnAge >= m.warnDur) {
+          m.impacted = true;
+          this.hooks.onPlayLowThud();
+          this.shakeAmp = Math.max(this.shakeAmp, 4.2);
+          this.spawnSkinParticles(m.x, GROUND_Y - 18, 12, m.pillowSkin, true);
+          const target = m.owner === 'host' ? this.guestFighter : this.hostFighter;
+          const ownerFighter = m.owner === 'host' ? this.hostFighter : this.guestFighter;
+          if (
+            target.state !== 'ko' &&
+            target.invulnTimer <= 0 &&
+            Math.abs(target.x - m.x) <= METEOR_RADIUS + 20 &&
+            target.y >= GROUND_Y - 96
+          ) {
+            if (this.soloAiMode || m.owner === localSlot) {
+              const dir: 1 | -1 = target.x >= m.x ? 1 : -1;
+              this.resolveHitByAttacker(
+                ownerFighter,
+                target,
+                'special',
+                9,
+                dir * 180,
+                -140,
+                true,
+                m.x,
+                GROUND_Y - 40
+              );
+            }
+          }
+        }
+      } else {
+        m.fadeAge += dt;
+      }
+    }
+    this.meteorStrikes = this.meteorStrikes.filter((m) => !m.impacted || m.fadeAge < 0.25);
   }
 
   private updateProjectiles(dt: number): void {
@@ -4201,16 +5022,42 @@ export class PillowDuelGame {
       const ownerFighter = p.owner === 'host' ? this.hostFighter : this.guestFighter;
       if (target.invulnTimer > 0) continue;
 
-      // Accurate elliptical hitbox so normal jumps clearly hop over mini pillows, slippers & giant pillow cannons
+      // Accurate elliptical hitbox so normal jumps clearly hop over mini pillows, slippers & compact tornadoes
       const hitRx =
-        p.kind === 'mini_pillow' ? 34 : p.kind === 'slipper' ? 40 : p.kind === 'cannon' ? 58 : 56;
+        p.kind === 'mini_pillow' ? 34 : p.kind === 'slipper' ? 40 : p.kind === 'tornado' ? 44 : 58;
       const hitRy =
-        p.kind === 'mini_pillow' ? 28 : p.kind === 'slipper' ? 34 : p.kind === 'cannon' ? 44 : 50;
+        p.kind === 'mini_pillow' ? 28 : p.kind === 'slipper' ? 34 : p.kind === 'tornado' ? 48 : 44;
       const targetHurtY = target.y < GROUND_Y - 24 ? target.y - 54 : target.y - 46;
       const normDist =
         Math.pow((target.x - p.x) / hitRx, 2) + Math.pow((targetHurtY - p.y) / hitRy, 2);
 
       if (target.state !== 'ko' && normDist <= 1) {
+        if (p.kind === 'tornado') {
+          // Low-frequency multi-hit gentle pushback tornado (every 0.45s, 6 dmg, stays alive up to 2.0s)
+          const lastAt = p.lastHitAt ?? -10;
+          if (p.age - lastAt < TORNADO_TICK_SEC) continue;
+          p.lastHitAt = p.age;
+          p.hitCount = (p.hitCount ?? 0) + 1;
+          if (this.soloAiMode || p.owner === localSlot) {
+            const dir = p.vx >= 0 ? 1 : -1;
+            this.resolveHitByAttacker(
+              ownerFighter,
+              target,
+              'special',
+              6,
+              dir * 145,
+              -70,
+              false,
+              p.x,
+              p.y,
+              p
+            );
+          } else {
+            this.spawnSkinParticles(p.x, p.y, 6, p.pillowSkin ?? 'cloud', false);
+          }
+          continue;
+        }
+
         p.hitDone = true;
         // Authoritative hit check only from projectile owner (or both in solo AI)
         if (this.soloAiMode || p.owner === localSlot) {
@@ -4226,7 +5073,7 @@ export class PillowDuelGame {
                 ? p.reflected
                   ? 18
                   : 14
-                : 30;
+                : 24;
           const kbX =
             dir *
             (p.kind === 'mini_pillow'
@@ -4235,7 +5082,7 @@ export class PillowDuelGame {
                 : 185
               : p.kind === 'slipper'
                 ? 255
-                : 455);
+                : 300);
           const kbY =
             p.kind === 'mini_pillow'
               ? p.reflected
@@ -4243,10 +5090,7 @@ export class PillowDuelGame {
                 : -125
               : p.kind === 'slipper'
                 ? -155
-                : -290;
-          if (p.kind === 'mini_pillow') {
-            ownerFighter.energy = Math.min(MAX_ENERGY, ownerFighter.energy + 7);
-          }
+                : -190;
           this.resolveHitByAttacker(
             ownerFighter,
             target,
@@ -4323,15 +5167,63 @@ export class PillowDuelGame {
       return;
     }
 
+    // Solo AI mode: check Spring Shield first (reflects ranged pillows & bounces normal melee!)
+    if (def.springShieldTimer > 0) {
+      const isRanged = moveKind === 'mini_pillow' || moveKind === 'slipper';
+      const isNormalMelee =
+        moveKind === 'light' ||
+        moveKind === 'heavy' ||
+        moveKind === 'air_slam' ||
+        moveKind === 'uppercut' ||
+        moveKind === 'giant';
+      if (isRanged && proj) {
+        const dir: 1 | -1 = atk.x >= def.x ? 1 : -1;
+        const isMini = proj.kind === 'mini_pillow';
+        this.projectiles.push({
+          id: `${def.slot}-sref-${this.projSeq++}`,
+          owner: def.slot,
+          kind: isMini ? 'mini_pillow' : 'slipper',
+          x: def.x + dir * 38,
+          y: def.y - 50,
+          vx: dir * (isMini ? 600 : 620),
+          vy: isMini ? -38 : -52,
+          age: 0,
+          maxAge: 2.0,
+          spin: 0,
+          reflected: true,
+          hitDone: false,
+          pillowSkin: isMini ? def.pillowSkin : undefined,
+        });
+        this.hooks.onPlayEnergyBlock?.();
+        this.spawnPopup(def.x, def.y - 102, PARTY_TEXT.pdSpringBouncePop(), '#9cf4ff', '#13557a', 1.12);
+        return;
+      }
+      if (isNormalMelee) {
+        const pushDir = atk.x < def.x ? -1 : 1;
+        atk.vx = pushDir * 290;
+        atk.vy = -120;
+        atk.state = 'hurt';
+        atk.stateTime = 0;
+        atk.stunDur = 0.26;
+        this.resetLightCombo(atk);
+        this.hitStopMs = 55;
+        this.hooks.onPlayEnergyBlock?.();
+        this.spawnPuffBurst(def.x + def.facing * 24, def.y - 52, 10, '#9cf4ff');
+        this.spawnPopup(def.x, def.y - 104, PARTY_TEXT.pdSpringBouncePop(), '#9cf4ff', '#13557a', 1.12);
+        return;
+      }
+    }
+
     // Solo AI mode: full local resolution including Just Dodge, Perfect Parry, & Special Guard Break!
     const isDefenderLocal = def.slot === this.getMySlot();
-    const defGuarding = def.state === 'guard' || (isDefenderLocal && this.inputGuard);
+    const defGuardAvail = def.guardExhaustLock <= 0 && def.guardGauge > 0.01;
+    const defGuarding = defGuardAvail && (def.state === 'guard' || (isDefenderLocal && this.inputGuard));
     const guardAgeMs = now - def.guardPressedAt;
     const isSpecialHit = moveKind === 'special';
 
     if (isDefenderLocal && (isSpecialHit || moveKind === 'heavy' || moveKind === 'air_slam' || moveKind === 'giant')) {
       const moveDir = (this.inputRight ? 1 : 0) - (this.inputLeft ? 1 : 0);
-      if (moveDir !== 0 && defGuarding && guardAgeMs <= SPECIAL_DODGE_WINDOW_MS) {
+      if (moveDir !== 0 && (def.state === 'guard' || this.inputGuard) && guardAgeMs <= SPECIAL_DODGE_WINDOW_MS) {
         this.performJustDodge(def, moveDir as 1 | -1, undefined, false);
         return;
       }
@@ -4344,13 +5236,14 @@ export class PillowDuelGame {
       def.state = 'parry';
       def.stateTime = 0;
       def.parryFlash = 0.45;
-      def.energy = Math.min(MAX_ENERGY, def.energy + 28);
       this.hitStopMs = isSpecialHit ? 95 : 70;
       this.shakeAmp = isSpecialHit ? 8 : 6;
       this.hooks.onPlayPillowParry?.();
       this.spawnParryEffect(def.x, def.y - 54, def.pillowSkin);
 
-      if (proj && (proj.kind === 'slipper' || proj.kind === 'mini_pillow')) {
+      if (proj && proj.kind === 'tornado') {
+        proj.hitDone = true;
+      } else if (proj && (proj.kind === 'slipper' || proj.kind === 'mini_pillow')) {
         const dir: 1 | -1 = atk.x >= def.x ? 1 : -1;
         def.facing = dir;
         const isMini = proj.kind === 'mini_pillow';
@@ -4371,11 +5264,11 @@ export class PillowDuelGame {
         });
       } else if (!proj || isSpecialHit) {
         const pushDir = atk.x < def.x ? -1 : 1;
-        atk.vx = pushDir * (isSpecialHit ? 440 : 320);
-        if (isSpecialHit) atk.vy = -220;
+        atk.vx = pushDir * (isSpecialHit ? 420 : 320);
+        if (isSpecialHit) atk.vy = -210;
         atk.state = 'hurt';
         atk.stateTime = 0;
-        atk.stunDur = isSpecialHit ? 0.62 : 0.36;
+        atk.stunDur = isSpecialHit ? 0.56 : 0.36;
         this.resetLightCombo(atk);
       }
       return;
@@ -4383,7 +5276,6 @@ export class PillowDuelGame {
 
     const isOverheadBypass = moveKind === 'air_slam';
     if (defGuarding && !guardBreak && !isOverheadBypass && !isSpecialHit) {
-      def.energy = Math.min(MAX_ENERGY, def.energy + 10);
       def.vx = kbX * 0.42;
       this.hitStopMs = 45;
       this.hooks.onPlayEnergyBlock?.();
@@ -4431,7 +5323,6 @@ export class PillowDuelGame {
     target.comboHitsTaken =
       target.state === 'hurt' || target.state === 'guard_break' ? target.comboHitsTaken + 1 : 1;
     target.hp = Math.max(0, target.hp - damage);
-    target.energy = Math.min(MAX_ENERGY, target.energy + Math.round(damage * 0.45));
     target.vx = kbX;
     target.vy = kbY;
     target.hurtFlash = 0.26;
@@ -4451,25 +5342,29 @@ export class PillowDuelGame {
     } else if (brokeGuard) {
       target.state = 'guard_break';
       target.stateTime = 0;
-      target.stunDur = moveKind === 'air_slam' || moveKind === 'special' ? 0.68 : 0.52;
+      target.stunDur = moveKind === 'air_slam' ? 0.62 : moveKind === 'special' ? 0.46 : 0.52;
       this.hooks.onPlayEnergyBreak?.();
     } else {
       target.state = 'hurt';
       target.stateTime = 0;
       target.stunDur =
-        moveKind === 'uppercut' && antiAir
-          ? 0.58
-          : moveKind === 'uppercut'
-            ? 0.42
-            : isBig
-              ? 0.32
-              : isLightFinisher
-                ? 0.34
-                : moveKind === 'light' && comboStep === 2
-                  ? 0.25
-                  : moveKind === 'mini_pillow'
-                    ? 0.2
-                    : 0.21;
+        moveKind === 'special'
+          ? damage <= 10
+            ? 0.18
+            : 0.34
+          : moveKind === 'uppercut' && antiAir
+            ? 0.58
+            : moveKind === 'uppercut'
+              ? 0.42
+              : isBig
+                ? 0.32
+                : isLightFinisher
+                  ? 0.34
+                  : moveKind === 'light' && comboStep === 2
+                    ? 0.25
+                    : moveKind === 'mini_pillow'
+                      ? 0.2
+                      : 0.21;
       // Corner combo escape protection: allow a full 3-hit light combo before granting capped wakeup invuln!
       const hitLimit = moveKind === 'light' ? 3 : 2;
       if (target.comboHitsTaken >= hitLimit && nearCorner && !antiAir) {
@@ -4799,11 +5694,6 @@ export class PillowDuelGame {
     this.p2HpFill.style.width = `${clamp(this.guestFighter.hp, 0, 100)}%`;
     this.p2HpTrail.style.width = `${clamp(this.guestFighter.trailHp, 0, 100)}%`;
 
-    this.p1EnFill.style.width = `${clamp(this.hostFighter.energy, 0, 100)}%`;
-    this.p2EnFill.style.width = `${clamp(this.guestFighter.energy, 0, 100)}%`;
-    this.p1EnFill.classList.toggle('full', this.hostFighter.energy >= MAX_ENERGY);
-    this.p2EnFill.classList.toggle('full', this.guestFighter.energy >= MAX_ENERGY);
-
     this.p1WinsEl.textContent = `${this.wins.host >= 1 ? '★' : '☆'} ${this.wins.host >= 2 ? '★' : '☆'}`;
     this.p2WinsEl.textContent = `${this.wins.guest >= 1 ? '★' : '☆'} ${this.wins.guest >= 2 ? '★' : '☆'}`;
 
@@ -4825,9 +5715,30 @@ export class PillowDuelGame {
 
   private syncActionButtonsUI(): void {
     const local = this.getLocalFighter();
-    const specReady = local.energy >= MAX_ENERGY && this.phase === 'fighting';
-    this.btnSpecial.disabled = !specReady;
+    const ultCd = local.ultCooldown;
+    const onUltCd = ultCd > 0.01;
+    const specReady = !onUltCd && this.phase === 'fighting';
+    this.btnSpecial.disabled = this.phase !== 'fighting' || onUltCd;
     this.btnSpecial.classList.toggle('ready', specReady);
+    this.btnSpecial.classList.toggle('on-cd', onUltCd);
+    const specIco = this.btnSpecial.querySelector('.pd-btn-ico');
+    if (specIco) specIco.textContent = (PILLOW_ULT_META[local.ultSkillId] ?? PILLOW_ULT_META.pillow_nova).icon;
+    if (onUltCd) {
+      const deg = Math.round(clamp(ultCd / ULT_COOLDOWN_SEC, 0, 1) * 360);
+      this.btnSpecialCdMask.style.setProperty('--cd-deg', `${deg}deg`);
+      this.btnSpecialCdNum.textContent = ultCd.toFixed(1);
+    } else {
+      this.btnSpecialCdMask.style.setProperty('--cd-deg', '0deg');
+      this.btnSpecialCdNum.textContent = '';
+    }
+
+    // Basic guard shield ring indicator around guard button (blinks red when low, dims when exhausted)
+    const guardRatio = clamp(local.guardGauge / GUARD_MAX_SEC, 0, 1);
+    const guardExhausted = local.guardExhaustLock > 0;
+    const guardLow = !guardExhausted && guardRatio < 0.35;
+    this.btnGuard.classList.toggle('low-shield', guardLow);
+    this.btnGuard.classList.toggle('exhausted', guardExhausted);
+    this.btnGuardRing.style.setProperty('--guard-deg', `${Math.round(guardRatio * 360)}deg`);
 
     const lightIco = this.btnLight.querySelector('.pd-btn-ico')!;
     const lightLbl = this.btnLight.querySelector('.pd-btn-lbl')!;
@@ -4927,17 +5838,19 @@ export class PillowDuelGame {
       this.drawFighter(ctx, this.guestFighter);
     }
 
-    // 4. Projectiles (plush slippers, feather tornadoes, giant pillow cannons)
+    // 4. Projectiles & Ultimate ground/aerial effects (nova shockwaves, meteor pillows)
+    this.drawUltEffects(ctx);
     this.drawProjectiles(ctx);
 
     // 5. Particles & Comic Popups
     this.drawParticles(ctx);
     this.drawPopups(ctx);
 
-    // 6. Special move banner flash
+    // 6. Special move banner flash & Feather Veil blind overlay
     if (this.specialBannerTimer > 0) {
       this.drawSpecialBanner(ctx);
     }
+    this.drawBlindVeil(ctx);
 
     // 7. Gentle day/dusk/night ambient overlay
     this.drawAmbientLighting(ctx, tod);
@@ -5389,10 +6302,11 @@ export class PillowDuelGame {
       ctx.restore();
     }
 
-    // Special (0.45s telegraph ring + sweet-spot flash!) & Heavy anticipation charge aura
+    // Special (0.45s telegraph ring + sweet-spot flash for attack ults!) & Heavy anticipation charge aura
+    const ultMetaDraw = PILLOW_ULT_META[f.ultSkillId] ?? PILLOW_ULT_META.pillow_nova;
     if (
       (f.state === 'heavy' && f.stateTime < HEAVY_STARTUP) ||
-      (f.state === 'special' && f.stateTime < SPECIAL_STARTUP)
+      (f.state === 'special' && ultMetaDraw.isAttack && f.stateTime < SPECIAL_STARTUP)
     ) {
       const isSpec = f.state === 'special';
       const dur = isSpec ? SPECIAL_STARTUP : HEAVY_STARTUP;
@@ -5449,16 +6363,63 @@ export class PillowDuelGame {
       ctx.restore();
     }
 
-    // Special full-energy soft aura
-    if (f.energy >= MAX_ENERGY && f.state !== 'ko') {
-      const pulse = 0.25 + 0.15 * Math.sin(this.elapsedSec * 7);
-      const aura = ctx.createRadialGradient(drawX, drawY - 50, 12, drawX, drawY - 50, 62);
-      aura.addColorStop(0, `rgba(255,226,120,${pulse})`);
-      aura.addColorStop(1, 'rgba(255,226,120,0)');
-      ctx.fillStyle = aura;
+    // Spring Shield elastic pillow barrier (1.8s counterplay dome!)
+    if (f.springShieldTimer > 0 && f.state !== 'ko') {
+      const pulse = 1 + Math.sin(this.elapsedSec * 14) * 0.04;
+      const alpha = clamp(f.springShieldTimer / 0.35, 0.3, 1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(drawX, drawY - 52);
+      ctx.scale(pulse, pulse);
+      const dome = ctx.createRadialGradient(0, 0, 14, 0, 0, 56);
+      dome.addColorStop(0, 'rgba(162, 244, 255, 0.14)');
+      dome.addColorStop(0.75, 'rgba(110, 224, 255, 0.36)');
+      dome.addColorStop(1, 'rgba(255, 255, 255, 0.65)');
+      ctx.fillStyle = dome;
       ctx.beginPath();
-      ctx.arc(drawX, drawY - 50, 62, 0, Math.PI * 2);
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#7efcff';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 56, this.elapsedSec * 4, this.elapsedSec * 4 + Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Basic Guard Shield Gauge under fighter's feet (visible while guarding, low, or exhausted)
+    if (
+      this.phase === 'fighting' &&
+      f.state !== 'ko' &&
+      (f.state === 'guard' || f.guardExhaustLock > 0 || f.guardGauge < GUARD_MAX_SEC - 0.04)
+    ) {
+      const ratio = clamp(f.guardGauge / GUARD_MAX_SEC, 0, 1);
+      const isExhausted = f.guardExhaustLock > 0;
+      const isLow = !isExhausted && ratio < 0.35;
+      const blinkRed = isLow && Math.floor(this.elapsedSec * 14) % 2 === 0;
+      const barW = 54;
+      const barH = 6;
+      const bx = drawX - barW * 0.5;
+      const by = GROUND_Y + 13;
+      ctx.save();
+      ctx.fillStyle = 'rgba(28, 18, 14, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(bx - 1.5, by - 1.5, barW + 3, barH + 3, 5);
+      ctx.fill();
+      if (isExhausted) {
+        const recRatio = clamp(1 - f.guardExhaustLock / GUARD_EXHAUST_LOCK_SEC, 0, 1);
+        ctx.fillStyle = 'rgba(255, 108, 108, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, barW * recRatio, barH, 3);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = blinkRed ? '#ff595e' : isLow ? '#ff9f43' : '#74d6ff';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, barW * ratio, barH, 3);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     ctx.save();
@@ -6346,19 +7307,28 @@ export class PillowDuelGame {
         ctx.rotate(p.spin);
         this.drawSkinnedPillow(ctx, pSkin, 32, 22, false, true, p.owner);
       } else if (p.kind === 'tornado') {
-        // Swirling Feather Tornado!
-        for (let i = 0; i < 6; i++) {
-          const yOff = (i - 2.5) * 18;
-          const w = 22 + (5 - i) * 9;
-          const wobble = Math.sin(this.elapsedSec * 16 + i) * 8;
-          ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,248,235,0.88)' : 'rgba(255,198,224,0.82)';
-          ctx.lineWidth = 7;
+        // Compact Pixel Feather Tornado themed to caster's pillowSkin!
+        const pSkin: PillowSkinId = p.pillowSkin ?? 'cloud';
+        const skinMeta = PILLOW_SKIN_META[pSkin];
+        for (let i = 0; i < 5; i++) {
+          const yOff = (i - 2) * 14;
+          const w = 15 + (4 - i) * 7;
+          const wobble = Math.sin(this.elapsedSec * 16 + i) * 6;
+          ctx.strokeStyle =
+            skinMeta.particleColors[i % skinMeta.particleColors.length] ?? 'rgba(255,248,235,0.88)';
+          ctx.lineWidth = 5.5;
           ctx.beginPath();
-          ctx.ellipse(wobble, yOff, w, 9, 0, 0, Math.PI * 2);
+          ctx.ellipse(wobble, yOff, w, 7, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
-        this.drawTinyStar(ctx, Math.cos(p.spin) * 34, -22, 9, '#ffe26a');
-        this.drawTinyStar(ctx, Math.sin(p.spin) * 32, 18, 8, '#8be4ff');
+        // Orbiting pixel feather squares
+        for (let j = 0; j < 3; j++) {
+          const ang = p.spin + (j * Math.PI * 2) / 3;
+          const fx = Math.cos(ang) * 26;
+          const fy = Math.sin(ang * 1.3) * 22;
+          ctx.fillStyle = skinMeta.accentColors[j % skinMeta.accentColors.length];
+          ctx.fillRect(fx - 3.5, fy - 3.5, 7, 7);
+        }
       } else {
         // Giant Pillow Cannonball!
         const pSkin: PillowSkinId = p.pillowSkin ?? 'cloud';
@@ -6499,6 +7469,98 @@ export class PillowDuelGame {
       ctx.fillText(pop.text, 0, 0);
       ctx.restore();
     }
+  }
+
+  private drawUltEffects(ctx: CanvasRenderingContext2D): void {
+    // 1. Pillow Nova expanding ground-hugging shockwaves
+    for (const w of this.novaWaves) {
+      const meta = PILLOW_SKIN_META[w.pillowSkin] ?? PILLOW_SKIN_META.cloud;
+      const alpha = clamp(1 - w.radius / w.maxRadius, 0.15, 1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = meta.shockwaveColor;
+      ctx.lineWidth = 9 * alpha + 2;
+      ctx.beginPath();
+      ctx.ellipse(w.x, GROUND_Y - 6, w.radius, 22, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = meta.arcCore;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(w.x, GROUND_Y - 12, w.radius * 0.92, 15, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Meteor Pillows red warning circles + falling skinned pillows
+    for (const m of this.meteorStrikes) {
+      if (m.delay > 0) continue;
+      if (!m.impacted) {
+        const p = clamp(m.warnAge / m.warnDur, 0, 1);
+        const pulse = 0.72 + 0.28 * Math.sin(this.elapsedSec * 32);
+        ctx.save();
+        // Ground red warning circle
+        ctx.fillStyle = `rgba(255, 82, 82, ${0.14 + p * 0.24})`;
+        ctx.strokeStyle = `rgba(255, 68, 68, ${0.75 * pulse + 0.2})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(m.x, GROUND_Y - 2, METEOR_RADIUS, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Inner closing ring
+        ctx.strokeStyle = 'rgba(255, 220, 140, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(m.x, GROUND_Y - 2, METEOR_RADIUS * (1 - p * 0.75), 14 * (1 - p * 0.75), 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Falling pillow descending from sky
+        const fallY = -40 + p * p * (GROUND_Y + 12);
+        ctx.translate(m.x, fallY);
+        ctx.rotate(p * 4.5);
+        this.drawSkinnedPillow(ctx, m.pillowSkin, 42, 28, false, false, m.owner);
+        ctx.restore();
+      } else {
+        const alpha = clamp(1 - m.fadeAge / 0.25, 0, 1);
+        const meta = PILLOW_SKIN_META[m.pillowSkin] ?? PILLOW_SKIN_META.cloud;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = meta.shockwaveColor;
+        ctx.lineWidth = 5 * alpha;
+        ctx.beginPath();
+        ctx.ellipse(m.x, GROUND_Y - 2, METEOR_RADIUS * (0.9 + m.fadeAge * 2.2), 14, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawBlindVeil(ctx: CanvasRenderingContext2D): void {
+    const local = this.getLocalFighter();
+    if (!local || local.blindTimer <= 0) return;
+    const t = clamp(local.blindTimer / FEATHER_VEIL_BLIND_DUR, 0, 1);
+    const alpha = Math.min(1, t * 1.5);
+    ctx.save();
+    // Playful soft translucent pastel haze (light obstruction, never pitch black!)
+    ctx.fillStyle = `rgba(255, 236, 248, ${0.42 * alpha})`;
+    ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+
+    // Swirling colorful feathers across the viewport
+    const colors = ['#ff8cc6', '#ffd95e', '#7ee4ff', '#a8f0a5', '#d5a6ff', '#fff7e8'];
+    for (let i = 0; i < 24; i++) {
+      const fx = ((i * 113 + this.elapsedSec * (95 + (i % 4) * 35)) % (ARENA_W + 80)) - 40;
+      const fy = ((i * 79 + this.elapsedSec * (55 + (i % 3) * 28)) % (ARENA_H + 60)) - 30;
+      ctx.save();
+      ctx.globalAlpha = 0.72 * alpha;
+      ctx.translate(fx, fy);
+      ctx.rotate(this.elapsedSec * 3.5 + i);
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26 + (i % 3) * 8, 11 + (i % 2) * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   private drawSpecialBanner(ctx: CanvasRenderingContext2D): void {

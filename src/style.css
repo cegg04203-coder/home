@@ -10229,6 +10229,82 @@ body.window-view-active #hud-root {
   );
 }
 
+.pd-lobby-ults {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 245, 224, 0.08);
+  border: 1px solid rgba(255, 232, 190, 0.2);
+}
+
+.pd-lobby-ults-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+
+.pd-lobby-ult-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 240, 214, 0.28);
+  background: rgba(34, 21, 15, 0.65);
+  color: #f7e6ce;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.13s ease;
+  min-width: 0;
+}
+
+.pd-lobby-ult-btn:hover {
+  border-color: rgba(255, 236, 186, 0.72);
+  background: rgba(64, 40, 28, 0.85);
+}
+
+.pd-lobby-ult-btn.active {
+  border-color: #ffe26a;
+  background: rgba(126, 74, 38, 0.9);
+  color: #fffbe6;
+  box-shadow: 0 2px 10px rgba(255, 212, 102, 0.36);
+}
+
+.pd-ult-ico {
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.pd-ult-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.pd-ult-name {
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-ult-tag {
+  font-size: 9px;
+  font-weight: 700;
+  color: #ffd98a;
+  opacity: 0.9;
+  line-height: 1.1;
+}
+
 .pd-lobby-skins {
   display: flex;
   flex-direction: column;
@@ -10957,18 +11033,104 @@ body.window-view-active #hud-root {
 }
 
 .pd-act-btn.guard {
+  position: relative;
+  overflow: visible;
   background: rgba(82, 168, 214, 0.54);
   border-color: rgba(198, 240, 255, 0.85);
 }
 
+.pd-guard-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(
+    rgba(116, 218, 255, 0.92) var(--guard-deg, 360deg),
+    rgba(24, 18, 16, 0.25) 0deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  transition: opacity 0.12s ease;
+}
+
+.pd-act-btn.guard.low-shield .pd-guard-ring {
+  background: conic-gradient(
+    rgba(255, 89, 94, 0.96) var(--guard-deg, 100deg),
+    rgba(24, 18, 16, 0.35) 0deg
+  );
+  animation: pdGuardLowBlink 0.36s ease-in-out infinite;
+}
+
+@keyframes pdGuardLowBlink {
+  0%, 100% { opacity: 1; filter: brightness(1.1); }
+  50% { opacity: 0.45; filter: brightness(1.4); }
+}
+
+.pd-act-btn.guard.exhausted {
+  opacity: 0.48;
+  filter: saturate(0.35);
+  border-color: rgba(255, 130, 130, 0.65);
+}
+
+.pd-act-btn.guard.exhausted .pd-guard-ring {
+  opacity: 0.25;
+}
+
 .pd-act-btn.special {
-  background: rgba(132, 92, 178, 0.45);
-  border-color: rgba(235, 212, 255, 0.65);
+  position: relative;
+  overflow: hidden;
+  background: rgba(132, 92, 178, 0.52);
+  border-color: rgba(235, 212, 255, 0.72);
 }
 
 .pd-act-btn.special:disabled {
-  opacity: 0.42;
+  opacity: 0.55;
   cursor: not-allowed;
+}
+
+.pd-act-btn.special.on-cd {
+  opacity: 0.88;
+}
+
+.pd-special-cd-mask {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(
+    rgba(22, 14, 28, 0.74) var(--cd-deg, 0deg),
+    rgba(22, 14, 28, 0) 0deg
+  );
+  opacity: 0;
+  transition: opacity 0.08s linear;
+}
+
+.pd-act-btn.special.on-cd .pd-special-cd-mask {
+  opacity: 1;
+}
+
+.pd-special-cd-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff8de;
+  text-shadow: 0 1px 4px rgba(18, 10, 6, 0.95);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.pd-act-btn.special.on-cd .pd-special-cd-num {
+  opacity: 1;
+}
+
+.pd-act-btn.special.on-cd .pd-btn-ico,
+.pd-act-btn.special.on-cd .pd-btn-lbl {
+  opacity: 0.34;
 }
 
 .pd-act-btn.special.ready {
