@@ -6,6 +6,7 @@ import type {
   PartyGameHooks,
   PartyGameMsg,
   PartySlot,
+  PillowComboStep,
   PillowDuelFighterState,
   PillowDuelItemKind,
   PillowDuelMoveKind,
@@ -178,6 +179,9 @@ interface Fighter {
   heavyCooldown: number;
   heavyBufferedUntilMs: number;
   heavyReadyFlash: number;
+  lightComboStep: PillowComboStep;
+  lightComboWindowUntilMs: number;
+  lightComboQueued: boolean;
   miniThrowCooldown: number;
   miniThrowShake: number;
   dodgeDir: 1 | -1;
@@ -279,13 +283,32 @@ const WAKEUP_INVULN_SEC = 0.36;
 const DODGE_INVULN_SEC = 0.22;
 const DODGE_DUR = 0.22;
 const DODGE_SPEED = 560;
-const HEAVY_COOLDOWN_SEC = 1.0;
+const HEAVY_COOLDOWN_SEC = 3.5;
 const HEAVY_BUFFER_WINDOW_SEC = 0.14;
-const LIGHT_HIT_HEAVY_CD_REFUND_SEC = 0.15;
+const LIGHT_HIT_HEAVY_CD_REFUND_SEC = 0.2;
+const LIGHT_FINISHER_HEAVY_CD_REFUND_SEC = 0.6;
+const LIGHT_COMBO_WINDOW_MS = 450;
+const LIGHT_FINISHER_HITSTOP_MS = 35;
 
-const LIGHT_STARTUP = 0.085;
-const LIGHT_ACTIVE = 0.12;
-const LIGHT_TOTAL = 0.34;
+const LIGHT_STARTUP = 0.08;
+const LIGHT_ACTIVE = 0.11;
+const LIGHT_TOTAL = 0.3;
+
+function getLightFrameData(
+  step: PillowComboStep,
+  isGiant: boolean
+): { startup: number; active: number; total: number } {
+  if (isGiant) {
+    return { startup: GIANT_STARTUP, active: GIANT_ACTIVE, total: GIANT_TOTAL };
+  }
+  if (step === 2) {
+    return { startup: 0.095, active: 0.13, total: 0.34 };
+  }
+  if (step === 3) {
+    return { startup: 0.125, active: 0.16, total: 0.44 };
+  }
+  return { startup: LIGHT_STARTUP, active: LIGHT_ACTIVE, total: LIGHT_TOTAL };
+}
 
 const HEAVY_STARTUP = 0.255;
 const HEAVY_ACTIVE = 0.135;
@@ -376,6 +399,9 @@ function makeFighter(
     heavyCooldown: 0,
     heavyBufferedUntilMs: 0,
     heavyReadyFlash: 0,
+    lightComboStep: 1,
+    lightComboWindowUntilMs: 0,
+    lightComboQueued: false,
     miniThrowCooldown: 0,
     miniThrowShake: 0,
     dodgeDir: slot === 'host' ? 1 : -1,
@@ -489,6 +515,7 @@ export class PillowDuelGame {
   private aiNextAirSlamAt = 0;
   private aiNextUppercutAt = 0;
   private aiPendingAirSlam = false;
+  private aiComboRemaining = 0;
   private aiPlayerGuardHoldSec = 0;
   private aiPlayerAirRecentSec = 0;
 
@@ -1547,9 +1574,17 @@ export class PillowDuelGame {
     }
   }
 
-  private refundHeavyCdOnLightHit(atk: Fighter): void {
+  private resetLightCombo(f: Fighter): void {
+    f.lightComboStep = 1;
+    f.lightComboWindowUntilMs = 0;
+    f.lightComboQueued = false;
+  }
+
+  private refundHeavyCdOnLightHit(atk: Fighter, comboStep: PillowComboStep = 1): void {
     if (atk.heavyCooldown <= 0) return;
-    const nextCd = Math.max(0, atk.heavyCooldown - LIGHT_HIT_HEAVY_CD_REFUND_SEC);
+    const refund =
+      comboStep === 3 ? LIGHT_FINISHER_HEAVY_CD_REFUND_SEC : LIGHT_HIT_HEAVY_CD_REFUND_SEC;
+    const nextCd = Math.max(0, atk.heavyCooldown - refund);
     atk.heavyCooldown = nextCd;
     if (nextCd <= 0.001) {
       atk.heavyCooldown = 0;
@@ -1587,6 +1622,7 @@ export class PillowDuelGame {
       item: local.item,
       itemCharges: local.itemCharges,
       pillowSkin: local.pillowSkin,
+      comboStep: local.lightComboStep,
       invulnMs: Math.max(0, Math.round(local.invulnTimer * 1000)),
       seq: this.stateSendSeq++,
     });
@@ -1678,6 +1714,7 @@ export class PillowDuelGame {
 
   private triggerAirSlam(f: Fighter): void {
     this.clearInvuln(f);
+    this.resetLightCombo(f);
     f.heavyCooldown = HEAVY_COOLDOWN_SEC;
     f.heavyBufferedUntilMs = 0;
     const opp = this.getOpponentOf(f);
@@ -1703,6 +1740,7 @@ export class PillowDuelGame {
 
   private triggerUppercut(f: Fighter): void {
     this.clearInvuln(f);
+    this.resetLightCombo(f);
     f.heavyCooldown = HEAVY_COOLDOWN_SEC;
     f.heavyBufferedUntilMs = 0;
     const opp = this.getOpponentOf(f);
@@ -1743,48 +1781,96 @@ export class PillowDuelGame {
     this.syncActionButtonsUI();
   }
 
+  private startLightComboSwing(f: Fighter, step: PillowComboStep, usingGiant: boolean): void {
+    const nowMs = performance.now();
+    this.clearInvuln(f);
+    const opp = this.getOpponentOf(f);
+    this.updateAutoFacing(f, opp, true);
+
+    f.state = 'light';
+    f.stateTime = 0;
+    f.hitConfirmedThisSwing = false;
+    f.swingHeavyGiant = usingGiant;
+    f.lightComboStep = usingGiant ? 1 : step;
+    f.lightComboQueued = false;
+    // Step 1 & 2 open/refresh the 450ms combo window; Step 3 is the finisher and clears chaining
+    f.lightComboWindowUntilMs = !usingGiant && step < 3 ? nowMs + LIGHT_COMBO_WINDOW_MS : 0;
+
+    if (!usingGiant && step === 2) {
+      // Step 2 (顺势横扫): small forward step to stick onto opponent
+      f.vx = f.facing * 260;
+    } else if (!usingGiant && step === 3) {
+      // Step 3 (旋风甩拍): spin-in forward momentum + skin feathers burst
+      f.vx = f.facing * 220;
+      this.spawnSkinParticles(f.x, f.y - 50, 6, f.pillowSkin, false);
+    }
+
+    if (usingGiant) {
+      f.itemCharges -= 1;
+      if (f.itemCharges <= 0) f.item = null;
+      this.hooks.onPlayPillowWhoosh?.(true);
+    } else {
+      this.hooks.onPlayPillowWhoosh?.(step === 3);
+    }
+    this.syncActionButtonsUI();
+    if (this.isOnlineMatch() && f.slot === this.getMySlot()) {
+      this.sendLocalStateNow();
+    }
+  }
+
   private triggerLight(fighter?: Fighter): void {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
 
     // Combo trigger: Guard + Light throws a small throw pillow!
     if (!fighter && (this.inputGuard || f.state === 'guard')) {
+      this.resetLightCombo(f);
       this.triggerMiniPillowThrow(f);
+      return;
+    }
+
+    // 3-hit Light Combo chaining during active light swing (on hit or late recovery, or queued)
+    if (f.state === 'light' && !f.swingHeavyGiant && f.lightComboStep < 3) {
+      const fd = getLightFrameData(f.lightComboStep, false);
+      const canChainNow =
+        f.stateTime >= fd.startup + fd.active ||
+        (f.hitConfirmedThisSwing && f.stateTime >= fd.startup + 0.045);
+      if (canChainNow) {
+        const nextStep = (f.lightComboStep + 1) as PillowComboStep;
+        this.startLightComboSwing(f, nextStep, false);
+      } else if (f.stateTime >= fd.startup * 0.45) {
+        f.lightComboQueued = true;
+      }
       return;
     }
 
     if (!this.canAct(f) && f.state !== 'dash') return;
 
-    this.clearInvuln(f);
-    const opp = this.getOpponentOf(f);
-    this.updateAutoFacing(f, opp, true);
-
     // If holding plush slipper, throw it!
     if (f.item === 'slipper') {
+      this.resetLightCombo(f);
       this.performSlipperThrow(f);
       return;
     }
 
     const usingGiant = f.item === 'giant_pillow' && f.itemCharges > 0;
-    f.state = 'light';
-    f.stateTime = 0;
-    f.hitConfirmedThisSwing = false;
-    f.swingHeavyGiant = usingGiant;
-    if (usingGiant) {
-      f.itemCharges -= 1;
-      if (f.itemCharges <= 0) f.item = null;
-      this.hooks.onPlayPillowWhoosh?.(true);
-    } else {
-      this.hooks.onPlayPillowWhoosh?.(false);
+    const nowMs = performance.now();
+    let step: PillowComboStep = 1;
+    if (
+      !usingGiant &&
+      nowMs <= f.lightComboWindowUntilMs &&
+      (f.lightComboStep === 1 || f.lightComboStep === 2)
+    ) {
+      step = (f.lightComboStep + 1) as PillowComboStep;
     }
-    this.syncActionButtonsUI();
+    this.startLightComboSwing(f, step, usingGiant);
   }
 
   private triggerHeavy(fighter?: Fighter, fromBuffer = false): void {
     const f = fighter ?? this.getLocalFighter();
     if (this.phase !== 'fighting') return;
 
-    // Shared 1.0s Heavy Cooldown across ground heavy, air_slam, and uppercut!
+    // Shared 3.5s Heavy Cooldown across ground heavy, air_slam, and uppercut!
     if (f.heavyCooldown > 0.005) {
       if (!fighter && !fromBuffer) {
         if (f.heavyCooldown <= HEAVY_BUFFER_WINDOW_SEC) {
@@ -1824,6 +1910,7 @@ export class PillowDuelGame {
     }
 
     this.clearInvuln(f);
+    this.resetLightCombo(f);
     f.heavyCooldown = HEAVY_COOLDOWN_SEC;
     f.heavyBufferedUntilMs = 0;
 
@@ -1872,6 +1959,7 @@ export class PillowDuelGame {
     if (!this.canAct(f) && f.state !== 'dash') return;
 
     this.clearInvuln(f);
+    this.resetLightCombo(f);
     this.updateAutoFacing(f, this.getOpponentOf(f), true);
     f.energy = 0;
     f.state = 'special';
@@ -1914,6 +2002,7 @@ export class PillowDuelGame {
     if (!this.canAct(f) && f.state !== 'dash') return;
 
     this.updateAutoFacing(f, this.getOpponentOf(f), true);
+    this.resetLightCombo(f);
     f.state = 'mini_throw';
     f.stateTime = 0;
     f.hitConfirmedThisSwing = false;
@@ -2042,6 +2131,9 @@ export class PillowDuelGame {
       f.heavyCooldown = 0;
       f.heavyBufferedUntilMs = 0;
       f.heavyReadyFlash = 0;
+      f.lightComboStep = 1;
+      f.lightComboWindowUntilMs = 0;
+      f.lightComboQueued = false;
       f.miniThrowCooldown = 0;
       f.miniThrowShake = 0;
       f.dodgeDir = f.slot === 'host' ? 1 : -1;
@@ -2057,6 +2149,7 @@ export class PillowDuelGame {
     this.aiNextAirSlamAt = nowInit + 4500 + Math.random() * 2500;
     this.aiNextUppercutAt = nowInit + 4000 + Math.random() * 2500;
     this.aiPendingAirSlam = false;
+    this.aiComboRemaining = 0;
     this.aiPlayerGuardHoldSec = 0;
     this.aiPlayerAirRecentSec = 0;
     this.btnThrow.classList.remove('cd-shake');
@@ -2130,6 +2223,8 @@ export class PillowDuelGame {
     this.guestFighter.miniThrowCooldown = 0;
     this.hostFighter.heavyCooldown = 0;
     this.guestFighter.heavyCooldown = 0;
+    this.resetLightCombo(this.hostFighter);
+    this.resetLightCombo(this.guestFighter);
     this.clearInvuln(this.hostFighter);
     this.clearInvuln(this.guestFighter);
     this.syncBarsUI();
@@ -2437,13 +2532,26 @@ export class PillowDuelGame {
         def.hurtFlash = 0.26;
         def.hpSyncLockUntilMs = performance.now() + 260;
 
-        // Reward light attack landing with -0.15s heavy CD refund
+        // Reward light attack landing with -0.2s (step 1/2) or -0.6s (step 3 finisher) heavy CD refund
+        const hitComboStep: PillowComboStep =
+          msg.comboStep === 2 || msg.comboStep === 3 ? msg.comboStep : 1;
+        const isLightFinisher = msg.moveKind === 'light' && hitComboStep === 3;
         if (msg.moveKind === 'light') {
-          this.refundHeavyCdOnLightHit(atk);
+          this.refundHeavyCdOnLightHit(atk, hitComboStep);
+          if (hitComboStep < 3) {
+            atk.lightComboWindowUntilMs = Math.max(
+              atk.lightComboWindowUntilMs,
+              performance.now() + LIGHT_COMBO_WINDOW_MS
+            );
+          }
         }
 
-        // Now emit authoritative hitstop, shake, sound, particles, and FLUFF!/BOP!/BONK! popup!
-        this.hitStopMs = isBig || msg.brokeGuard ? 70 : 50;
+        // Now emit authoritative hitstop, shake, sound, particles, and FLUFF!/BOP!/BONK!/COMBO! popup!
+        this.hitStopMs = isLightFinisher
+          ? LIGHT_FINISHER_HITSTOP_MS
+          : isBig || msg.brokeGuard
+            ? 70
+            : 50;
         this.shakeAmp =
           msg.moveKind === 'giant' || msg.moveKind === 'special'
             ? 8.5
@@ -2451,7 +2559,9 @@ export class PillowDuelGame {
               ? 7.5
               : isBig
                 ? 6
-                : 3.2;
+                : isLightFinisher
+                  ? 5.6
+                  : 3.2;
         this.hooks.onPlayPillowHit?.(
           msg.moveKind === 'slipper' || msg.moveKind === 'mini_pillow'
             ? 'light'
@@ -2459,40 +2569,59 @@ export class PillowDuelGame {
               ? 'heavy'
               : msg.moveKind
         );
+        if (isLightFinisher) {
+          this.hooks.onPlayComboChord?.(3);
+        }
         if (msg.brokeGuard) {
           this.hooks.onPlayEnergyBreak?.();
         }
         const particleCount =
-          msg.moveKind === 'giant' ? 32 : msg.moveKind === 'special' ? 24 : isBig ? 18 : 10;
-        this.spawnSkinParticles(msg.hitX, msg.hitY, particleCount, atkSkin, isBig || msg.brokeGuard);
+          msg.moveKind === 'giant'
+            ? 32
+            : msg.moveKind === 'special'
+              ? 24
+              : isLightFinisher
+                ? 22
+                : isBig
+                  ? 18
+                  : 10;
+        this.spawnSkinParticles(
+          msg.hitX,
+          msg.hitY,
+          particleCount,
+          atkSkin,
+          isBig || msg.brokeGuard || isLightFinisher
+        );
         const word = msg.brokeGuard
           ? msg.moveKind === 'air_slam'
             ? PARTY_TEXT.pdAirSlamPop()
             : PARTY_TEXT.pdGuardBreakPop()
           : msg.antiAir && msg.moveKind === 'uppercut'
             ? PARTY_TEXT.pdAntiAirPop()
-            : msg.moveKind === 'uppercut'
-              ? UPPERCUT_WORDS[Math.floor(Math.random() * UPPERCUT_WORDS.length)]
-              : msg.moveKind === 'giant'
-                ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
-                : msg.moveKind === 'air_slam'
-                  ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
-                  : msg.moveKind === 'slipper'
-                    ? 'BONK!'
-                    : msg.moveKind === 'mini_pillow'
-                      ? msg.damage >= 12
-                        ? 'BONK!'
-                        : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
-                      : isBig
-                        ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
-                        : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
+            : isLightFinisher
+              ? 'COMBO!'
+              : msg.moveKind === 'uppercut'
+                ? UPPERCUT_WORDS[Math.floor(Math.random() * UPPERCUT_WORDS.length)]
+                : msg.moveKind === 'giant'
+                  ? GIANT_WORDS[Math.floor(Math.random() * GIANT_WORDS.length)]
+                  : msg.moveKind === 'air_slam'
+                    ? AIR_SLAM_WORDS[Math.floor(Math.random() * AIR_SLAM_WORDS.length)]
+                    : msg.moveKind === 'slipper'
+                      ? 'BONK!'
+                      : msg.moveKind === 'mini_pillow'
+                        ? msg.damage >= 12
+                          ? 'BONK!'
+                          : MINI_PILLOW_WORDS[Math.floor(Math.random() * MINI_PILLOW_WORDS.length)]
+                        : isBig
+                          ? HEAVY_WORDS[Math.floor(Math.random() * HEAVY_WORDS.length)]
+                          : LIGHT_WORDS[Math.floor(Math.random() * LIGHT_WORDS.length)];
         this.spawnPopup(
           msg.hitX,
           msg.hitY - 26,
           word,
-          isBig || msg.brokeGuard ? skinMeta.popupBigFill : skinMeta.popupFill,
-          isBig || msg.brokeGuard ? skinMeta.popupBigStroke : skinMeta.popupStroke,
-          isBig || msg.brokeGuard ? 1.22 : 0.96
+          isBig || msg.brokeGuard || isLightFinisher ? skinMeta.popupBigFill : skinMeta.popupFill,
+          isBig || msg.brokeGuard || isLightFinisher ? skinMeta.popupBigStroke : skinMeta.popupStroke,
+          isBig || msg.brokeGuard || isLightFinisher ? 1.22 : 0.96
         );
         this.syncBarsUI();
         break;
@@ -2533,6 +2662,7 @@ export class PillowDuelGame {
           local.state = 'hurt';
           local.stateTime = 0;
           local.stunDur = msg.specialParry ? 0.62 : 0.36;
+          this.resetLightCombo(local);
         }
         if (msg.reflectedProj) {
           const r = msg.reflectedProj;
@@ -2620,6 +2750,7 @@ export class PillowDuelGame {
     remote.lastRemoteSeq = pkt.seq;
 
     const prevState = remote.state;
+    const prevComboStep = remote.lightComboStep;
     remote.targetX = clamp(pkt.x, LEFT_WALL, RIGHT_WALL);
     remote.targetY = clamp(pkt.y, 60, GROUND_Y);
     remote.vx = pkt.vx;
@@ -2627,6 +2758,8 @@ export class PillowDuelGame {
     remote.facing = pkt.facing;
     remote.state = pkt.state;
     remote.stateTime = pkt.stateTime;
+    remote.lightComboStep =
+      pkt.comboStep === 2 || pkt.comboStep === 3 ? pkt.comboStep : 1;
 
     // Prevent stale in-flight state packets from temporarily reverting freshly confirmed hit_confirm HP!
     const incomingHp = clamp(pkt.hp, 0, MAX_HP);
@@ -2646,6 +2779,14 @@ export class PillowDuelGame {
     if (pkt.state === 'special' && prevState !== 'special') {
       // Play clear telegraph cue when remote opponent begins 0.45s special charge!
       this.hooks.onPlayEnergyCharge?.();
+    }
+    if (
+      pkt.state === 'light' &&
+      remote.lightComboStep === 3 &&
+      (prevState !== 'light' || prevComboStep !== 3)
+    ) {
+      this.hooks.onPlayPillowWhoosh?.(true);
+      this.spawnSkinParticles(remote.x, remote.y - 50, 6, remote.pillowSkin, false);
     }
     if (isValidPillowSkin(pkt.pillowSkin)) {
       remote.pillowSkin = pkt.pillowSkin;
@@ -2843,6 +2984,9 @@ export class PillowDuelGame {
       ? msg.attackerSkin
       : this.getOpponentFighter().pillowSkin;
 
+    const hitComboStep: PillowComboStep =
+      msg.comboStep === 2 || msg.comboStep === 3 ? msg.comboStep : 1;
+
     this.applyDamageToFighter(
       local,
       dmg,
@@ -2851,7 +2995,8 @@ export class PillowDuelGame {
       msg.moveKind,
       brokeGuard,
       oppSkin,
-      !!msg.antiAir
+      !!msg.antiAir,
+      hitComboStep
     );
 
     // Send authoritative hit_confirm back to attacker so BOTH screens show popup & HP drop identically!
@@ -2865,6 +3010,7 @@ export class PillowDuelGame {
       defenderSlot: local.slot,
       attackerSkin: oppSkin,
       moveKind: msg.moveKind,
+      comboStep: msg.moveKind === 'light' ? hitComboStep : undefined,
       damage: dmg,
       newHp: Math.round(local.hp),
       newEnergy: Math.round(local.energy),
@@ -3018,6 +3164,31 @@ export class PillowDuelGame {
     // Local fighter control + buffered heavy execution (only within <=0.14s CD buffer)
     const local = this.getLocalFighter();
     const opp = this.getOpponentFighter();
+
+    // Expire 450ms light combo window when idle/acting outside light swing
+    for (const f of [this.hostFighter, this.guestFighter]) {
+      if (f.state !== 'light' && f.lightComboWindowUntilMs > 0 && nowMs > f.lightComboWindowUntilMs) {
+        this.resetLightCombo(f);
+      }
+    }
+
+    // Fire queued light combo step as soon as hit confirms or recovery window opens
+    if (
+      local.lightComboQueued &&
+      local.state === 'light' &&
+      !local.swingHeavyGiant &&
+      local.lightComboStep < 3
+    ) {
+      const fd = getLightFrameData(local.lightComboStep, false);
+      if (
+        local.stateTime >= fd.startup + fd.active ||
+        (local.hitConfirmedThisSwing && local.stateTime >= fd.startup + 0.045)
+      ) {
+        const nextStep = (local.lightComboStep + 1) as PillowComboStep;
+        this.startLightComboSwing(local, nextStep, false);
+      }
+    }
+
     if (
       local.heavyBufferedUntilMs > 0 &&
       nowMs <= local.heavyBufferedUntilMs &&
@@ -3065,6 +3236,13 @@ export class PillowDuelGame {
         }
         if (opp.pillowSkin === 'cyber' && Math.random() < Math.min(0.6, dt * 22)) {
           this.spawnCyberAfterimage(opp.x + opp.facing * 28, opp.y - 76, -opp.facing * 0.8, 46, 26);
+        }
+      } else if (opp.state === 'light' && opp.lightComboStep === 3 && !opp.swingHeavyGiant) {
+        const fd3 = getLightFrameData(3, false);
+        if (opp.stateTime >= fd3.startup && opp.stateTime <= fd3.startup + fd3.active) {
+          if (Math.random() < Math.min(0.9, dt * 38)) {
+            this.spawnSkinParticles(opp.x + opp.facing * 36, opp.y - 52, 1, opp.pillowSkin, false);
+          }
         }
       }
     }
@@ -3154,6 +3332,7 @@ export class PillowDuelGame {
           item: local.item,
           itemCharges: local.itemCharges,
           pillowSkin: local.pillowSkin,
+          comboStep: local.lightComboStep,
           invulnMs: Math.max(0, Math.round(local.invulnTimer * 1000)),
           seq: this.stateSendSeq++,
         });
@@ -3224,6 +3403,16 @@ export class PillowDuelGame {
       }
       if (f.pillowSkin === 'cyber' && Math.random() < Math.min(0.6, dt * 22)) {
         this.spawnCyberAfterimage(f.x + f.facing * 28, f.y - 76, -f.facing * 0.8, 46, 26);
+      }
+    } else if (f.state === 'light' && f.lightComboStep === 3 && !f.swingHeavyGiant) {
+      const fd3 = getLightFrameData(3, false);
+      if (f.stateTime >= fd3.startup && f.stateTime <= fd3.startup + fd3.active) {
+        if (Math.random() < Math.min(0.9, dt * 38)) {
+          this.spawnSkinParticles(f.x + f.facing * 36, f.y - 52, 1, f.pillowSkin, false);
+        }
+        if (f.pillowSkin === 'cyber' && Math.random() < Math.min(0.65, dt * 24)) {
+          this.spawnCyberAfterimage(f.x + f.facing * 34, f.y - 54, f.facing * 0.35, 50, 28);
+        }
       }
     }
 
@@ -3369,11 +3558,23 @@ export class PillowDuelGame {
         this.updateAutoFacing(f, this.getOpponentOf(f), true);
       }
     } else if (f.state === 'light') {
-      const dur = f.swingHeavyGiant ? GIANT_TOTAL : LIGHT_TOTAL;
-      if (f.stateTime >= dur) {
+      const fd = getLightFrameData(f.lightComboStep, f.swingHeavyGiant);
+      if (f.stateTime >= fd.total) {
+        const wasGiant = f.swingHeavyGiant;
+        const finishedStep = f.lightComboStep;
         f.state = f.y < GROUND_Y - 1 ? 'jump' : 'idle';
         f.stateTime = 0;
         f.swingHeavyGiant = false;
+        f.lightComboQueued = false;
+        if (!wasGiant && finishedStep < 3) {
+          // Ensure a full 450ms follow-up window from the end of step 1 / step 2
+          f.lightComboWindowUntilMs = Math.max(
+            f.lightComboWindowUntilMs,
+            performance.now() + LIGHT_COMBO_WINDOW_MS
+          );
+        } else {
+          this.resetLightCombo(f);
+        }
       }
     } else if (f.state === 'heavy') {
       const dur = f.swingHeavyGiant ? GIANT_TOTAL : HEAVY_TOTAL;
@@ -3462,6 +3663,31 @@ export class PillowDuelGame {
         return;
       } else if (ai.y >= GROUND_Y - 4 && ai.state !== 'jump') {
         this.aiPendingAirSlam = false;
+      }
+    }
+
+    // AI moderate 3-hit light combo follow-up
+    if (this.aiComboRemaining > 0) {
+      if (
+        ai.state === 'hurt' ||
+        ai.state === 'guard_break' ||
+        ai.state === 'ko' ||
+        player.state === 'ko' ||
+        player.invulnTimer > 0.05 ||
+        dist > 158
+      ) {
+        this.aiComboRemaining = 0;
+      } else if (ai.state === 'light' && !ai.swingHeavyGiant && ai.lightComboStep < 3) {
+        const fd = getLightFrameData(ai.lightComboStep, false);
+        const readyToChain =
+          ai.stateTime >= fd.startup + fd.active ||
+          (ai.hitConfirmedThisSwing && ai.stateTime >= fd.startup + 0.055);
+        if (readyToChain) {
+          this.aiComboRemaining -= 1;
+          ai.facing = dirToPlayer;
+          this.triggerLight(ai);
+          return;
+        }
       }
     }
 
@@ -3572,6 +3798,7 @@ export class PillowDuelGame {
             // Give breathing room at the corner!
             this.aiMoveDir = -dirToPlayer as -1 | 1;
           } else if (playerSwingingHeavy && roll < 0.5) {
+            this.aiComboRemaining = !playerCornered && Math.random() < 0.45 ? 1 : 0;
             this.triggerLight(ai);
             return;
           } else if (player.state === 'guard' && ai.heavyCooldown <= 0 && roll < 0.48) {
@@ -3583,6 +3810,16 @@ export class PillowDuelGame {
             this.aiGuardUntil = nowMs + 320;
             return;
           } else if (roll < 0.58) {
+            const comboRoll = Math.random();
+            this.aiComboRemaining = playerCornered
+              ? comboRoll < 0.28
+                ? 1
+                : 0
+              : comboRoll < 0.36
+                ? 2
+                : comboRoll < 0.72
+                  ? 1
+                  : 0;
             this.triggerLight(ai);
             return;
           } else if (ai.heavyCooldown <= 0 && roll < 0.72) {
@@ -3769,6 +4006,7 @@ export class PillowDuelGame {
       const isAirSlam = atk.state === 'air_slam';
       const isUppercut = atk.state === 'uppercut';
       const isHeavy = atk.state === 'heavy';
+      const lightFd = getLightFrameData(atk.lightComboStep, isGiant);
       const startup = isAirSlam
         ? AIR_SLAM_STARTUP
         : isUppercut
@@ -3777,7 +4015,7 @@ export class PillowDuelGame {
             ? GIANT_STARTUP
             : isHeavy
               ? HEAVY_STARTUP
-              : LIGHT_STARTUP;
+              : lightFd.startup;
       const active = isAirSlam
         ? AIR_SLAM_ACTIVE
         : isUppercut
@@ -3786,7 +4024,7 @@ export class PillowDuelGame {
             ? GIANT_ACTIVE
             : isHeavy
               ? HEAVY_ACTIVE
-              : LIGHT_ACTIVE;
+              : lightFd.active;
 
       if (atk.stateTime < startup || atk.stateTime > startup + active) continue;
 
@@ -3825,12 +4063,16 @@ export class PillowDuelGame {
         continue;
       }
 
-      const reach = isGiant ? 168 : isHeavy ? 124 : isAirSlam ? 116 : 98;
+      const comboStep: PillowComboStep =
+        !isGiant && atk.state === 'light' ? atk.lightComboStep : 1;
+      const lightReach = comboStep === 3 ? 128 : comboStep === 2 ? 112 : 96;
+      const reach = isGiant ? 168 : isHeavy ? 124 : isAirSlam ? 116 : lightReach;
       const hitCenterX = atk.x + atk.facing * (reach * 0.52);
       const dx = Math.abs(def.x - hitCenterX);
       const dySigned = def.y - atk.y;
       const verticalOk = isAirSlam ? dySigned >= -36 && dySigned <= 152 : Math.abs(dySigned) <= 78;
-      const inFront = (def.x - atk.x) * atk.facing >= (isAirSlam ? -38 : -24);
+      const lightBackMargin = comboStep === 3 ? -34 : comboStep === 2 ? -28 : -24;
+      const inFront = (def.x - atk.x) * atk.facing >= (isAirSlam ? -38 : lightBackMargin);
 
       if (inFront && dx <= reach * 0.58 + 26 && verticalOk && def.state !== 'ko') {
         atk.hitConfirmedThisSwing = true;
@@ -3841,15 +4083,41 @@ export class PillowDuelGame {
             : isHeavy
               ? 'heavy'
               : 'light';
-        const damage = isGiant ? 24 : isHeavy ? 22 : isAirSlam ? 16 : 10;
-        const kbX = atk.facing * (isGiant ? 435 : isHeavy ? 395 : isAirSlam ? 305 : 205);
-        const kbY = isGiant ? -275 : isHeavy ? -245 : isAirSlam ? -195 : -145;
+        const lightDmg = comboStep === 3 ? 15 : comboStep === 2 ? 12 : 10;
+        const lightKbX = comboStep === 3 ? 385 : comboStep === 2 ? 195 : 170;
+        const lightKbY = comboStep === 3 ? -235 : comboStep === 2 ? -125 : -110;
+        const damage = isGiant ? 24 : isHeavy ? 22 : isAirSlam ? 16 : lightDmg;
+        const kbX = atk.facing * (isGiant ? 435 : isHeavy ? 395 : isAirSlam ? 305 : lightKbX);
+        const kbY = isGiant ? -275 : isHeavy ? -245 : isAirSlam ? -195 : lightKbY;
         const guardBreak = isGiant || isHeavy || isAirSlam;
         const hitX = (atk.x + def.x) * 0.5;
         const hitY = def.y - 52;
 
-        atk.energy = Math.min(MAX_ENERGY, atk.energy + (isGiant ? 16 : isHeavy || isAirSlam ? 15 : 12));
-        this.resolveHitByAttacker(atk, def, moveKind, damage, kbX, kbY, guardBreak, hitX, hitY);
+        if (moveKind === 'light' && comboStep < 3) {
+          atk.lightComboWindowUntilMs = Math.max(
+            atk.lightComboWindowUntilMs,
+            performance.now() + LIGHT_COMBO_WINDOW_MS
+          );
+        }
+
+        atk.energy = Math.min(
+          MAX_ENERGY,
+          atk.energy + (isGiant ? 16 : isHeavy || isAirSlam ? 15 : comboStep === 3 ? 14 : 11)
+        );
+        this.resolveHitByAttacker(
+          atk,
+          def,
+          moveKind,
+          damage,
+          kbX,
+          kbY,
+          guardBreak,
+          hitX,
+          hitY,
+          undefined,
+          false,
+          comboStep
+        );
       }
     }
   }
@@ -4014,7 +4282,8 @@ export class PillowDuelGame {
     hitX: number,
     hitY: number,
     proj?: Projectile,
-    antiAir = false
+    antiAir = false,
+    comboStep: PillowComboStep = 1
   ): void {
     const atkSkin: PillowSkinId = proj?.pillowSkin ?? atk.pillowSkin ?? 'cloud';
 
@@ -4030,6 +4299,7 @@ export class PillowDuelGame {
         attackerSlot: atk.slot,
         attackerSkin: atkSkin,
         moveKind,
+        comboStep: moveKind === 'light' ? comboStep : undefined,
         damage,
         knockbackX: kbX,
         knockbackY: kbY,
@@ -4106,6 +4376,7 @@ export class PillowDuelGame {
         atk.state = 'hurt';
         atk.stateTime = 0;
         atk.stunDur = isSpecialHit ? 0.62 : 0.36;
+        this.resetLightCombo(atk);
       }
       return;
     }
@@ -4132,10 +4403,10 @@ export class PillowDuelGame {
     }
 
     if (moveKind === 'light') {
-      this.refundHeavyCdOnLightHit(atk);
+      this.refundHeavyCdOnLightHit(atk, comboStep);
     }
 
-    this.applyDamageToFighter(def, finalDmg, kbX, kbY, moveKind, brokeGuard, atkSkin, antiAir);
+    this.applyDamageToFighter(def, finalDmg, kbX, kbY, moveKind, brokeGuard, atkSkin, antiAir, comboStep);
   }
 
   private applyDamageToFighter(
@@ -4146,9 +4417,11 @@ export class PillowDuelGame {
     moveKind: PillowDuelMoveKind,
     brokeGuard: boolean,
     attackerSkin: PillowSkinId = 'cloud',
-    antiAir = false
+    antiAir = false,
+    comboStep: PillowComboStep = 1
   ): void {
     const skinMeta = PILLOW_SKIN_META[attackerSkin] ?? PILLOW_SKIN_META.cloud;
+    const isLightFinisher = moveKind === 'light' && comboStep === 3;
     const isBig =
       moveKind === 'heavy' ||
       moveKind === 'air_slam' ||
@@ -4167,6 +4440,7 @@ export class PillowDuelGame {
     target.airSlamLanded = false;
     target.airSlamRecoverTimer = 0;
     target.wallBouncedThisHurt = false;
+    this.resetLightCombo(target);
 
     const nearCorner = target.x < LEFT_WALL + 115 || target.x > RIGHT_WALL - 115;
 
@@ -4189,17 +4463,26 @@ export class PillowDuelGame {
             ? 0.42
             : isBig
               ? 0.32
-              : moveKind === 'mini_pillow'
-                ? 0.2
-                : 0.22;
-      // Corner combo escape protection: after 2 consecutive hits in a combo, grant capped brief invuln window!
-      if (target.comboHitsTaken >= 2 && nearCorner && !antiAir) {
+              : isLightFinisher
+                ? 0.34
+                : moveKind === 'light' && comboStep === 2
+                  ? 0.25
+                  : moveKind === 'mini_pillow'
+                    ? 0.2
+                    : 0.21;
+      // Corner combo escape protection: allow a full 3-hit light combo before granting capped wakeup invuln!
+      const hitLimit = moveKind === 'light' ? 3 : 2;
+      if (target.comboHitsTaken >= hitLimit && nearCorner && !antiAir) {
         this.grantInvuln(target, WAKEUP_INVULN_SEC);
         target.stunDur = 0.24;
       }
     }
 
-    this.hitStopMs = isBig || brokeGuard ? 70 : 50;
+    this.hitStopMs = isLightFinisher
+      ? LIGHT_FINISHER_HITSTOP_MS
+      : isBig || brokeGuard
+        ? 70
+        : 50;
     this.shakeAmp =
       moveKind === 'giant' || moveKind === 'special'
         ? 8.5
@@ -4207,7 +4490,9 @@ export class PillowDuelGame {
           ? 7.5
           : isBig
             ? 6
-            : 3.2;
+            : isLightFinisher
+              ? 5.6
+              : 3.2;
 
     this.hooks.onPlayPillowHit?.(
       moveKind === 'slipper' || moveKind === 'mini_pillow'
@@ -4216,8 +4501,26 @@ export class PillowDuelGame {
           ? 'heavy'
           : moveKind
     );
-    const particleCount = moveKind === 'giant' ? 38 : moveKind === 'special' ? 28 : isBig ? 20 : 10;
-    this.spawnSkinParticles(target.x, target.y - 54, particleCount, attackerSkin, isBig || brokeGuard);
+    if (isLightFinisher) {
+      this.hooks.onPlayComboChord?.(3);
+    }
+    const particleCount =
+      moveKind === 'giant'
+        ? 38
+        : moveKind === 'special'
+          ? 28
+          : isLightFinisher
+            ? 22
+            : isBig
+              ? 20
+              : 10;
+    this.spawnSkinParticles(
+      target.x,
+      target.y - 54,
+      particleCount,
+      attackerSkin,
+      isBig || brokeGuard || isLightFinisher
+    );
 
     if (brokeGuard) {
       const popTxt = moveKind === 'air_slam' ? PARTY_TEXT.pdAirSlamPop() : PARTY_TEXT.pdGuardBreakPop();
@@ -4237,6 +4540,15 @@ export class PillowDuelGame {
         skinMeta.popupBigFill,
         skinMeta.popupBigStroke,
         1.26
+      );
+    } else if (isLightFinisher) {
+      this.spawnPopup(
+        target.x,
+        target.y - 104,
+        'COMBO!',
+        skinMeta.popupBigFill,
+        skinMeta.popupBigStroke,
+        1.22
       );
     } else {
       const word =
@@ -4545,7 +4857,7 @@ export class PillowDuelGame {
       heavyLbl.textContent = PARTY_TEXT.pdHeavy();
     }
 
-    // Shared 1.0s Heavy radial cooldown mask + countdown + ready highlight
+    // Shared 3.5s Heavy radial cooldown mask + countdown + ready highlight
     const heavyCd = local.heavyCooldown;
     const onHeavyCd = heavyCd > 0.01;
     this.btnHeavy.classList.toggle('on-cd', onHeavyCd);
@@ -5199,33 +5511,62 @@ export class PillowDuelGame {
       }
       rot = clamp(f.vx / 900, -0.14, 0.14);
     } else if (f.state === 'light') {
-      const startup = f.swingHeavyGiant ? GIANT_STARTUP : LIGHT_STARTUP;
-      const active = f.swingHeavyGiant ? GIANT_ACTIVE : LIGHT_ACTIVE;
-      const total = f.swingHeavyGiant ? GIANT_TOTAL : LIGHT_TOTAL;
+      const step: PillowComboStep = f.swingHeavyGiant ? 1 : f.lightComboStep;
+      const { startup, active, total } = getLightFrameData(step, f.swingHeavyGiant);
       if (f.stateTime < startup) {
-        // Phase 1: Anticipation (coil slightly back)
+        // Phase 1: Anticipation
         const p = f.stateTime / startup;
-        rot = -f.facing * (0.14 * p);
-        scaleX *= 1 - 0.06 * p;
-        scaleY *= 1 + 0.05 * p;
-        offsetX = -f.facing * (5 * p);
+        if (step === 3) {
+          // Turnaround wind-up spin for whirlwind finisher!
+          rot = -f.facing * (0.26 * p);
+          scaleX *= 1 - 0.34 * p;
+          scaleY *= 1 + 0.08 * p;
+          offsetX = -f.facing * (10 * p);
+        } else if (step === 2) {
+          rot = -f.facing * (0.18 * p);
+          scaleX *= 1 - 0.08 * p;
+          scaleY *= 1 + 0.06 * p;
+          offsetX = -f.facing * (6 * p);
+        } else {
+          rot = -f.facing * (0.14 * p);
+          scaleX *= 1 - 0.06 * p;
+          scaleY *= 1 + 0.05 * p;
+          offsetX = -f.facing * (5 * p);
+        }
       } else if (f.stateTime <= startup + active) {
-        // Phase 2: Active (forward lunge + stretch!)
+        // Phase 2: Active
         const p = (f.stateTime - startup) / active;
         const punch = Math.sin(p * Math.PI);
-        rot = f.facing * (0.17 + 0.05 * punch);
-        scaleX *= 1.13 + 0.04 * punch;
-        scaleY *= 0.91 - 0.03 * punch;
-        offsetX = f.facing * (10 + 4 * punch);
+        if (step === 3) {
+          // Explosive spinning whirlwind follow-through!
+          const spinFlip = Math.cos(p * Math.PI * 2);
+          rot = f.facing * (0.28 * punch - 0.08);
+          scaleX *= (1.2 + 0.08 * punch) * (0.72 + 0.28 * Math.abs(spinFlip));
+          scaleY *= 0.88 - 0.04 * punch;
+          offsetX = f.facing * (16 + 8 * punch);
+          offsetY = -4 * punch;
+        } else if (step === 2) {
+          // Wide forward-stepping horizontal sweep!
+          rot = f.facing * (0.21 + 0.06 * punch);
+          scaleX *= 1.16 + 0.05 * punch;
+          scaleY *= 0.9 - 0.03 * punch;
+          offsetX = f.facing * (13 + 5 * punch);
+        } else {
+          // Quick forward jab!
+          rot = f.facing * (0.16 + 0.05 * punch);
+          scaleX *= 1.12 + 0.04 * punch;
+          scaleY *= 0.92 - 0.03 * punch;
+          offsetX = f.facing * (9 + 4 * punch);
+        }
       } else {
         // Phase 3: Recovery (elastic settle)
         const p = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
         const ease = 1 - p;
         const spring = Math.sin(p * Math.PI) * 0.04;
-        rot = f.facing * 0.14 * ease - f.facing * spring;
-        scaleX *= 1 + 0.08 * ease - spring;
-        scaleY *= 1 - 0.06 * ease + spring;
-        offsetX = f.facing * 8 * ease;
+        rot = f.facing * (step === 3 ? 0.2 : 0.14) * ease - f.facing * spring;
+        scaleX *= 1 + (step === 3 ? 0.1 : 0.08) * ease - spring;
+        scaleY *= 1 - (step === 3 ? 0.08 : 0.06) * ease + spring;
+        offsetX = f.facing * (step === 3 ? 12 : 8) * ease;
       }
     } else if (f.state === 'heavy') {
       const startup = f.swingHeavyGiant ? GIANT_STARTUP : HEAVY_STARTUP;
@@ -5504,26 +5845,51 @@ export class PillowDuelGame {
     let isActiveSwing = false;
 
     if (f.state === 'light') {
-      const startup = f.swingHeavyGiant ? GIANT_STARTUP : LIGHT_STARTUP;
-      const active = f.swingHeavyGiant ? GIANT_ACTIVE : LIGHT_ACTIVE;
-      const total = f.swingHeavyGiant ? GIANT_TOTAL : LIGHT_TOTAL;
+      const step: PillowComboStep = f.swingHeavyGiant ? 1 : f.lightComboStep;
+      const { startup, active, total } = getLightFrameData(step, f.swingHeavyGiant);
       if (f.stateTime < startup) {
         const t = f.stateTime / startup;
-        px = -f.facing * (8 + t * 12);
-        py = -60 - t * 8;
-        pRot = -f.facing * (0.45 + t * 0.35);
+        if (step === 3) {
+          px = -f.facing * (18 + t * 18);
+          py = -62 - t * 14;
+          pRot = -f.facing * (0.95 + t * 0.55);
+        } else if (step === 2) {
+          px = -f.facing * (12 + t * 14);
+          py = -46 - t * 12;
+          pRot = -f.facing * (0.65 + t * 0.35);
+        } else {
+          px = -f.facing * (8 + t * 12);
+          py = -60 - t * 8;
+          pRot = -f.facing * (0.45 + t * 0.35);
+        }
       } else if (f.stateTime <= startup + active) {
         isActiveSwing = true;
         const t = (f.stateTime - startup) / active;
-        px = f.facing * (f.swingHeavyGiant ? 82 : 62);
-        py = -56 + t * 10;
-        pRot = f.facing * (0.05 + t * 0.32);
-        this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 94 : 64, 'horizontal', skin);
+        if (step === 3) {
+          // Step 3: Wide whirlwind spin sweep with bold skin-colored arc!
+          const sweepAng = -1.35 + t * 2.55;
+          const rad = 84;
+          px = f.facing * Math.cos(sweepAng) * rad;
+          py = -54 + Math.sin(sweepAng) * 32;
+          pRot = f.facing * (sweepAng * 0.75 + 0.35);
+          this.drawSwingArc(ctx, f.facing, 94, 'whirlwind', skin);
+        } else if (step === 2) {
+          // Step 2: Wider horizontal sweep
+          px = f.facing * 72;
+          py = -50 + Math.sin(t * Math.PI) * 8;
+          pRot = f.facing * (-0.12 + t * 0.56);
+          this.drawSwingArc(ctx, f.facing, 76, 'horizontal', skin);
+        } else {
+          px = f.facing * (f.swingHeavyGiant ? 82 : 60);
+          py = -56 + t * 10;
+          pRot = f.facing * (0.05 + t * 0.32);
+          this.drawSwingArc(ctx, f.facing, f.swingHeavyGiant ? 94 : 62, 'horizontal', skin);
+        }
       } else {
         const t = clamp((f.stateTime - startup - active) / Math.max(0.01, total - startup - active), 0, 1);
-        px = f.facing * (44 - t * 18);
+        px = f.facing * ((step === 3 ? 56 : 44) - t * (step === 3 ? 30 : 18));
         py = -38 - t * 10;
-        pRot = f.facing * (0.62 - t * 0.42);
+        pRot = f.facing * ((step === 3 ? 0.85 : 0.62) - t * (step === 3 ? 0.65 : 0.42));
       }
     } else if (f.state === 'heavy') {
       const startup = f.swingHeavyGiant ? GIANT_STARTUP : HEAVY_STARTUP;
@@ -5863,7 +6229,7 @@ export class PillowDuelGame {
     ctx: CanvasRenderingContext2D,
     facing: 1 | -1,
     radius: number,
-    style: 'horizontal' | 'overhead' | 'uppercut',
+    style: 'horizontal' | 'overhead' | 'uppercut' | 'whirlwind',
     skin: PillowSkinId
   ): void {
     const meta = PILLOW_SKIN_META[skin] ?? PILLOW_SKIN_META.cloud;
@@ -5871,12 +6237,24 @@ export class PillowDuelGame {
     // Mirror horizontally cleanly around center when facing left
     ctx.scale(facing, 1);
 
-    const cx = style === 'overhead' ? 4 : style === 'uppercut' ? 6 : 8;
+    const cx = style === 'overhead' ? 4 : style === 'uppercut' ? 6 : style === 'whirlwind' ? 2 : 8;
     const cy = style === 'overhead' ? -64 : style === 'uppercut' ? -58 : -52;
     const startAng =
-      style === 'overhead' ? -Math.PI * 0.72 : style === 'uppercut' ? -Math.PI * 0.86 : -1.05;
+      style === 'overhead'
+        ? -Math.PI * 0.72
+        : style === 'uppercut'
+          ? -Math.PI * 0.86
+          : style === 'whirlwind'
+            ? -1.55
+            : -1.05;
     const endAng =
-      style === 'overhead' ? 0.58 : style === 'uppercut' ? 0.42 : 0.52;
+      style === 'overhead'
+        ? 0.58
+        : style === 'uppercut'
+          ? 0.42
+          : style === 'whirlwind'
+            ? 0.96
+            : 0.52;
 
     const outerGlow = meta.arcOuter;
     const midBand = meta.arcMid;
@@ -5884,7 +6262,7 @@ export class PillowDuelGame {
 
     // 1. Soft outer atmospheric glow band
     ctx.strokeStyle = outerGlow;
-    ctx.lineWidth = style === 'uppercut' ? 25 : 22;
+    ctx.lineWidth = style === 'whirlwind' ? 30 : style === 'uppercut' ? 25 : 22;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 0.96, startAng, endAng);
@@ -5894,24 +6272,32 @@ export class PillowDuelGame {
     ctx.fillStyle = midBand;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, startAng, endAng, false);
-    ctx.arc(cx - 12, cy + 4, radius * 0.72, endAng, startAng, true);
+    ctx.arc(cx - 12, cy + 4, radius * (style === 'whirlwind' ? 0.66 : 0.72), endAng, startAng, true);
     ctx.closePath();
     ctx.fill();
 
     // 3. Crisp leading edge highlight
     ctx.strokeStyle = coreRibbon;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = style === 'whirlwind' ? 6.5 : 5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.98, startAng + 0.16, endAng);
+    ctx.arc(cx, cy, radius * 0.98, startAng + 0.14, endAng);
     ctx.stroke();
 
-    // 4. Secondary motion speed streak
-    ctx.strokeStyle = outerGlow;
-    ctx.lineWidth = 2.5;
+    // 4. Secondary motion speed streak (extra whirlwind ribbon on step 3 finisher)
+    ctx.strokeStyle = style === 'whirlwind' ? midBand : outerGlow;
+    ctx.lineWidth = style === 'whirlwind' ? 4 : 2.5;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.78, startAng + 0.25, endAng - 0.1);
+    ctx.arc(cx, cy, radius * 0.78, startAng + 0.22, endAng - 0.08);
     ctx.stroke();
+
+    if (style === 'whirlwind') {
+      ctx.strokeStyle = coreRibbon;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx - 4, cy + 2, radius * 1.07, startAng + 0.35, endAng + 0.04);
+      ctx.stroke();
+    }
 
     ctx.restore();
   }

@@ -27,6 +27,7 @@ export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
 export type PillowSkinId = 'cloud' | 'batik' | 'porcelain' | 'cyber' | 'baguette';
+export type PillowComboStep = 1 | 2 | 3;
 export type PillowDuelItemKind = 'giant_pillow' | 'slipper';
 export type PillowDuelMoveKind =
   | 'light'
@@ -387,6 +388,7 @@ export type PartyGameMsg =
       attackerSlot: PartySlot;
       attackerSkin?: PillowSkinId;
       moveKind: PillowDuelMoveKind;
+      comboStep?: PillowComboStep;
       damage: number;
       knockbackX: number;
       knockbackY: number;
@@ -406,6 +408,7 @@ export type PartyGameMsg =
       defenderSlot: PartySlot;
       attackerSkin?: PillowSkinId;
       moveKind: PillowDuelMoveKind;
+      comboStep?: PillowComboStep;
       damage: number;
       newHp: number;
       newEnergy: number;
@@ -805,6 +808,7 @@ export interface PillowStatePacket {
   item: PillowDuelItemKind | null;
   itemCharges: number;
   pillowSkin?: PillowSkinId;
+  comboStep?: PillowComboStep;
   invulnMs?: number;
   seq: number;
 }
