@@ -1425,6 +1425,7 @@ class VillaApp {
           [catchId]: (this.world.fishCaught[catchId] ?? 0) + 1,
         };
         const prevRec = this.world.fishRecords[catchId] ?? { count: 0, maxCm: 0 };
+        const isFirstCatch = prevRec.count <= 0 && catchId !== 'bottle';
         const nextMaxCm = Math.max(prevRec.maxCm, Math.round(sizeCm * 10) / 10);
         this.world.fishRecords = {
           ...this.world.fishRecords,
@@ -1440,7 +1441,11 @@ class VillaApp {
           };
         }
         this.audio.playCelebration();
-        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', 10);
+        this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'sparkle', rarity >= 3 ? 14 : 10);
+        if (isFirstCatch || rarity >= 3) {
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 8);
+          this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'star', 8);
+        }
         this.localPlayer.bubbleText =
           sizeCm > 0 ? `钓起了 ${catchIcon} ${catchName} (${sizeCm.toFixed(1)}cm)！` : `钓起了 ${catchIcon} ${catchName}！`;
         this.localPlayer.bubbleUntil = Date.now() + 4200;

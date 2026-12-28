@@ -54,13 +54,16 @@ import {
   type VerseCategory,
 } from '../data/bilingualVerses';
 import {
+  FISH_PITY_THRESHOLD,
   FISH_RARITY_META,
   FISH_RARITY_TIERS,
   FISH_SPECIES,
+  loadFishPityCount,
   loadLocalFishDex,
   mergeFishRecords,
   renderPixelFishSvg,
   rollFishingCatch,
+  saveFishPityCount,
   saveLocalFishDex,
   type FishRarityTier,
   type FishSpecies,
@@ -424,7 +427,9 @@ export class VillaFeatureModals {
     species?: FishSpecies;
     isNewSpecies?: boolean;
     isNewRecord?: boolean;
+    pityTriggered?: boolean;
   } | null = null;
+  private fishingCelebrationActive = false;
   private fishingActionDone = false;
   private fishingBottleLoading = false;
   private fishingBottleText = '';
@@ -2438,10 +2443,12 @@ export class VillaFeatureModals {
       this.fishingBottleFromAi = false;
       this.fishingBottleSaved = false;
       this.fishingEscapedShake = false;
+      this.fishingCelebrationActive = false;
     }
 
     const { bottleLetters, fishRecords: worldRecords, luckBoost, localSession, partnerSession } = this.hooks.getLakeState();
     const fishRecords = mergeFishRecords(worldRecords, loadLocalFishDex());
+    const pityCount = loadFishPityCount();
     const discoveredCount = FISH_SPECIES.filter((s) => (fishRecords[s.id]?.count ?? 0) > 0).length;
     const totalPoints = FISH_SPECIES.reduce(
       (sum, s) => sum + (fishRecords[s.id]?.count ?? 0) * s.basePrice,
@@ -2475,6 +2482,53 @@ export class VillaFeatureModals {
         ? renderPixelFishSvg(this.fishingCatch.species, false, 64)
         : `<span class="fc-icon">${this.fishingCatch?.icon ?? '🍾'}</span>`;
 
+    const isRareTier = this.fishingCatch?.tier === 'SR' || this.fishingCatch?.tier === 'SSR';
+    const showCelebration =
+      this.fishingPhase === 'result' &&
+      this.fishingCatch &&
+      !this.fishingCatch.isBottle &&
+      this.fishingCelebrationActive &&
+      (this.fishingCatch.isNewSpecies || isRareTier || this.fishingCatch.pityTriggered);
+
+    const celebrateStageClass = showCelebration
+      ? this.fishingCatch?.tier === 'SSR'
+        ? 'celebrate-ssr'
+        : isRareTier
+          ? 'celebrate-rare'
+          : 'celebrate-new'
+      : '';
+
+    const celebrateFloatText = showCelebration
+      ? this.fishingCatch?.tier === 'SSR'
+        ? tx('🌟 SSR 传说幻鱼降临！！太欧啦 ✨', '🌟 SSR Legenda!! Super Hoki ✨')
+        : this.fishingCatch?.tier === 'SR'
+          ? tx('💖 SR 史诗水产到手！好耶～', '💖 SR Epik Didapat! Yay~')
+          : this.fishingCatch?.pityTriggered
+            ? tx('🎀 保底触发！欧气满满～', '🎀 Pity Aktif! Penuh Hoki~')
+            : tx('✨ 新图鉴解锁！可可爱爱～', '✨ Spesies Baru Terbuka! Imut~')
+      : '';
+
+    const celebrateParticlesHtml = showCelebration
+      ? (() => {
+          const glyphs =
+            this.fishingCatch?.tier === 'SSR'
+              ? ['🌟', '✨', '💖', '🫧', '⭐', '💫', '🫧', '✨', '💖', '🌟', '🌸', '✨']
+              : isRareTier
+                ? ['💖', '✨', '🫧', '⭐', '💫', '🌸', '🫧', '✨', '💖', '⭐']
+                : ['🫧', '✨', '💖', '⭐', '🫧', '✨', '🌸', '🫧'];
+          return `<div class="fish-particle-layer" aria-hidden="true">${glyphs
+            .map((g, idx) => {
+              const angle = (idx / glyphs.length) * Math.PI * 2;
+              const dist = 38 + (idx % 3) * 18;
+              const dx = Math.round(Math.cos(angle) * dist);
+              const dy = Math.round(Math.sin(angle) * dist * 0.65 - 18);
+              const delay = (idx * 0.045).toFixed(2);
+              return `<span class="fish-particle" style="--dx:${dx}px; --dy:${dy}px; --delay:${delay}s;">${g}</span>`;
+            })
+            .join('')}</div>`;
+        })()
+      : '';
+
     this.card.innerHTML = `
       <div class="modal-header">
         <h3>🎣 ${tx('湖畔栈桥 · 轻松一键垂钓', 'Dermaga Danau · Mancing Santai')}</h3>
@@ -2486,6 +2540,13 @@ export class VillaFeatureModals {
         <span>🪙 渔获积分：<strong>${totalPoints}</strong></span>
         <span>🍾 漂流瓶：<strong>${bottleLetters.length}</strong></span>
         ${luckBoost > 0 ? `<span class="fish-luck-pill">✨ 好运 +${luckBoost}</span>` : ''}
+        ${
+          pityCount >= FISH_PITY_THRESHOLD
+            ? `<span class="fish-pity-pill ready">🌟 下一杆保底 S+ 新鱼！</span>`
+            : pityCount > 0
+              ? `<span class="fish-pity-pill">✨ 保底 ${pityCount}/${FISH_PITY_THRESHOLD}</span>`
+              : ''
+        }
         <button type="button" class="btn-secondary" id="fish-open-album" style="padding:3px 9px; font-size:11.5px;">📖 鱼类图鉴</button>
       </div>
 
@@ -2493,7 +2554,8 @@ export class VillaFeatureModals {
         ${this.renderFishingCoopBarHtml(localSession, partnerSession)}
       </div>
 
-      <div class="fishing-stage ${this.fishingPhase === 'biting' ? 'biting' : ''}">
+      <div class="fishing-stage ${this.fishingPhase === 'biting' ? 'biting' : ''} ${celebrateStageClass}">
+        ${showCelebration ? `<div class="fish-celebrate-float">${celebrateFloatText}</div>${celebrateParticlesHtml}` : ''}
         <div class="bobber-water">
           <div class="bobber-ripple"></div>
           <div class="bobber-float ${bobberVisualPhase}">
@@ -2531,6 +2593,7 @@ export class VillaFeatureModals {
                     : ''
                 }
                 ${this.fishingCatch.isNewSpecies ? `<span class="fish-new-badge">✨ NEW</span>` : ''}
+                ${this.fishingCatch.pityTriggered ? `<span class="fish-pity-badge">🌟 保底</span>` : ''}
                 ${this.fishingCatch.isNewRecord ? `<span class="fish-record-badge">🏆 新纪录</span>` : ''}
               </div>
               ${
@@ -2609,6 +2672,7 @@ export class VillaFeatureModals {
       this.fishingBottleLoading = false;
       this.fishingBottleText = '';
       this.fishingBottleSaved = false;
+      this.fishingCelebrationActive = false;
       this.fishingPhase = 'waiting';
       this.openFishing(false);
 
@@ -2639,10 +2703,17 @@ export class VillaFeatureModals {
       this.clearFishingTimers();
       const env = this.hooks.getEnv();
       const { luckBoost: curLuck, fishRecords: curRecords } = this.hooks.getLakeState();
-      const rolled = rollFishingCatch('deep', env.timeOfDay, env.weather, curLuck);
+      const mergedRecs = mergeFishRecords(curRecords, loadLocalFishDex());
+      const curPity = loadFishPityCount();
+      const rolled = rollFishingCatch('deep', env.timeOfDay, env.weather, curLuck, {
+        unlockedRecords: mergedRecs,
+        pityCount: curPity,
+      });
+      saveFishPityCount(rolled.nextPityCount);
 
       if (rolled.isBottle) {
         this.fishingPhase = 'result';
+        this.fishingCelebrationActive = false;
         this.fishingCatch = {
           id: 'bottle',
           icon: '🍾',
@@ -2666,8 +2737,7 @@ export class VillaFeatureModals {
         return;
       }
 
-      const { species, sizeCm } = rolled;
-      const mergedRecs = mergeFishRecords(curRecords, loadLocalFishDex());
+      const { species, sizeCm, pityTriggered } = rolled;
       const prevRec = mergedRecs[species.id];
       const isNewSpecies = !prevRec || prevRec.count <= 0;
       const isNewRecord = !isNewSpecies && sizeCm > (prevRec?.maxCm ?? 0);
@@ -2683,6 +2753,7 @@ export class VillaFeatureModals {
       saveLocalFishDex(updatedDex);
 
       this.fishingPhase = 'result';
+      this.fishingCelebrationActive = true;
       this.fishingCatch = {
         id: species.id,
         icon: species.icon,
@@ -2696,6 +2767,7 @@ export class VillaFeatureModals {
         species,
         isNewSpecies,
         isNewRecord,
+        pityTriggered,
       };
       this.hooks.onFishCaught(species.id, species.name, species.icon, sizeCm, species.rarity);
       this.openFishing(false);
@@ -2723,7 +2795,7 @@ export class VillaFeatureModals {
     });
   }
 
-  // === A1d. Old Tree Hollow — Drift Bottle Keepsake Album & 8-Tier 40-Species Fish Encyclopedia ===
+  // === A1d. Old Tree Hollow — Drift Bottle Keepsake Album & 8-Tier Fish Encyclopedia ===
   public openBottleAlbum(tab?: 'bottles' | 'fish'): void {
     this.currentModal = 'bottles';
     this.overlay.classList.remove('hidden');

@@ -25,6 +25,19 @@ export interface FishTierMeta {
   dropLabel: string;
 }
 
+export const FISH_TIER_WEIGHTS: Record<FishRarityTier, number> = {
+  E: 16,
+  D: 18,
+  C: 18,
+  B: 16,
+  A: 12,
+  S: 9,
+  SR: 7,
+  SSR: 4,
+};
+
+export const FISH_PITY_THRESHOLD = 12;
+
 export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
   E: {
     tier: 'E',
@@ -34,7 +47,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#eef1f6',
     border: '#b8c2d1',
     numericRank: 1,
-    dropLabel: '32%',
+    dropLabel: '16%',
   },
   D: {
     tier: 'D',
@@ -44,7 +57,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#e5f7ee',
     border: '#74c69d',
     numericRank: 1,
-    dropLabel: '24%',
+    dropLabel: '18%',
   },
   C: {
     tier: 'C',
@@ -54,7 +67,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#e3f1ff',
     border: '#6ea8fe',
     numericRank: 1,
-    dropLabel: '16%',
+    dropLabel: '18%',
   },
   B: {
     tier: 'B',
@@ -64,7 +77,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#f2e8ff',
     border: '#b185db',
     numericRank: 2,
-    dropLabel: '11%',
+    dropLabel: '16%',
   },
   A: {
     tier: 'A',
@@ -74,7 +87,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#ffe8f3',
     border: '#f075ab',
     numericRank: 2,
-    dropLabel: '7.5%',
+    dropLabel: '12%',
   },
   S: {
     tier: 'S',
@@ -84,7 +97,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#fff3d6',
     border: '#f4a261',
     numericRank: 2,
-    dropLabel: '5%',
+    dropLabel: '9%',
   },
   SR: {
     tier: 'SR',
@@ -94,7 +107,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#ffe5dc',
     border: '#ff6b4a',
     numericRank: 3,
-    dropLabel: '3%',
+    dropLabel: '7%',
   },
   SSR: {
     tier: 'SSR',
@@ -104,7 +117,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#fff4bd',
     border: '#ffd000',
     numericRank: 3,
-    dropLabel: '1.5%',
+    dropLabel: '4%',
   },
 };
 
@@ -120,7 +133,19 @@ export type PixelFishShape =
   | 'shark'
   | 'dragon'
   | 'mola'
-  | 'seahorse';
+  | 'seahorse'
+  | 'hermit'
+  | 'seabunny'
+  | 'starfish'
+  | 'turtle'
+  | 'eel'
+  | 'shell'
+  | 'octopus'
+  | 'whale'
+  | 'crowned_hermit'
+  | 'twin_seahorse'
+  | 'jelly_queen'
+  | 'seadragon';
 
 export interface FishSpecies {
   id: string;
@@ -313,6 +338,39 @@ export const FISH_SPECIES: FishSpecies[] = [
     shape: 'crab',
     colors: ['#d64933', '#f7b267', '#9e2a2b'],
   },
+  {
+    id: 'hermit_crab',
+    icon: '🐚',
+    name: '小寄居蟹',
+    nameId: 'Kelomang Mini',
+    tier: 'D',
+    rarity: 1,
+    basePrice: 32,
+    minCm: 5,
+    maxCm: 11,
+    desc: '背着螺旋小贝壳害羞地探出两只豆豆眼，轻轻一碰就缩回小房子～',
+    conditionHint: '全时段 · 浅滩贝壳堆',
+    weight: 45,
+    shape: 'hermit',
+    colors: ['#e9a87c', '#fff0d6', '#d95d39'],
+  },
+  {
+    id: 'chubby_puffer',
+    icon: '🐡',
+    name: '气鼓鼓小河豚',
+    nameId: 'Buntal Gembul',
+    tier: 'D',
+    rarity: 1,
+    basePrice: 34,
+    minCm: 9,
+    maxCm: 18,
+    desc: '腮帮子圆溜溜的迷你小河豚，上钩后会噗噗吐出小气泡表达抗议！',
+    conditionHint: '白天 / 黄昏 · 浅水嬉戏',
+    weight: 44,
+    shape: 'puffer',
+    colors: ['#a8dadc', '#fff8e7', '#f4a261'],
+    timePref: ['day', 'dusk'],
+  },
 
   // ==================== C 级 · 溪畔良鱼 (5) ====================
   {
@@ -397,6 +455,39 @@ export const FISH_SPECIES: FishSpecies[] = [
     shape: 'seahorse',
     colors: ['#ff8fab', '#ffe5ec', '#fb6f92'],
     weatherPref: ['clear'],
+  },
+  {
+    id: 'pink_sea_bunny',
+    icon: '🐰',
+    name: '粉红海兔',
+    nameId: 'Kelinci Laut Pink',
+    tier: 'C',
+    rarity: 1,
+    basePrice: 58,
+    minCm: 4,
+    maxCm: 9,
+    desc: '毛茸茸似棉花糖的粉红小海兔，头顶一对软软兔耳超级治愈！',
+    conditionHint: '全时段 · 水草柔波间',
+    weight: 30,
+    shape: 'seabunny',
+    colors: ['#ffb3c6', '#fff0f5', '#ff5d8f'],
+  },
+  {
+    id: 'chubby_starfish',
+    icon: '⭐',
+    name: '胖胖小海星',
+    nameId: 'Bintang Laut Gendut',
+    tier: 'C',
+    rarity: 1,
+    basePrice: 56,
+    minCm: 8,
+    maxCm: 16,
+    desc: '五个小角圆鼓鼓的暖橘色海星，趴在栈桥木桩上晒太阳打盹～',
+    conditionHint: '晴天 / 白天概率提升',
+    weight: 30,
+    shape: 'starfish',
+    colors: ['#ff9f68', '#ffe0b5', '#e76f51'],
+    timePref: ['day'],
   },
 
   // ==================== B 级 · 珍稀渔获 (5) ====================
@@ -486,6 +577,39 @@ export const FISH_SPECIES: FishSpecies[] = [
     timePref: ['day'],
     weatherPref: ['clear'],
   },
+  {
+    id: 'baby_turtle',
+    icon: '🐢',
+    name: '小海龟',
+    nameId: 'Penyu Kecil',
+    tier: 'B',
+    rarity: 2,
+    basePrice: 98,
+    minCm: 14,
+    maxCm: 28,
+    desc: '划着圆圆小脚蹼慢吞吞游来的软萌小海龟，背壳泛着青翠光泽！',
+    conditionHint: '晴天 · 白天/黄昏常见',
+    weight: 21,
+    shape: 'turtle',
+    colors: ['#52b788', '#d8f3dc', '#2d6a4f'],
+    weatherPref: ['clear'],
+  },
+  {
+    id: 'spotted_eel',
+    icon: '🐍',
+    name: '斑点花园鳗',
+    nameId: 'Belut Taman Polkadot',
+    tier: 'B',
+    rarity: 2,
+    basePrice: 102,
+    minCm: 22,
+    maxCm: 40,
+    desc: '平时爱从沙底探出半截身子左顾右盼，像一根随水摇摆的波点小芽！',
+    conditionHint: '全时段 · 细沙湖底',
+    weight: 21,
+    shape: 'eel',
+    colors: ['#fff1d0', '#4a4e69', '#f4a261'],
+  },
 
   // ==================== A 级 · 精致名鱼 (5) ====================
   {
@@ -571,6 +695,40 @@ export const FISH_SPECIES: FishSpecies[] = [
     colors: ['#0077b6', '#ff8500', '#06d6a0'],
     timePref: ['dusk'],
   },
+  {
+    id: 'pearl_clam',
+    icon: '🦪',
+    name: '珍珠小贝壳',
+    nameId: 'Kerang Mutiara',
+    tier: 'A',
+    rarity: 2,
+    basePrice: 190,
+    minCm: 9,
+    maxCm: 16,
+    desc: '轻轻张开粉紫扇贝壳，怀里抱着一颗亮晶晶的温润小珍珠！',
+    conditionHint: '夜晚 / 晴天概率提升',
+    weight: 15,
+    shape: 'shell',
+    colors: ['#cdb4db', '#fff8fb', '#ffafcc'],
+    timePref: ['night'],
+  },
+  {
+    id: 'sunny_clownfish',
+    icon: '🐠',
+    name: '小丑鱼',
+    nameId: 'Ikan Badut Karang',
+    tier: 'A',
+    rarity: 2,
+    basePrice: 188,
+    minCm: 8,
+    maxCm: 14,
+    desc: '圆嘟嘟的珊瑚海葵好朋友，橙白条纹在阳光下闪着甜橘光泽！',
+    conditionHint: '白天 · 珊瑚暖流',
+    weight: 15,
+    shape: 'round',
+    colors: ['#ff6d00', '#ffffff', '#ff9e00'],
+    timePref: ['day'],
+  },
 
   // ==================== S 级 · 湖畔秘宝 (5) ====================
   {
@@ -655,6 +813,72 @@ export const FISH_SPECIES: FishSpecies[] = [
     weight: 9.5,
     shape: 'shark',
     colors: ['#2b59c3', '#ffd60a', '#1b2845'],
+  },
+  {
+    id: 'lucky_gold_crab',
+    icon: '🦀',
+    name: '招财金螃蟹',
+    nameId: 'Kepiting Emas Hoki',
+    tier: 'S',
+    rarity: 2,
+    basePrice: 390,
+    minCm: 12,
+    maxCm: 22,
+    desc: '通体金灿灿的福气小螃蟹，挥舞大钳子仿佛在为你招来滚滚好运！',
+    conditionHint: '全时段 · 幸运秘宝',
+    weight: 10,
+    shape: 'crab',
+    colors: ['#ffb703', '#fff3b0', '#e63946'],
+  },
+  {
+    id: 'rainbow_seahorse',
+    icon: '🦄',
+    name: '彩虹海马',
+    nameId: 'Kuda Laut Pelangi',
+    tier: 'S',
+    rarity: 2,
+    basePrice: 395,
+    minCm: 10,
+    maxCm: 19,
+    desc: '披着七彩柔光的梦幻小海马，每一次摆尾都会洒下细碎虹光～',
+    conditionHint: '雨后 / 晴天概率提升',
+    weight: 10,
+    shape: 'seahorse',
+    colors: ['#ff70a6', '#70d6ff', '#ffd670'],
+    weatherPref: ['clear', 'rain'],
+  },
+  {
+    id: 'glow_jelly',
+    icon: '🪼',
+    name: '萤光水母',
+    nameId: 'Ubur-ubur Neon',
+    tier: 'S',
+    rarity: 2,
+    basePrice: 385,
+    minCm: 16,
+    maxCm: 34,
+    desc: '像一盏会呼吸的霓虹小灯笼，在涟漪间漂浮着梦幻萤光！',
+    conditionHint: '黄昏 / 夜晚概率提升',
+    weight: 10,
+    shape: 'jelly',
+    colors: ['#4cc9f0', '#f72585', '#72efdd'],
+    timePref: ['dusk', 'night'],
+  },
+  {
+    id: 'round_octopus',
+    icon: '🐙',
+    name: '圆滚滚小章鱼',
+    nameId: 'Gurita Bulat Imut',
+    tier: 'S',
+    rarity: 2,
+    basePrice: 375,
+    minCm: 12,
+    maxCm: 24,
+    desc: '像一颗软糯糯的草莓大福，八只小触手卷呀卷，可爱到犯规！',
+    conditionHint: '全时段 · 萌系秘宝',
+    weight: 10,
+    shape: 'octopus',
+    colors: ['#ff758f', '#ffe5ec', '#c9184a'],
   },
 
   // ==================== SR 级 · 史诗巨物 (5) ====================
@@ -742,6 +966,56 @@ export const FISH_SPECIES: FishSpecies[] = [
     colors: ['#dbe7f0', '#ef233c', '#8d99ae'],
     timePref: ['night'],
   },
+  {
+    id: 'starry_baby_whale',
+    icon: '🐳',
+    name: '星空鲸鱼宝宝',
+    nameId: 'Bayi Paus Bintang',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 820,
+    minCm: 45,
+    maxCm: 88,
+    desc: '背上落满银河细星的圆润小鲸鱼，喷出的小水柱都带着星屑光芒！',
+    conditionHint: '夜晚概率提升 · 史诗萌物',
+    weight: 6.0,
+    shape: 'whale',
+    colors: ['#4361ee', '#bde0fe', '#7209b7'],
+    timePref: ['night'],
+  },
+  {
+    id: 'crowned_hermit',
+    icon: '👑',
+    name: '戴王冠的寄居蟹',
+    nameId: 'Kelomang Mahkota',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 840,
+    minCm: 10,
+    maxCm: 19,
+    desc: '把精致迷你金王冠戴在螺壳顶上的小贵族，走起路来神气极了！',
+    conditionHint: '全时段 · 史诗萌物',
+    weight: 6.0,
+    shape: 'crowned_hermit',
+    colors: ['#f4a261', '#ffe8d6', '#e63946'],
+  },
+  {
+    id: 'twin_coral_seahorse',
+    icon: '💕',
+    name: '双生珊瑚海马',
+    nameId: 'Kuda Laut Kembar',
+    tier: 'SR',
+    rarity: 3,
+    basePrice: 860,
+    minCm: 11,
+    maxCm: 20,
+    desc: '尾巴轻轻勾在一起的粉蓝双生小海马，贴近时会拼出甜甜的爱心！',
+    conditionHint: '黄昏 / 晴天 · 史诗萌物',
+    weight: 6.0,
+    shape: 'twin_seahorse',
+    colors: ['#ff85a1', '#72efdd', '#ffccd5'],
+    timePref: ['dusk'],
+  },
 
   // ==================== SSR 级 · 传说幻鱼 (5) ====================
   {
@@ -824,6 +1098,39 @@ export const FISH_SPECIES: FishSpecies[] = [
     weight: 2.6,
     shape: 'mola',
     colors: ['#f5b700', '#fff3b0', '#9e5a00'],
+  },
+  {
+    id: 'moon_jelly_queen',
+    icon: '👸',
+    name: '月光水母女王',
+    nameId: 'Ratu Ubur-ubur Bulan',
+    tier: 'SSR',
+    rarity: 3,
+    basePrice: 2150,
+    minCm: 36,
+    maxCm: 72,
+    desc: '头戴月桂星冠的梦幻水母女王，飘带般的光丝在夜湖中织出星河！',
+    conditionHint: '夜晚概率提升 · 传说幻鱼',
+    weight: 3.0,
+    shape: 'jelly_queen',
+    colors: ['#c8b6ff', '#ffd6ff', '#80ffdb'],
+    timePref: ['night'],
+  },
+  {
+    id: 'glazed_sea_dragon',
+    icon: '🐉',
+    name: '琉璃小海龙',
+    nameId: 'Naga Laut Kaca',
+    tier: 'SSR',
+    rarity: 3,
+    basePrice: 2200,
+    minCm: 28,
+    maxCm: 56,
+    desc: '宛如剔透青玉与金箔雕琢而成的萌系小海龙，周身萦绕温柔流光！',
+    conditionHint: '全时段 · 传说幻鱼',
+    weight: 3.0,
+    shape: 'seadragon',
+    colors: ['#48cae4', '#b5f8fe', '#ffd166'],
   },
 ];
 
@@ -989,6 +1296,150 @@ const PIXEL_GRIDS: Record<PixelFishShape, string[]> = {
     '......11.1......',
     '.......11.......',
   ],
+  hermit: [
+    '.......1111.....',
+    '......122211....',
+    '.....12112211...',
+    '....1121211211..',
+    '...3112221111...',
+    '..3E31111111....',
+    '.33.3311111.....',
+    '..3..3.3.3......',
+    '................',
+    '................',
+  ],
+  seabunny: [
+    '....3....3......',
+    '....3....3......',
+    '...11111111.....',
+    '..11E1111E11....',
+    '.112111111211...',
+    '.1111111111113..',
+    '..111111111133..',
+    '...11111111.....',
+    '................',
+    '................',
+  ],
+  starfish: [
+    '.......11.......',
+    '......1111......',
+    '..111112211111..',
+    '...111E22E111...',
+    '....11122111....',
+    '....11111111....',
+    '...1111..1111...',
+    '..111......111..',
+    '................',
+    '................',
+  ],
+  turtle: [
+    '.....111111.....',
+    '....13122131....',
+    '.11.11233211.3..',
+    '1E111312213113..',
+    '.11111111111....',
+    '...3311111133...',
+    '..33........33..',
+    '................',
+    '................',
+    '................',
+  ],
+  eel: [
+    '......1111......',
+    '.....1E1111.....',
+    '.....111211.....',
+    '......1111......',
+    '.......1211.....',
+    '.......1111.....',
+    '......1121......',
+    '......1111......',
+    '....33333333....',
+    '................',
+  ],
+  shell: [
+    '....11111111....',
+    '...1131113111...',
+    '..1122WWWW2211..',
+    '..122WWWWW2211..',
+    '..112WWWWW2111..',
+    '..1111E22E1111..',
+    '...1131113111...',
+    '....11111111....',
+    '................',
+    '................',
+  ],
+  octopus: [
+    '.....111111.....',
+    '....11122111....',
+    '...1111111111...',
+    '...11E1111E11...',
+    '...1121111211...',
+    '....11111111....',
+    '..3.1.3..3.1.3..',
+    '.3..3.1..1.3..3.',
+    '................',
+    '................',
+  ],
+  whale: [
+    '......W.W.......',
+    '.......W........',
+    '...111111111....',
+    '..11W111W1111.3.',
+    '.11E11111111133.',
+    '.11111111111133.',
+    '..2222222221..3.',
+    '....222222......',
+    '................',
+    '................',
+  ],
+  crowned_hermit: [
+    '.......G.G......',
+    '.......GGG......',
+    '......122211....',
+    '.....12112211...',
+    '....1121211211..',
+    '...3112221111...',
+    '..3E31111111....',
+    '.33.3311111.....',
+    '..3..3.3.3......',
+    '................',
+  ],
+  twin_seahorse: [
+    '...111....222...',
+    '..11E13..32E22..',
+    '...1113..3222...',
+    '..3111....2223..',
+    '..3111....2223..',
+    '...111....222...',
+    '....11....22....',
+    '.....11..22.....',
+    '......1122......',
+    '.......12.......',
+  ],
+  jelly_queen: [
+    '......G.G.G.....',
+    '......GGGGG.....',
+    '....111222111...',
+    '...1122WWW2211..',
+    '...11111111111..',
+    '...11211211211..',
+    '..3.3.3.3.3.3...',
+    '.3..3..3..3..3..',
+    '..3..3..3..3....',
+    '...3...3...3....',
+  ],
+  seadragon: [
+    '..3..G..3..G....',
+    '.11111211111..3.',
+    '11E11W211W11133.',
+    '.11221112211333.',
+    '..1113111311133.',
+    '...3.2211122..3.',
+    '.....3..3.......',
+    '................',
+    '................',
+    '................',
+  ],
 };
 
 export function renderPixelFishSvg(species: FishSpecies, locked = false, size = 44): string {
@@ -1004,6 +1455,8 @@ export function renderPixelFishSvg(species: FishSpecies, locked = false, size = 
       if (!locked) {
         if (ch === '2') fill = c2;
         else if (ch === '3') fill = c3;
+        else if (ch === 'W') fill = '#ffffff';
+        else if (ch === 'G') fill = '#ffd000';
         else if (ch === 'E') fill = '#1a1210';
       } else if (ch === 'E') {
         fill = '#59473e';
@@ -1015,9 +1468,29 @@ export function renderPixelFishSvg(species: FishSpecies, locked = false, size = 
   return `<svg class="pixel-fish-svg${locked ? ' locked' : ''}" viewBox="0 0 16 10" width="${size}" height="${h}" shape-rendering="crispEdges" aria-hidden="true">${rects.join('')}</svg>`;
 }
 
-// === Dedicated localStorage Encyclopedia Mirror ===
+// === Dedicated localStorage Encyclopedia Mirror & Soft-Pity Counter ===
 
 const FISH_DEX_LOCAL_KEY = 'villia_fish_dex_v2';
+const FISH_PITY_LOCAL_KEY = 'villia_fish_pity_v1';
+
+export function loadFishPityCount(): number {
+  try {
+    const raw = window.localStorage.getItem(FISH_PITY_LOCAL_KEY);
+    const n = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(n) && n > 0 ? Math.min(n, FISH_PITY_THRESHOLD) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveFishPityCount(count: number): void {
+  try {
+    const clamped = Math.max(0, Math.min(FISH_PITY_THRESHOLD, Math.floor(count)));
+    window.localStorage.setItem(FISH_PITY_LOCAL_KEY, String(clamped));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function loadLocalFishDex(): Record<string, { count: number; maxCm: number }> {
   try {
@@ -1066,55 +1539,128 @@ export function mergeFishRecords(
   return merged;
 }
 
+export interface FishRollOptions {
+  unlockedRecords?: Record<string, { count: number; maxCm: number }>;
+  pityCount?: number;
+}
+
+export type FishRollResult =
+  | { isBottle: true; nextPityCount: number }
+  | {
+      isBottle: false;
+      species: FishSpecies;
+      sizeCm: number;
+      pityTriggered: boolean;
+      nextPityCount: number;
+    };
+
+function pickWeighted<T>(items: Array<{ item: T; w: number }>): T {
+  const totalW = items.reduce((acc, x) => acc + x.w, 0);
+  let r = Math.random() * totalW;
+  for (const entry of items) {
+    r -= entry.w;
+    if (r <= 0) return entry.item;
+  }
+  return items[items.length - 1].item;
+}
+
 export function rollFishingCatch(
   _zone: 'shallow' | 'deep',
   tod: TimeOfDay,
   weather: WeatherType,
-  luckBoost: number
-): { isBottle: true } | { isBottle: false; species: FishSpecies; sizeCm: number } {
-  // Relaxed 9% drift bottle chance (slightly higher at night)
-  const bottleChance = tod === 'night' ? 0.12 : 0.085;
-  if (Math.random() < bottleChance) {
-    return { isBottle: true };
-  }
+  luckBoost: number,
+  options?: FishRollOptions
+): FishRollResult {
+  const unlockedRecords = options?.unlockedRecords ?? {};
+  const currentPity = Math.max(0, options?.pityCount ?? 0);
+  const isUnlocked = (sp: FishSpecies) => (unlockedRecords[sp.id]?.count ?? 0) > 0;
 
-  const tierBoostIndex: Record<FishRarityTier, number> = {
-    E: 0,
-    D: 0,
-    C: 0.12,
-    B: 0.25,
-    A: 0.42,
-    S: 0.6,
-    SR: 0.85,
-    SSR: 1.1,
-  };
+  const isHighTier = (tier: FishRarityTier) =>
+    tier === 'S' || tier === 'SR' || tier === 'SSR';
 
-  const weighted = FISH_SPECIES.map((sp) => {
-    let w = sp.weight;
+  const calcSpeciesEnvWeight = (sp: FishSpecies, base: number) => {
+    let w = base;
     if (sp.timePref && sp.timePref.includes(tod)) {
       w *= 1.45;
     }
     if (sp.weatherPref && sp.weatherPref.includes(weather)) {
       w *= 1.55;
     }
-    if (luckBoost > 0) {
-      w *= 1 + luckBoost * tierBoostIndex[sp.tier];
-    }
-    return { sp, w: Math.max(0.2, w) };
-  });
+    return Math.max(0.2, w);
+  };
 
-  const totalW = weighted.reduce((acc, x) => acc + x.w, 0);
-  let r = Math.random() * totalW;
-  let chosen = weighted[0].sp;
-  for (const item of weighted) {
-    r -= item.w;
-    if (r <= 0) {
-      chosen = item.sp;
-      break;
-    }
+  // Soft-pity trigger: after 12 consecutive casts without a new species or S+,
+  // guarantee an S / SR / SSR species prioritizing ununlocked ones!
+  if (currentPity >= FISH_PITY_THRESHOLD) {
+    const highPool = FISH_SPECIES.filter((sp) => isHighTier(sp.tier));
+    const ununlockedHigh = highPool.filter((sp) => !isUnlocked(sp));
+    const targetPool = ununlockedHigh.length > 0 ? ununlockedHigh : highPool;
+    const weightedHigh = targetPool.map((sp) => ({
+      item: sp,
+      w: calcSpeciesEnvWeight(sp, FISH_TIER_WEIGHTS[sp.tier]),
+    }));
+    const chosen = pickWeighted(weightedHigh);
+    const rawCm = chosen.minCm + Math.random() * (chosen.maxCm - chosen.minCm);
+    const sizeCm = Math.round(rawCm * 10) / 10;
+    return {
+      isBottle: false,
+      species: chosen,
+      sizeCm,
+      pityTriggered: true,
+      nextPityCount: 0,
+    };
   }
 
+  // Relaxed drift bottle chance (slightly higher at night)
+  const bottleChance = tod === 'night' ? 0.12 : 0.085;
+  if (Math.random() < bottleChance) {
+    return { isBottle: true, nextPityCount: currentPity };
+  }
+
+  // Stage 1: Roll rarity tier with gentle boosted drop weights
+  const tierBoostIndex: Record<FishRarityTier, number> = {
+    E: 0,
+    D: 0,
+    C: 0.1,
+    B: 0.22,
+    A: 0.36,
+    S: 0.52,
+    SR: 0.72,
+    SSR: 0.95,
+  };
+
+  const weightedTiers = FISH_RARITY_TIERS.map((tier) => {
+    let w = FISH_TIER_WEIGHTS[tier];
+    if (luckBoost > 0) {
+      w *= 1 + luckBoost * tierBoostIndex[tier];
+    }
+    return { item: tier, w };
+  });
+  const chosenTier = pickWeighted(weightedTiers);
+
+  // Stage 2: Roll species inside chosenTier with 3x weight for ununlocked species
+  const tierSpecies = FISH_SPECIES.filter((sp) => sp.tier === chosenTier);
+  const hasUnunlockedInTier = tierSpecies.some((sp) => !isUnlocked(sp));
+  const weightedSpecies = tierSpecies.map((sp) => {
+    let w = calcSpeciesEnvWeight(sp, 10);
+    if (hasUnunlockedInTier && !isUnlocked(sp)) {
+      w *= 3;
+    }
+    return { item: sp, w };
+  });
+
+  const chosen = pickWeighted(weightedSpecies);
   const rawCm = chosen.minCm + Math.random() * (chosen.maxCm - chosen.minCm);
   const sizeCm = Math.round(rawCm * 10) / 10;
-  return { isBottle: false, species: chosen, sizeCm };
+  const isNewSpecies = !isUnlocked(chosen);
+  const nextPityCount =
+    isNewSpecies || isHighTier(chosen.tier) ? 0 : currentPity + 1;
+
+  return {
+    isBottle: false,
+    species: chosen,
+    sizeCm,
+    pityTriggered: false,
+    nextPityCount,
+  };
 }
