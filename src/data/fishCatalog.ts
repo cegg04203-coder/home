@@ -26,17 +26,37 @@ export interface FishTierMeta {
 }
 
 export const FISH_TIER_WEIGHTS: Record<FishRarityTier, number> = {
-  E: 16,
-  D: 18,
-  C: 18,
+  E: 12,
+  D: 16,
+  C: 16,
   B: 16,
-  A: 12,
-  S: 9,
-  SR: 7,
-  SSR: 4,
+  A: 14,
+  S: 11,
+  SR: 9,
+  SSR: 6,
 };
 
-export const FISH_PITY_THRESHOLD = 12;
+export const FISH_PITY_THRESHOLD = 8;
+
+export const CUTE_UP_FISH_IDS: ReadonlySet<string> = new Set([
+  'hermit_crab',
+  'chubby_puffer',
+  'pink_sea_bunny',
+  'chubby_starfish',
+  'baby_turtle',
+  'spotted_eel',
+  'pearl_clam',
+  'sunny_clownfish',
+  'lucky_gold_crab',
+  'rainbow_seahorse',
+  'glow_jelly',
+  'round_octopus',
+  'starry_baby_whale',
+  'crowned_hermit',
+  'twin_coral_seahorse',
+  'moon_jelly_queen',
+  'glazed_sea_dragon',
+]);
 
 export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
   E: {
@@ -47,7 +67,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#eef1f6',
     border: '#b8c2d1',
     numericRank: 1,
-    dropLabel: '16%',
+    dropLabel: '12%',
   },
   D: {
     tier: 'D',
@@ -57,7 +77,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#e5f7ee',
     border: '#74c69d',
     numericRank: 1,
-    dropLabel: '18%',
+    dropLabel: '16%',
   },
   C: {
     tier: 'C',
@@ -67,7 +87,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#e3f1ff',
     border: '#6ea8fe',
     numericRank: 1,
-    dropLabel: '18%',
+    dropLabel: '16%',
   },
   B: {
     tier: 'B',
@@ -87,7 +107,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#ffe8f3',
     border: '#f075ab',
     numericRank: 2,
-    dropLabel: '12%',
+    dropLabel: '14%',
   },
   S: {
     tier: 'S',
@@ -97,7 +117,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#fff3d6',
     border: '#f4a261',
     numericRank: 2,
-    dropLabel: '9%',
+    dropLabel: '11%',
   },
   SR: {
     tier: 'SR',
@@ -107,7 +127,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#ffe5dc',
     border: '#ff6b4a',
     numericRank: 3,
-    dropLabel: '7%',
+    dropLabel: '9%',
   },
   SSR: {
     tier: 'SSR',
@@ -117,7 +137,7 @@ export const FISH_RARITY_META: Record<FishRarityTier, FishTierMeta> = {
     bg: '#fff4bd',
     border: '#ffd000',
     numericRank: 3,
-    dropLabel: '4%',
+    dropLabel: '6%',
   },
 };
 
@@ -1589,16 +1609,28 @@ export function rollFishingCatch(
     return Math.max(0.2, w);
   };
 
-  // Soft-pity trigger: after 12 consecutive casts without a new species or S+,
-  // guarantee an S / SR / SSR species prioritizing ununlocked ones!
+  // Soft-pity trigger: after 8 consecutive casts without a new species or S+,
+  // guarantee an S / SR / SSR species prioritizing ununlocked cute UP species!
   if (currentPity >= FISH_PITY_THRESHOLD) {
     const highPool = FISH_SPECIES.filter((sp) => isHighTier(sp.tier));
+    const ununlockedCuteHigh = highPool.filter(
+      (sp) => !isUnlocked(sp) && CUTE_UP_FISH_IDS.has(sp.id)
+    );
     const ununlockedHigh = highPool.filter((sp) => !isUnlocked(sp));
-    const targetPool = ununlockedHigh.length > 0 ? ununlockedHigh : highPool;
-    const weightedHigh = targetPool.map((sp) => ({
-      item: sp,
-      w: calcSpeciesEnvWeight(sp, FISH_TIER_WEIGHTS[sp.tier]),
-    }));
+    const targetPool =
+      ununlockedCuteHigh.length > 0
+        ? ununlockedCuteHigh
+        : ununlockedHigh.length > 0
+          ? ununlockedHigh
+          : highPool;
+    const weightedHigh = targetPool.map((sp) => {
+      let base = FISH_TIER_WEIGHTS[sp.tier];
+      if (CUTE_UP_FISH_IDS.has(sp.id)) base *= 3;
+      return {
+        item: sp,
+        w: calcSpeciesEnvWeight(sp, base),
+      };
+    });
     const chosen = pickWeighted(weightedHigh);
     const rawCm = chosen.minCm + Math.random() * (chosen.maxCm - chosen.minCm);
     const sizeCm = Math.round(rawCm * 10) / 10;
@@ -1617,7 +1649,7 @@ export function rollFishingCatch(
     return { isBottle: true, nextPityCount: currentPity };
   }
 
-  // Stage 1: Roll rarity tier with gentle boosted drop weights
+  // Stage 1: Roll rarity tier with collection-friendly boosted drop weights
   const tierBoostIndex: Record<FishRarityTier, number> = {
     E: 0,
     D: 0,
@@ -1638,13 +1670,16 @@ export function rollFishingCatch(
   });
   const chosenTier = pickWeighted(weightedTiers);
 
-  // Stage 2: Roll species inside chosenTier with 3x weight for ununlocked species
+  // Stage 2: Roll species inside chosenTier with UP-pool 3x for new cute species
+  // and 2x for ununlocked species (up to 6x for ununlocked cute species!)
   const tierSpecies = FISH_SPECIES.filter((sp) => sp.tier === chosenTier);
-  const hasUnunlockedInTier = tierSpecies.some((sp) => !isUnlocked(sp));
   const weightedSpecies = tierSpecies.map((sp) => {
     let w = calcSpeciesEnvWeight(sp, 10);
-    if (hasUnunlockedInTier && !isUnlocked(sp)) {
+    if (CUTE_UP_FISH_IDS.has(sp.id)) {
       w *= 3;
+    }
+    if (!isUnlocked(sp)) {
+      w *= 2;
     }
     return { item: sp, w };
   });
