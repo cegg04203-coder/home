@@ -24,6 +24,7 @@ import {
 import { loadAllAssets, type LoadedAssets } from './engine/assetLoader';
 import { VillaRenderer } from './engine/renderer';
 import type { Camera3DMode, Villa3DFrameState, Villa3DRenderer } from './engine/villa3dRenderer';
+import { DreamWorldController } from './engine/dreamWorld';
 import {
   getBottomDef,
   getCostumeDef,
@@ -134,6 +135,8 @@ class VillaApp {
   private hideSeek!: HideSeekController;
   private wordSync!: WordSyncManager;
   private partyGames!: PartyGamesHub;
+  private dreamWorld!: DreamWorldController;
+  private was3DBeforeDream = false;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
   private hsReturnFloor: FloorId | null = null;
@@ -364,6 +367,7 @@ class VillaApp {
       },
       onPeerDisconnected: () => {
         this.hideSeek?.onPeerDisconnected();
+        this.dreamWorld?.handlePeerDisconnected();
         this.wordSync?.refreshConnectionState();
         this.partyGames?.refreshConnectionState();
         if (this.remotePlayer) {
@@ -421,9 +425,11 @@ class VillaApp {
     this.network.setLiteSnapshotProvider(() => {
       const hs = this.hideSeek?.getLiteSnapshot();
       const ws = this.wordSync?.getSyncSnapshot() ?? null;
-      let activeGame: 'none' | 'hideSeek' | 'wordSync' | 'memory' | 'gomoku' | 'pictionary' | 'partyGame' = 'none';
+      let activeGame: 'none' | 'hideSeek' | 'wordSync' | 'memory' | 'gomoku' | 'pictionary' | 'partyGame' | 'dream' = 'none';
       let turn: string | null = null;
-      if (hs && hs.phase !== 'idle') {
+      if (this.dreamWorld?.isActive()) {
+        activeGame = 'dream';
+      } else if (hs && hs.phase !== 'idle') {
         activeGame = 'hideSeek';
       } else if (ws && ws.phase !== 'lobby' && ws.phase !== 'matched') {
         activeGame = 'wordSync';
@@ -974,6 +980,14 @@ class VillaApp {
       }
       case 'LANTERN_WALK_STATE': {
         this.partyGames?.handleLanternWalkState(packet.state);
+        break;
+      }
+      case 'DREAM_EVENT': {
+        this.dreamWorld?.handleNetworkEvent(packet.event);
+        break;
+      }
+      case 'DREAM_STATE': {
+        this.dreamWorld?.handleNetworkState(packet.state);
         break;
       }
     }
@@ -2336,7 +2350,83 @@ class VillaApp {
         this.featureModals.openState ||
         this.hud.roomModalOpen ||
         Boolean(this.diningView?.openState) ||
-        Boolean(this.windowView?.isOpen),
+        Boolean(this.windowView?.isOpen) ||
+        Boolean(this.dreamWorld?.isBusy()),
+    });
+
+    this.dreamWorld = new DreamWorldController({
+      getLocalProfile: () => ({
+        id: this.localPlayer.id,
+        name: this.localPlayer.name,
+        outfit: this.localPlayer.outfit,
+      }),
+      getRemoteProfile: () =>
+        this.remotePlayer
+          ? {
+              id: this.remotePlayer.id,
+              name: this.remotePlayer.name,
+              outfit: this.remotePlayer.outfit,
+            }
+          : null,
+      isOnlineConnected: () => this.network.isConnected(),
+      isHostRole: () => this.network.getRole() !== 'guest',
+      sendDreamEvent: (event) => {
+        this.network.send({ type: 'DREAM_EVENT', event }, { reliable: true, qos: 1 });
+      },
+      sendDreamState: (state) => {
+        this.network.send({ type: 'DREAM_STATE', state }, { qos: 0 });
+      },
+      onEnterDreamActive: () => {
+        this.keys.clear();
+        this.joyVec.x = 0;
+        this.joyVec.y = 0;
+        document.body.classList.add('dream-mode-active');
+        this.was3DBeforeDream = this.viewMode === '3d' && Boolean(this.renderer3d?.isActive());
+        if (this.was3DBeforeDream) {
+          this.renderer3d?.deactivate();
+        }
+        this.audio.applyRadioState({ ...this.world.radio, masterMute: true });
+      },
+      onWakeBackToVilla: (wokenByName) => {
+        document.body.classList.remove('dream-mode-active');
+        this.audio.applyRadioState(this.world.radio);
+        // Ensure local player wakes up peacefully on the 2F bedroom double bed
+        if (this.localPlayer.floor !== 2 || !this.isPlayerLyingOnBedroomBed(this.localPlayer)) {
+          const occupiedByPartner =
+            this.remotePlayer && this.remotePlayer.floor === 2 ? this.remotePlayer.seatId : null;
+          const slotId = occupiedByPartner === 'f2_bed_left' ? 'f2_bed_right' : 'f2_bed_left';
+          const bedPos = slotId === 'f2_bed_left' ? { x: 4.5, y: 11.1 } : { x: 5.2, y: 10.6 };
+          this.localPlayer.floor = 2;
+          this.localPlayer.seatId = slotId;
+          this.localPlayer.x = bedPos.x;
+          this.localPlayer.y = bedPos.y;
+          this.localPlayer.dir = 'SE';
+          this.localPlayer.pose = 'sleep';
+          this.localPlayer.blanketCovered = true;
+        }
+        if (this.was3DBeforeDream && this.viewMode === '3d') {
+          this.was3DBeforeDream = false;
+          this.renderer3d?.activate(this.build3DFrameState(performance.now() / 1000));
+        } else {
+          this.was3DBeforeDream = false;
+          this.renderer.snapCameraTo(this.localPlayer, window.innerWidth, window.innerHeight);
+        }
+        this.hud.updateFloor(this.localPlayer.floor, this.network.status);
+        this.hud.updateTimeBadge(this.world.timeOfDay, this.world.autoTimeOfDay, this.localPlayer.floor);
+        this.syncPlayerNow(true);
+        this.toast(
+          wokenByName
+            ? tx(
+                `☀️ ${wokenByName} 轻声唤你从梦境醒来，一起回到了温暖的卧室大床～`,
+                `☀️ ${wokenByName} membangunkanmu kembali ke kasur hangat~`
+              )
+            : tx(
+                '☀️ 从云端镜湖梦境醒来，回到了温暖的 150㎡ 别墅床上～',
+                '☀️ Terbangun dari mimpi kembali ke kasur hangat~'
+              )
+        );
+      },
+      onToast: (msg) => this.toast(msg),
     });
 
     this.hud.updateConnection(this.network.status, this.localPlayer.floor);
@@ -2565,7 +2655,8 @@ class VillaApp {
       Boolean(this.windowView?.isOpen) ||
       Boolean(this.hideSeek?.modalOpen) ||
       Boolean(this.wordSync?.openState) ||
-      Boolean(this.partyGames?.openState)
+      Boolean(this.partyGames?.openState) ||
+      Boolean(this.dreamWorld?.isBusy())
     );
   }
 
@@ -2632,6 +2723,9 @@ class VillaApp {
     }
     if (this.renderer3d?.isActive()) {
       this.renderer3d.resize(window.innerWidth, window.innerHeight);
+    }
+    if (this.dreamWorld?.isActive()) {
+      this.dreamWorld.resize(window.innerWidth, window.innerHeight);
     }
   }
 
@@ -3435,9 +3529,30 @@ class VillaApp {
           this.renderer.spawnBurst(6.8, 15.9, 'heart', 5);
           this.syncPlayerNow(true);
         }
+        const isBedroomBed = chosen.id === 'f2_bed_left' || chosen.id === 'f2_bed_right';
+        if (isBedroomBed) {
+          this.localPlayer.emote = 'sleepy';
+          this.localPlayer.emoteUntil = Date.now() + 3400;
+          this.renderer.spawnBurst(chosen.seatPos.x, chosen.seatPos.y, 'sparkle', 5);
+        }
         this.toast(
-          chosen.kind === 'sleep'
-            ? `🛏️ 已钻进被窝（${chosen.label}），按任意方向键或 E 安全起身`
+          isBedroomBed
+            ? this.network.isConnected() && this.remotePlayer
+              ? this.isPlayerLyingOnBedroomBed(this.remotePlayer)
+                ? tx(
+                    `🛏️ 两人都在暖木大床躺好啦！点击床头「🌙 一起进入梦乡」即可携手穿越梦境～`,
+                    `🛏️ Berdua sudah berbaring! Klik "🌙 Masuk ke Alam Mimpi" di kepala kasur~`
+                  )
+                : tx(
+                    `🛏️ 已躺上暖木大床（${chosen.label}）～等伙伴也躺上床即可一起进入梦乡 🌙`,
+                    `🛏️ Sudah berbaring (${chosen.label})~ Tunggu pasangan berbaring untuk bermimpi bersama 🌙`
+                  )
+              : tx(
+                  `🛏️ 已钻进暖木被窝（${chosen.label}）～点击床头「🌙 一起进入梦乡」即可潜入 3D 梦核世界！`,
+                  `🛏️ Sudah berbaring (${chosen.label})~ Klik "🌙 Masuk ke Alam Mimpi" di kepala kasur!`
+                )
+            : chosen.kind === 'sleep'
+              ? `🛏️ 已钻进被窝（${chosen.label}），按任意方向键或 E 安全起身`
             : isHinokiTub
               ? `🛁 ${HUD_TEXT.tubSoak()}（按方向键或 E 离开浴缸）`
               : isPoolLounger
@@ -4461,6 +4576,7 @@ class VillaApp {
     if (!this.hideSeek?.isSpectating()) {
       this.renderer.updateCamera(this.localPlayer, dt, window.innerWidth, window.innerHeight);
     }
+    this.syncBedsideDreamPrompt();
     this.updatePartnerEdgeIndicator();
     const activePlayers =
       this.remotePlayer && !this.hideSeek?.shouldMaskRemote()
@@ -4485,7 +4601,60 @@ class VillaApp {
     }
   }
 
+  private isPlayerLyingOnBedroomBed(p: PlayerState | null): boolean {
+    if (!p) return false;
+    return (
+      p.floor === 2 &&
+      p.pose === 'sleep' &&
+      (p.seatId === 'f2_bed_left' || p.seatId === 'f2_bed_right')
+    );
+  }
+
+  private syncBedsideDreamPrompt(): void {
+    if (!this.dreamWorld) return;
+    const localOnBed = this.isPlayerLyingOnBedroomBed(this.localPlayer);
+    const isOnlineWithPeer = this.network.isConnected() && Boolean(this.remotePlayer);
+    const partnerOnBed = isOnlineWithPeer ? this.isPlayerLyingOnBedroomBed(this.remotePlayer) : true;
+    const modalBlocking =
+      this.miniGames.openState ||
+      this.featureModals.openState ||
+      this.hud.roomModalOpen ||
+      Boolean(this.diningView?.openState) ||
+      Boolean(this.windowView?.isOpen) ||
+      Boolean(this.hideSeek?.modalOpen) ||
+      Boolean(this.wordSync?.openState) ||
+      Boolean(this.partyGames?.openState);
+
+    const eligible = localOnBed && partnerOnBed && !modalBlocking && !this.isElevatorBusy();
+    let sx = window.innerWidth * 0.5;
+    let sy = window.innerHeight * 0.34;
+    if (eligible) {
+      if (this.viewMode === '3d' && this.renderer3d?.isActive()) {
+        const proj = this.renderer3d.worldToScreen(4.65, 10.1, 2.05);
+        sx = proj.inFront ? proj.x : window.innerWidth * 0.5;
+        sy = proj.inFront ? proj.y : window.innerHeight * 0.34;
+      } else {
+        const bedIso = tileToIso(4.85, 10.85);
+        sx = window.innerWidth * 0.5 + (bedIso.x - 14 - this.renderer.camX) * this.renderer.zoom;
+        sy = window.innerHeight * 0.5 + (bedIso.y - 122 - this.renderer.camY) * this.renderer.zoom;
+      }
+    }
+
+    this.dreamWorld.updateBedsidePrompt({
+      eligibleToDream: eligible,
+      localSleepingOnBed: localOnBed,
+      screenX: sx,
+      screenY: sy,
+      hudHidden: this.hud.hudHidden,
+    });
+  }
+
   private loop(nowMs: number): void {
+    if (this.dreamWorld?.isActive()) {
+      this.lastTimeMs = nowMs;
+      requestAnimationFrame((t) => this.loop(t));
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastTimeMs) / 1000));
     this.lastTimeMs = nowMs;
     const timeSec = nowMs / 1000;

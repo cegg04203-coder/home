@@ -31,6 +31,7 @@ import type {
 } from '../types';
 import type { HideSeekMsg } from './hideSeek';
 import type { WordSyncMsg } from './wordSync';
+import type { DreamEventPacket, DreamStatePacket } from './dreamTypes';
 import type {
   LanternWalkStatePacket,
   PartyGameMsg,
@@ -189,6 +190,7 @@ const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
   'PILLOW_STATE',
   'TONGXIN_STATE',
   'LANTERN_WALK_STATE',
+  'DREAM_STATE',
 ]);
 
 function getPacketQos(packet: NetPacket): 0 | 1 {
@@ -204,7 +206,8 @@ export type ActiveMiniGameType =
   | 'pictionary'
   | 'turtleSoup'
   | 'mastermind'
-  | 'partyGame';
+  | 'partyGame'
+  | 'dream';
 
 export interface LiteStateSnapshot {
   floor: FloorId;
@@ -287,6 +290,8 @@ export type NetPacket =
   | { type: 'PILLOW_STATE'; state: PillowStatePacket }
   | { type: 'TONGXIN_STATE'; state: TongxinStatePacket }
   | { type: 'LANTERN_WALK_STATE'; state: LanternWalkStatePacket }
+  | { type: 'DREAM_EVENT'; event: DreamEventPacket }
+  | { type: 'DREAM_STATE'; state: DreamStatePacket }
   | { type: 'PING'; sentAt: number }
   | { type: 'PONG'; sentAt: number }
   | { type: 'ACK'; seq: number; msgId?: string };
@@ -326,6 +331,7 @@ const CRITICAL_MSG_ID_TYPES = new Set<NetPacket['type']>([
   'HIDE_SEEK',
   'WORD_SYNC',
   'PARTY_GAME',
+  'DREAM_EVENT',
   'MEMORY_FLIP',
   'MEMORY_UPDATE',
   'POLAROID_ADD',
@@ -368,6 +374,7 @@ const ACK_REQUIRED_TYPES = new Set<NetPacket['type']>([
   'HIDE_SEEK',
   'WORD_SYNC',
   'PARTY_GAME',
+  'DREAM_EVENT',
 ]);
 
 const REPLACEABLE_SNAPSHOT_TYPES = new Set<NetPacket['type']>([
