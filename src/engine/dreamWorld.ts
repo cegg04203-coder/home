@@ -11,6 +11,8 @@ import type {
   DreamEventPacket,
   DreamRealmId,
   DreamStatePacket,
+  WandererActionState,
+  WandererPaletteId,
 } from '../systems/dreamTypes';
 import {
   applySpiritPalette,
@@ -60,6 +62,14 @@ import {
   daffodilTerrainH,
   type DaffodilBayRealm,
 } from './dreamThirdRealm';
+import {
+  applyWandererPalette,
+  createLakeWandererEntity,
+  pickDistinctWandererPalettes,
+  updateLakeWandererVisuals,
+  WANDERER_PALETTES,
+  type LakeWandererEntity,
+} from './dreamLakeWanderer';
 
 export interface DreamWorldCallbacks {
   getLocalProfile: () => { id: string; name: string; outfit: CharacterId };
@@ -246,6 +256,20 @@ export class DreamWorldController {
   private uwCamPitch = -0.074;
   private uwCamDist = 11.43;
   private lastDaffodilReturnResonanceAt = 0;
+
+  // Local & Remote Lake Wanderer avatars (isolated to Lake District Daffodil Bay!)
+  private localWanderer: LakeWandererEntity | null = null;
+  private remoteWanderer: LakeWandererEntity | null = null;
+  private localWandererAction: WandererActionState = 'idle';
+  private localAdmireTimer = 0;
+  private localAdmireSparkleAccum = 0;
+  private localBaySitting = false;
+  private localMoveSpeed = 0;
+  private bayContextAction: 'admire' | 'sit' | 'stand' | null = null;
+  private remoteWandererState: WandererActionState = 'idle';
+  private remoteMoveSpeed = 0;
+  private remotePaletteId: WandererPaletteId | null = null;
+  private remoteAdmireSparkleAccum = 0;
 
   // Local & Remote Lantern Traveler avatars (isolated to Firefly Starry Station!)
   private localTraveler: LanternTravelerEntity | null = null;
@@ -550,7 +574,11 @@ export class DreamWorldController {
     this.stationActionBtnEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.handleStationContextAction();
+      if (this.currentRealm === 'daffodil_bay') {
+        this.handleBayContextAction();
+      } else {
+        this.handleStationContextAction();
+      }
     });
 
     this.bubbleSkillBtnEl.addEventListener('pointerdown', (e) => {
@@ -767,6 +795,8 @@ export class DreamWorldController {
           e.preventDefault();
           if (this.currentRealm === 'starry_library' && this.stationContextAction) {
             this.handleStationContextAction();
+          } else if (this.currentRealm === 'daffodil_bay' && this.bayContextAction) {
+            this.handleBayContextAction();
           } else {
             this.triggerBubbleRippleSkill();
           }
@@ -992,12 +1022,18 @@ export class DreamWorldController {
     this.remoteLastSeenAt = 0;
     this.remoteRealm = 'mirror_lake';
     this.remoteSitting = false;
+    this.remoteWandererState = 'idle';
+    this.remoteMoveSpeed = 0;
+    this.remotePaletteId = null;
     if (this.remoteSpirit) {
       this.remoteSpirit.group.visible = false;
       this.remoteSpirit.trailMesh.visible = false;
     }
     if (this.remoteTraveler) {
       this.remoteTraveler.group.visible = false;
+    }
+    if (this.remoteWanderer) {
+      this.remoteWanderer.group.visible = false;
     }
     if (this.active) {
       this.refreshPartnerBadge();
@@ -1159,6 +1195,23 @@ export class DreamWorldController {
         this.setDaffodilBayMood(ev.mood, false, ev.fromName);
         break;
       }
+      case 'wanderer_act': {
+        if (!this.active || this.currentRealm !== 'daffodil_bay') return;
+        if (ev.action === 'admire') {
+          this.remoteWandererState = 'admire';
+          this.spawnSparkleBurst(
+            new THREE.Vector3(ev.x + Math.sin(ev.yaw) * 0.45, ev.y + 0.48, ev.z + Math.cos(ev.yaw) * 0.45),
+            0xffe47a,
+            8
+          );
+        } else if (ev.action === 'sit') {
+          this.remoteWandererState = 'sit';
+          this.spawnSparkleBurst(new THREE.Vector3(ev.x, ev.y + 0.55, ev.z), 0xffefb0, 6);
+        } else if (ev.action === 'stand') {
+          this.remoteWandererState = 'idle';
+        }
+        break;
+      }
     }
   }
 
@@ -1176,6 +1229,11 @@ export class DreamWorldController {
     this.remoteRealm = st.realm ?? 'mirror_lake';
     this.remoteSitting = Boolean(st.sitting);
     this.remoteSeatIndex = st.seatIndex ?? 0;
+    this.remoteWandererState = st.wandererState ?? (st.sitting ? 'sit' : 'idle');
+    this.remoteMoveSpeed = typeof st.moveSpeed === 'number' ? st.moveSpeed : 0;
+    if (st.paletteId && WANDERER_PALETTES[st.paletteId]) {
+      this.remotePaletteId = st.paletteId;
+    }
     this.remoteLastSeenAt = performance.now();
 
     if (
@@ -1494,6 +1552,33 @@ export class DreamWorldController {
     bay.group.visible = false;
     this.scene.add(bay.group);
     this.daffodilBayRealm = bay;
+
+    // Lazily create Lake Wanderer avatars bound directly to the Daffodil Bay wind & sun uniforms
+    if (!this.localWanderer || !this.remoteWanderer) {
+      const me = this.cb.getLocalProfile();
+      const partner = this.cb.getRemoteProfile();
+      const wPalettes = pickDistinctWandererPalettes(
+        me.id,
+        me.outfit,
+        partner?.id ?? null,
+        partner?.outfit ?? null
+      );
+      const sharedUniforms = {
+        uWindTime: bay.windTimeUniform,
+        uSunDir: bay.sunDirUniform,
+        uMoodMix: bay.moodMixUniform,
+      };
+      if (!this.localWanderer) {
+        this.localWanderer = createLakeWandererEntity(wPalettes.local, sharedUniforms);
+        this.localWanderer.group.visible = false;
+        this.scene.add(this.localWanderer.group);
+      }
+      if (!this.remoteWanderer) {
+        this.remoteWanderer = createLakeWandererEntity(wPalettes.remote, sharedUniforms);
+        this.remoteWanderer.group.visible = false;
+        this.scene.add(this.remoteWanderer.group);
+      }
+    }
     return bay;
   }
 
@@ -1630,6 +1715,15 @@ export class DreamWorldController {
     this.remoteRealm = 'mirror_lake';
     this.localSitting = false;
     this.remoteSitting = false;
+    this.localBaySitting = false;
+    this.localAdmireTimer = 0;
+    this.localAdmireSparkleAccum = 0;
+    this.localWandererAction = 'idle';
+    this.localMoveSpeed = 0;
+    this.bayContextAction = null;
+    this.remoteWandererState = 'idle';
+    this.remoteMoveSpeed = 0;
+    this.remotePaletteId = null;
     this.stationContextAction = null;
     this.stationActionBtnEl.classList.add('hidden');
     this.realmTransitioning = false;
@@ -1686,6 +1780,22 @@ export class DreamWorldController {
     if (this.remoteTraveler) {
       applyTravelerPalette(this.remoteTraveler, travelerPalettes.remote);
       this.remoteTraveler.group.visible = false;
+    }
+    if (this.localWanderer || this.remoteWanderer) {
+      const wPalettes = pickDistinctWandererPalettes(
+        me.id,
+        me.outfit,
+        partner?.id ?? null,
+        partner?.outfit ?? null
+      );
+      if (this.localWanderer) {
+        applyWandererPalette(this.localWanderer, wPalettes.local);
+        this.localWanderer.group.visible = false;
+      }
+      if (this.remoteWanderer) {
+        applyWandererPalette(this.remoteWanderer, wPalettes.remote);
+        this.remoteWanderer.group.visible = false;
+      }
     }
 
     // Apply Mirror Lake realm visuals
@@ -1750,6 +1860,15 @@ export class DreamWorldController {
     this.audio.stop();
     this.localSitting = false;
     this.remoteSitting = false;
+    this.localBaySitting = false;
+    this.localAdmireTimer = 0;
+    this.localAdmireSparkleAccum = 0;
+    this.localWandererAction = 'idle';
+    this.localMoveSpeed = 0;
+    this.bayContextAction = null;
+    this.remoteWandererState = 'idle';
+    this.remoteMoveSpeed = 0;
+    this.remotePaletteId = null;
     this.stationContextAction = null;
     this.activeWhisperTarget = null;
     this.bayViewMode = 'roam';
@@ -1833,6 +1952,13 @@ export class DreamWorldController {
     if (this.localSitting) {
       this.standUpFromBench();
       return;
+    }
+    if (this.localBaySitting) {
+      this.standUpFromBayRest();
+      return;
+    }
+    if (this.localAdmireTimer > 0) {
+      this.localAdmireTimer = 0;
     }
     if (this.localOnGround || this.localPos.y <= this.localSurfaceY + 0.14) {
       this.localVel.y = JUMP_VELOCITY;
@@ -1923,9 +2049,15 @@ export class DreamWorldController {
       iy /= inputLen;
     }
 
-    // Moving smoothly stands the traveler up from the station bench
+    // Moving smoothly stands the traveler/wanderer up or ends flower admiring
     if (this.localSitting && inputLen > 0.22) {
       this.standUpFromBench();
+    }
+    if (this.localBaySitting && inputLen > 0.22) {
+      this.standUpFromBayRest();
+    }
+    if (this.localAdmireTimer > 0 && inputLen > 0.22) {
+      this.localAdmireTimer = 0;
     }
 
     if (
@@ -1950,11 +2082,17 @@ export class DreamWorldController {
         this.uwLookTarget.copy(clampedUw);
       }
       this.localVel.set(0, 0, 0);
+      this.localMoveSpeed = 0;
+      this.localOnGround = true;
+    } else if (this.localBaySitting && this.currentRealm === 'daffodil_bay') {
+      this.localVel.set(0, 0, 0);
+      this.localMoveSpeed = 0;
       this.localOnGround = true;
     } else if (this.localSitting && this.fireflyStationRealm) {
       const seat = this.fireflyStationRealm.bench.seats[this.localSeatIndex] ?? this.fireflyStationRealm.bench.seats[0];
       this.localPos.set(seat.x, seat.y, seat.z);
       this.localVel.set(0, 0, 0);
+      this.localMoveSpeed = 0;
       this.localYaw = seat.yaw;
       this.localSurfaceY = seat.y - 0.16;
       this.localOnGround = true;
@@ -2048,6 +2186,7 @@ export class DreamWorldController {
       }
 
       const movedXZ = Math.hypot(this.localPos.x - prevX, this.localPos.z - prevZ);
+      this.localMoveSpeed = dt > 0.0001 ? Math.min(7.5, movedXZ / dt) : 0;
       if (movedXZ > 0.003) {
         const desiredYaw = Math.atan2(this.localPos.x - prevX, this.localPos.z - prevZ);
         let diff = desiredYaw - this.localYaw;
@@ -2074,17 +2213,43 @@ export class DreamWorldController {
     }
 
     const me = this.cb.getLocalProfile();
-    const useTravelerAvatar =
-      this.currentRealm === 'starry_library' || this.currentRealm === 'daffodil_bay';
-    const lanternScale =
-      this.currentRealm === 'daffodil_bay'
-        ? 0.26 + 0.74 * (this.daffodilBayRealm?.getMoodMix() ?? this.bayMoodTarget)
-        : 1.0;
+    const partner = this.cb.getRemoteProfile();
+    const useTravelerAvatar = this.currentRealm === 'starry_library';
+    const useWandererAvatar = this.currentRealm === 'daffodil_bay';
+    const useSpiritAvatar = !useTravelerAvatar && !useWandererAvatar;
+
+    // Tick local admire timer & warm golden flower sparkles
+    if (this.localAdmireTimer > 0) {
+      this.localAdmireTimer = Math.max(0, this.localAdmireTimer - dt);
+      if (useWandererAvatar) {
+        this.localAdmireSparkleAccum += dt;
+        if (this.localAdmireSparkleAccum >= 0.32) {
+          this.localAdmireSparkleAccum = 0;
+          const fx = this.localPos.x + Math.sin(this.localYaw) * 0.46;
+          const fz = this.localPos.z + Math.cos(this.localYaw) * 0.46;
+          this.spawnSparkleBurst(new THREE.Vector3(fx, this.localPos.y + 0.38, fz), 0xffe47a, 3);
+        }
+      }
+    }
+
+    if (useWandererAvatar) {
+      if (this.localBaySitting) {
+        this.localWandererAction = 'sit';
+      } else if (this.localAdmireTimer > 0) {
+        this.localWandererAction = 'admire';
+      } else if (this.localMoveSpeed > 0.14) {
+        this.localWandererAction = 'walk';
+      } else {
+        this.localWandererAction = 'idle';
+      }
+    } else {
+      this.localWandererAction = 'idle';
+    }
 
     if (this.localSpirit) {
-      this.localSpirit.group.visible = !useTravelerAvatar;
-      this.localSpirit.trailMesh.visible = !useTravelerAvatar;
-      if (!useTravelerAvatar) {
+      this.localSpirit.group.visible = useSpiritAvatar;
+      this.localSpirit.trailMesh.visible = useSpiritAvatar;
+      if (useSpiritAvatar) {
         updateSpiritVisuals(
           this.localSpirit,
           this.localPos,
@@ -2108,13 +2273,36 @@ export class DreamWorldController {
           dt,
           this.localSurfaceY,
           this.localSitting,
-          lanternScale
+          1.0
         );
       }
     }
+    if (this.localWanderer) {
+      this.localWanderer.group.visible = useWandererAvatar;
+      if (useWandererAvatar && this.daffodilBayRealm) {
+        const wPalettes = pickDistinctWandererPalettes(
+          me.id,
+          me.outfit,
+          partner?.id ?? null,
+          partner?.outfit ?? null
+        );
+        applyWandererPalette(this.localWanderer, wPalettes.local);
+        updateLakeWandererVisuals({
+          entity: this.localWanderer,
+          pos: this.localPos,
+          yaw: this.localYaw,
+          name: me.name,
+          actionState: this.localWandererAction,
+          timeSec: this.elapsedSec,
+          dt,
+          surfaceY: this.localSurfaceY,
+          terrainNormal: this.daffodilBayRealm.terrainNormal(this.localPos.x, this.localPos.z),
+          explicitSpeed: this.localMoveSpeed,
+        });
+      }
+    }
 
-    // 2. Remote Avatar smooth interpolation (Mirror Spirit in Mirror Lake, Lantern Traveler in Station & Daffodil Bay)
-    const partner = this.cb.getRemoteProfile();
+    // 2. Remote Avatar smooth interpolation (Mirror Spirit / Lantern Traveler / Lake Wanderer)
     const online =
       this.cb.isOnlineConnected() &&
       this.remoteLastSeenAt > 0 &&
@@ -2122,11 +2310,14 @@ export class DreamWorldController {
     const visibleInRealm = online && this.remoteRealm === this.currentRealm;
 
     if (this.remoteSpirit) {
-      this.remoteSpirit.group.visible = visibleInRealm && !useTravelerAvatar;
-      this.remoteSpirit.trailMesh.visible = visibleInRealm && !useTravelerAvatar;
+      this.remoteSpirit.group.visible = visibleInRealm && useSpiritAvatar;
+      this.remoteSpirit.trailMesh.visible = visibleInRealm && useSpiritAvatar;
     }
     if (this.remoteTraveler) {
       this.remoteTraveler.group.visible = visibleInRealm && useTravelerAvatar;
+    }
+    if (this.remoteWanderer) {
+      this.remoteWanderer.group.visible = visibleInRealm && useWandererAvatar;
     }
 
     if (visibleInRealm) {
@@ -2136,13 +2327,15 @@ export class DreamWorldController {
       this.remoteRenderPos.lerp(this.remoteTargetPos, k);
 
       const rMoved = Math.hypot(this.remoteRenderPos.x - prevRx, this.remoteRenderPos.z - prevRz);
-      if (rMoved > 0.002 && this.remoteRenderPos.y <= 0.08 && !this.remoteSitting) {
+      if (rMoved > 0.002 && this.remoteRenderPos.y <= 0.08 && !this.remoteSitting && this.remoteWandererState !== 'sit') {
         this.remoteRippleAccum += rMoved;
         if (this.remoteRippleAccum >= 0.48) {
           this.remoteRippleAccum = 0;
           const rCol = useTravelerAvatar
             ? this.remoteTraveler?.palette.lanternHex ?? 0xffcc70
-            : this.remoteSpirit?.palette.rippleHex ?? 0xffb8ea;
+            : useWandererAvatar
+              ? 0xe8f6ff
+              : this.remoteSpirit?.palette.rippleHex ?? 0xffb8ea;
           this.spawnRipple(
             this.remoteRenderPos.x,
             0.025,
@@ -2163,7 +2356,7 @@ export class DreamWorldController {
       );
       const rName = this.remoteName || partner?.name || '伙伴';
 
-      if (!useTravelerAvatar && this.remoteSpirit) {
+      if (useSpiritAvatar && this.remoteSpirit) {
         const palettes = pickDistinctSpiritPalettes(me.outfit, this.remoteOutfit || partner?.outfit);
         applySpiritPalette(this.remoteSpirit, palettes.remote);
         updateSpiritVisuals(
@@ -2189,13 +2382,64 @@ export class DreamWorldController {
           this.elapsedSec,
           dt,
           rSurface,
-          this.remoteSitting && this.currentRealm === 'starry_library',
-          lanternScale
+          this.remoteSitting,
+          1.0
         );
+      } else if (useWandererAvatar && this.remoteWanderer && this.daffodilBayRealm) {
+        const wPalettes = pickDistinctWandererPalettes(
+          me.id,
+          me.outfit,
+          partner?.id ?? null,
+          this.remoteOutfit || partner?.outfit || null
+        );
+        const remotePalette =
+          this.remotePaletteId && WANDERER_PALETTES[this.remotePaletteId]
+            ? WANDERER_PALETTES[this.remotePaletteId]
+            : wPalettes.remote;
+        applyWandererPalette(this.remoteWanderer, remotePalette);
+
+        const inferredSpeed = dt > 0.0001 ? Math.min(7.5, rMoved / dt) : 0;
+        const rSpeed = Math.max(this.remoteMoveSpeed, inferredSpeed);
+        const rAction: WandererActionState =
+          this.remoteWandererState === 'sit' || this.remoteWandererState === 'admire'
+            ? this.remoteWandererState
+            : rSpeed > 0.14
+              ? 'walk'
+              : 'idle';
+
+        updateLakeWandererVisuals({
+          entity: this.remoteWanderer,
+          pos: this.remoteRenderPos,
+          yaw: this.remoteYaw,
+          name: rName,
+          actionState: rAction,
+          timeSec: this.elapsedSec,
+          dt,
+          surfaceY: rSurface,
+          terrainNormal: this.daffodilBayRealm.terrainNormal(
+            this.remoteRenderPos.x,
+            this.remoteRenderPos.z
+          ),
+          explicitSpeed: rSpeed,
+        });
+
+        if (rAction === 'admire') {
+          this.remoteAdmireSparkleAccum += dt;
+          if (this.remoteAdmireSparkleAccum >= 0.38) {
+            this.remoteAdmireSparkleAccum = 0;
+            const fx = this.remoteRenderPos.x + Math.sin(this.remoteYaw) * 0.45;
+            const fz = this.remoteRenderPos.z + Math.cos(this.remoteYaw) * 0.45;
+            this.spawnSparkleBurst(
+              new THREE.Vector3(fx, this.remoteRenderPos.y + 0.38, fz),
+              0xffe47a,
+              3
+            );
+          }
+        }
       }
     }
 
-    // 3. Broadcast local 3D dream state (~15Hz QoS 0) over villia-relay (including realm, sitting & bayMood)
+    // 3. Broadcast local 3D dream state (~15Hz QoS 0) over villia-relay
     if (this.cb.isOnlineConnected() && nowMs - this.lastNetSentAt >= 66) {
       this.lastNetSentAt = nowMs;
       this.cb.sendDreamState({
@@ -2208,9 +2452,12 @@ export class DreamWorldController {
         outfit: me.outfit,
         name: me.name,
         realm: this.currentRealm,
-        sitting: this.localSitting,
+        sitting: this.currentRealm === 'daffodil_bay' ? this.localBaySitting : this.localSitting,
         seatIndex: this.localSeatIndex,
         bayMood: this.bayMoodTarget,
+        wandererState: useWandererAvatar ? this.localWandererAction : undefined,
+        moveSpeed: Number(this.localMoveSpeed.toFixed(2)),
+        paletteId: useWandererAvatar ? this.localWanderer?.palette.id : undefined,
         t: Date.now(),
       });
     }
@@ -2385,6 +2632,31 @@ export class DreamWorldController {
       } else {
         this.activeWhisperTarget = null;
         this.riftWhisperBtnEl.classList.add('hidden');
+      }
+
+      // Update contextual Lake Wanderer interaction button (Admire Daffodils / Sit by Lakeside)
+      if (this.bayViewMode === 'roam' && !this.realmTransitioning) {
+        if (this.localBaySitting) {
+          this.bayContextAction = 'stand';
+          this.stationActionBtnEl.textContent = `🚶 ${tx('起身漫步', 'Berdiri')}`;
+          this.stationActionBtnEl.classList.remove('hidden');
+        } else {
+          const ld = this.daffodilBayRealm.landDist(this.localPos.x, this.localPos.z);
+          const nearBoulder = this.daffodilBayRealm.boulders.some(
+            (b) => Math.hypot(this.localPos.x - b.x, this.localPos.z - b.z) < b.r + 1.55
+          );
+          if (ld < 3.6 || nearBoulder) {
+            this.bayContextAction = 'sit';
+            this.stationActionBtnEl.textContent = `🪨 ${tx('湖边静坐远眺', 'Duduk di Tepi Danau')}`;
+          } else {
+            this.bayContextAction = 'admire';
+            this.stationActionBtnEl.textContent = `🌼 ${tx('弯腰赏花', 'Nikmati Bunga Bakung')}`;
+          }
+          this.stationActionBtnEl.classList.remove('hidden');
+        }
+      } else {
+        this.bayContextAction = null;
+        this.stationActionBtnEl.classList.add('hidden');
       }
     }
 
@@ -2863,6 +3135,88 @@ export class DreamWorldController {
     }
   }
 
+  private handleBayContextAction(): void {
+    if (this.currentRealm !== 'daffodil_bay' || this.bayViewMode !== 'roam') return;
+    if (this.bayContextAction === 'stand' || this.localBaySitting) {
+      this.standUpFromBayRest();
+    } else if (this.bayContextAction === 'sit') {
+      this.sitByDaffodilLakeside();
+    } else if (this.bayContextAction === 'admire') {
+      this.admireDaffodils();
+    }
+  }
+
+  private admireDaffodils(): void {
+    if (this.currentRealm !== 'daffodil_bay') return;
+    this.localBaySitting = false;
+    this.localAdmireTimer = 3.8;
+    this.localAdmireSparkleAccum = 0;
+    this.localVel.set(0, 0, 0);
+    this.audio.playWaterRipple(false);
+    const fx = this.localPos.x + Math.sin(this.localYaw) * 0.46;
+    const fz = this.localPos.z + Math.cos(this.localYaw) * 0.46;
+    this.spawnSparkleBurst(new THREE.Vector3(fx, this.localPos.y + 0.42, fz), 0xffe47a, 9);
+    if (this.cb.isOnlineConnected()) {
+      const me = this.cb.getLocalProfile();
+      this.cb.sendDreamEvent({
+        kind: 'wanderer_act',
+        action: 'admire',
+        fromId: me.id,
+        fromName: me.name,
+        x: Number(this.localPos.x.toFixed(3)),
+        y: Number(this.localPos.y.toFixed(3)),
+        z: Number(this.localPos.z.toFixed(3)),
+        yaw: Number(this.localYaw.toFixed(3)),
+      });
+    }
+  }
+
+  private sitByDaffodilLakeside(): void {
+    if (this.currentRealm !== 'daffodil_bay') return;
+    this.localAdmireTimer = 0;
+    this.localBaySitting = true;
+    this.localVel.set(0, 0, 0);
+    // Gently face toward the shimmering lake water (+X direction)
+    this.localYaw = Math.PI * 0.5;
+    this.audio.playWaterRipple(false);
+    this.spawnSparkleBurst(
+      new THREE.Vector3(this.localPos.x, this.localPos.y + 0.55, this.localPos.z),
+      0xffefb0,
+      7
+    );
+    if (this.cb.isOnlineConnected()) {
+      const me = this.cb.getLocalProfile();
+      this.cb.sendDreamEvent({
+        kind: 'wanderer_act',
+        action: 'sit',
+        fromId: me.id,
+        fromName: me.name,
+        x: Number(this.localPos.x.toFixed(3)),
+        y: Number(this.localPos.y.toFixed(3)),
+        z: Number(this.localPos.z.toFixed(3)),
+        yaw: Number(this.localYaw.toFixed(3)),
+      });
+    }
+  }
+
+  private standUpFromBayRest(): void {
+    if (!this.localBaySitting) return;
+    this.localBaySitting = false;
+    if (this.cb.isOnlineConnected()) {
+      const me = this.cb.getLocalProfile();
+      this.cb.sendDreamEvent({
+        kind: 'wanderer_act',
+        action: 'stand',
+        fromId: me.id,
+        fromName: me.name,
+        x: Number(this.localPos.x.toFixed(3)),
+        y: Number(this.localPos.y.toFixed(3)),
+        z: Number(this.localPos.z.toFixed(3)),
+        yaw: Number(this.localYaw.toFixed(3)),
+      });
+    }
+  }
+
   private sitOnStationBench(): void {
     if (!this.fireflyStationRealm || this.currentRealm !== 'starry_library') return;
     const bench = this.fireflyStationRealm.bench;
@@ -3239,7 +3593,11 @@ export class DreamWorldController {
   private applyRealmSceneState(realm: DreamRealmId): void {
     this.currentRealm = realm;
     this.localSitting = false;
+    this.localBaySitting = false;
+    this.localAdmireTimer = 0;
+    this.localWandererAction = 'idle';
     this.stationContextAction = null;
+    this.bayContextAction = null;
     this.activeWhisperTarget = null;
     this.stationActionBtnEl.classList.add('hidden');
 
@@ -3249,7 +3607,9 @@ export class DreamWorldController {
       this.syncBayControlsUi();
     }
 
-    const useTraveler = realm === 'starry_library' || realm === 'daffodil_bay';
+    const useTraveler = realm === 'starry_library';
+    const useWanderer = realm === 'daffodil_bay';
+    const useSpirit = !useTraveler && !useWanderer;
 
     if (this.mirrorLakeGroup) {
       this.mirrorLakeGroup.visible = realm === 'mirror_lake';
@@ -3265,11 +3625,17 @@ export class DreamWorldController {
     }
 
     if (this.localSpirit) {
-      this.localSpirit.group.visible = !useTraveler;
-      this.localSpirit.trailMesh.visible = !useTraveler;
+      this.localSpirit.group.visible = useSpirit;
+      this.localSpirit.trailMesh.visible = useSpirit;
     }
     if (this.localTraveler) {
       this.localTraveler.group.visible = useTraveler;
+    }
+    if (this.localWanderer) {
+      this.localWanderer.group.visible = useWanderer;
+    }
+    if (this.remoteWanderer && !useWanderer) {
+      this.remoteWanderer.group.visible = false;
     }
 
     if (this.camera) {
@@ -3308,8 +3674,8 @@ export class DreamWorldController {
       this.fragmentPillEl.classList.add('hidden');
       this.bayControlsBarEl.classList.remove('hidden');
       this.pcHintEl.textContent = tx(
-        'WASD 漫步湖湾草坡 · 空格轻跃 · 拖拽旋转视角 · 顶部切换天时与水底世界',
-        'WASD Jalan · Spasi Lompat · Geser Kamera · Ganti Waktu & Dunia Bawah Air'
+        'WASD 漫步湖湾草坡 · 空格轻跃 · E 赏花/湖边静坐 · 拖拽旋转视角',
+        'WASD Jalan · Spasi Lompat · E Nikmati Bunga/Duduk · Geser Kamera'
       );
     } else if (realm === 'starry_library') {
       this.realmMoonEl.textContent = '🌌';

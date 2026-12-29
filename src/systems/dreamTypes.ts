@@ -4,6 +4,10 @@ export type DreamRealmId = 'mirror_lake' | 'starry_library' | 'daffodil_bay';
 
 export type DaffodilBayMood = 0 | 1;
 
+export type WandererActionState = 'idle' | 'walk' | 'admire' | 'sit';
+
+export type WandererPaletteId = 'cerulean' | 'sage' | 'heather';
+
 export type DreamEventPacket =
   | {
       kind: 'invite';
@@ -82,6 +86,16 @@ export type DreamEventPacket =
       mood: DaffodilBayMood;
       fromId: string;
       fromName: string;
+    }
+  | {
+      kind: 'wanderer_act';
+      action: 'admire' | 'sit' | 'stand';
+      fromId: string;
+      fromName: string;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
     };
 
 export interface DreamStatePacket {
@@ -97,5 +111,8 @@ export interface DreamStatePacket {
   sitting?: boolean;
   seatIndex?: number;
   bayMood?: DaffodilBayMood;
+  wandererState?: WandererActionState;
+  moveSpeed?: number;
+  paletteId?: WandererPaletteId;
   t: number;
 }

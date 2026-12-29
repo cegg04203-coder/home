@@ -34,14 +34,19 @@ export interface DaffodilBayRealm {
   group: THREE.Group;
   envTexture: THREE.Texture;
   obstacles: DaffodilObstacle[];
+  boulders: DaffodilObstacle[];
   spawnPos: THREE.Vector3;
   underwaterDefaultCamPos: THREE.Vector3;
   underwaterDefaultTarget: THREE.Vector3;
   returnRift: DaffodilReturnRiftEntity;
+  windTimeUniform: { value: number };
+  sunDirUniform: { value: THREE.Vector3 };
+  moodMixUniform: { value: number };
   waterY: number;
   shoreX: (z: number) => number;
   landDist: (x: number, z: number) => number;
   terrainH: (x: number, z: number) => number;
+  terrainNormal: (x: number, z: number) => THREE.Vector3;
   clampLandPosition: (x: number, z: number, playerRadius?: number) => { x: number; z: number; y: number };
   clampUnderwaterTarget: (x: number, y: number, z: number) => THREE.Vector3;
   setMood: (mood: DaffodilBayMood, instant?: boolean) => void;
@@ -160,12 +165,14 @@ export function daffodilTerrainH(x: number, z: number): number {
   return h;
 }
 
-function terrainNormal(x: number, z: number): THREE.Vector3 {
+export function daffodilTerrainNormal(x: number, z: number): THREE.Vector3 {
   const e = 0.35;
   const hx = daffodilTerrainH(x + e, z) - daffodilTerrainH(x - e, z);
   const hz = daffodilTerrainH(x, z + e) - daffodilTerrainH(x, z - e);
   return V3(-hx, 2 * e, -hz).normalize();
 }
+
+const terrainNormal = daffodilTerrainNormal;
 
 const CAUSTIC_GLSL = /* glsl */ `
 float lakeCaustics(vec2 p, float t) {
@@ -1102,6 +1109,7 @@ export function buildDaffodilBayRealm(
   MAT_ROCK.customProgramCacheKey = () => 'villia_daffodils_moss_rock_v2';
 
   const obstacles: DaffodilObstacle[] = [];
+  const boulders: DaffodilObstacle[] = [];
   const leafClusters: Array<{
     pos: THREE.Vector3;
     scale: number;
@@ -1482,7 +1490,9 @@ export function buildDaffodilBayRealm(
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
-    obstacles.push({ x, z, r: Math.max(rx, rz) * 1.05 });
+    const obs = { x, z, r: Math.max(rx, rz) * 1.05 };
+    obstacles.push(obs);
+    boulders.push(obs);
   };
 
   (
@@ -3991,14 +4001,19 @@ export function buildDaffodilBayRealm(
     group,
     envTexture,
     obstacles,
+    boulders,
     spawnPos: new THREE.Vector3(spawnX, daffodilTerrainH(spawnX, spawnZ), spawnZ),
     underwaterDefaultCamPos: new THREE.Vector3(9.2, -1.62, 7.0),
     underwaterDefaultTarget: new THREE.Vector3(2.2, -0.78, -2.0),
     returnRift,
+    windTimeUniform: windUniforms.uTime,
+    sunDirUniform: skyUniforms.uSunDir,
+    moodMixUniform: uwUniforms.uMoodMix,
     waterY: DAFFODIL_WATER_Y,
     shoreX: daffodilShoreX,
     landDist: daffodilLandDist,
     terrainH: daffodilTerrainH,
+    terrainNormal: daffodilTerrainNormal,
     clampLandPosition,
     clampUnderwaterTarget,
     setMood,
