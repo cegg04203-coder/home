@@ -933,6 +933,15 @@ class VillaApp {
           if (!partnerPrev?.won && partnerIncoming?.won) {
             this.audio.playCelebration();
             this.toast(`⚡ 伙伴已率先破译四色密码！用时 ${(partnerIncoming.elapsedMs / 1000).toFixed(1)}s（${partnerIncoming.steps} 步）`);
+          } else if (!partnerPrev?.finished && partnerIncoming?.finished && !partnerIncoming.won) {
+            this.audio.playPop(380);
+            this.toast(`😅 伙伴已用完 8 步，竞速对局结算完成！`);
+          } else if (
+            myLocal?.finished &&
+            (partnerIncoming?.steps ?? 0) > (partnerPrev?.steps ?? 0) &&
+            this.featureModals.openState
+          ) {
+            this.audio.playMastermindPegClick(1);
           }
         } else {
           const prevPhase = prevMm.phase;
@@ -1768,6 +1777,7 @@ class VillaApp {
               elapsedMs,
               guesses: nextGuesses,
               finishedAt: won || lost ? now : undefined,
+              currentDraft: [null, null, null, null],
             },
           };
           this.world.mastermind = {
@@ -1835,6 +1845,30 @@ class VillaApp {
         this.world.mastermind = createInitialMastermind(prev.mode, nextSetter, setterName, prev.round + 1);
         this.audio.playPop(600);
         this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { reliable: true });
+      },
+      onMastermindRaceDraftChange: (draft: Array<number | null>) => {
+        const mm = this.world.mastermind;
+        if (mm.mode !== 'race' || mm.phase !== 'playing' || !this.network.isConnected()) return;
+        const mySlot: 'host' | 'guest' = this.network.getRole() === 'guest' ? 'guest' : 'host';
+        const curEntry = mm.raceProgress?.[mySlot] ?? {
+          finished: false,
+          won: false,
+          steps: 0,
+          elapsedMs: 0,
+          guesses: [],
+        };
+        if (curEntry.finished) return;
+        this.world.mastermind = {
+          ...mm,
+          raceProgress: {
+            ...(mm.raceProgress ?? {}),
+            [mySlot]: {
+              ...curEntry,
+              currentDraft: draft.slice(0, 4),
+            },
+          },
+        };
+        this.network.send({ type: 'MASTERMIND_UPDATE', mastermind: this.world.mastermind }, { qos: 0 });
       },
       onPlayMastermindPegClick: (pitchShift) => this.audio.playMastermindPegClick(pitchShift),
       getPigletState: () => this.world.piglet,
@@ -2291,6 +2325,7 @@ class VillaApp {
       onPlayPillowPickup: () => this.audio.playPillowPickup(),
       onPlayPillowKo: () => this.audio.playPillowKo(),
       onPlayPillowSpecial: () => this.audio.playPillowSpecial(),
+      onPlayPillowPerfect: () => this.audio.playPillowPerfect(),
       onSetScooterEngine: (active, speedRatio, boosting) =>
         this.audio.setScooterEngineActive(active, speedRatio, boosting),
       onPlayCelebration: () => this.audio.playCelebration(),

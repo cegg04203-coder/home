@@ -377,8 +377,8 @@ export class MiniGamesModal {
           <div class="memory-controls-bar">
             <div class="memory-ctrl-group">
               <select id="mem-theme-select" class="cal-select" title="主题卡组">
-                <option value="chinese_culture">🏮 中国文化主题（10对）</option>
-                <option value="indonesian_culture">🌺 印尼文化主题（10对）</option>
+                <option value="chinese_culture">🏮 中国文化主题</option>
+                <option value="indonesian_culture">🌺 印尼文化主题</option>
                 <option value="bakery">🍰 暖木烘焙与下午茶</option>
                 <option value="pets">🐱 萌宠与治愈小动物</option>
                 <option value="botanical">🌿 玻璃花房与森系植物</option>

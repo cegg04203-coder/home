@@ -200,6 +200,10 @@ export class DreamAudioSynth {
     this.active = true;
 
     const now = ctx.currentTime;
+    if (this.delayWet) {
+      this.delayWet.gain.cancelScheduledValues(now);
+      this.delayWet.gain.setValueAtTime(0.36, now);
+    }
     this.masterGain.gain.cancelScheduledValues(now);
     this.masterGain.gain.setValueAtTime(0.0001, now);
     this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, now, 0.55);
@@ -844,6 +848,43 @@ export class DreamAudioSynth {
     notes.forEach((hz, i) => {
       this.playCrystalChime(hz, 0.058, i * 0.1);
     });
+  }
+
+  /**
+   * Smoothly fades out all dream ambient soundscapes (water droplets, distant train,
+   * breeze & birdsong) over durationSec before waking up to prevent hard audio pops.
+   */
+  public fadeOutAmbient(durationSec = 0.45): void {
+    if (this.chimeTimer !== null) {
+      window.clearTimeout(this.chimeTimer);
+      this.chimeTimer = null;
+    }
+    if (this.cricketTimer !== null) {
+      window.clearTimeout(this.cricketTimer);
+      this.cricketTimer = null;
+    }
+    if (this.trainBeatTimer !== null) {
+      window.clearTimeout(this.trainBeatTimer);
+      this.trainBeatTimer = null;
+    }
+    if (this.birdTimer !== null) {
+      window.clearTimeout(this.birdTimer);
+      this.birdTimer = null;
+    }
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const dur = Math.max(0.05, durationSec);
+    const curMaster = Math.max(0.0001, this.masterGain.gain.value);
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setValueAtTime(curMaster, now);
+    this.masterGain.gain.linearRampToValueAtTime(0.0001, now + dur);
+
+    if (this.delayWet) {
+      const curWet = Math.max(0.0001, this.delayWet.gain.value);
+      this.delayWet.gain.cancelScheduledValues(now);
+      this.delayWet.gain.setValueAtTime(curWet, now);
+      this.delayWet.gain.linearRampToValueAtTime(0.0001, now + dur);
+    }
   }
 
   /**

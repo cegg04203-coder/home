@@ -472,3 +472,141 @@ export function pickLocalWyrQuestions(
 export function getWyrQuestionById(id: string): WyrQuestion {
   return WYR_QUESTIONS.find((q) => q.id === id) ?? WYR_QUESTIONS[0];
 }
+
+export interface WyrHistoryEntry {
+  promptZh: string;
+  aZh?: string;
+  bZh?: string;
+}
+
+const WYR_HISTORY_STORAGE_KEY = 'villia_wyr_recent_history_v1';
+const WYR_HISTORY_MAX = 60;
+
+export function getBuiltInWyrEntries(): WyrHistoryEntry[] {
+  return WYR_QUESTIONS.map((q) => ({
+    promptZh: q.promptZh,
+    aZh: q.aZh,
+    bZh: q.bZh,
+  }));
+}
+
+export function loadWyrRecentHistory(): WyrHistoryEntry[] {
+  try {
+    const raw = window.localStorage.getItem(WYR_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const out: WyrHistoryEntry[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Partial<WyrHistoryEntry>;
+      const promptZh = typeof obj.promptZh === 'string' ? obj.promptZh.trim() : '';
+      if (!promptZh) continue;
+      out.push({
+        promptZh,
+        aZh: typeof obj.aZh === 'string' ? obj.aZh.trim() : undefined,
+        bZh: typeof obj.bZh === 'string' ? obj.bZh.trim() : undefined,
+      });
+    }
+    return out.slice(-WYR_HISTORY_MAX);
+  } catch {
+    return [];
+  }
+}
+
+export function saveWyrRecentHistory(entries: WyrHistoryEntry[]): void {
+  try {
+    const deduped: WyrHistoryEntry[] = [];
+    const seen = new Set<string>();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      const key = e.promptZh.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      deduped.unshift({
+        promptZh: e.promptZh.trim(),
+        aZh: e.aZh?.trim() || undefined,
+        bZh: e.bZh?.trim() || undefined,
+      });
+      if (deduped.length >= WYR_HISTORY_MAX) break;
+    }
+    window.localStorage.setItem(WYR_HISTORY_STORAGE_KEY, JSON.stringify(deduped));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function normalizeWyrText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
+    .replace(/(如果|你更|你会|哪一个|二选一|只能|的话|还是|更想|更喜欢|选哪个|怎么选|你会选|更倾向|哪种)/g, '');
+}
+
+function getBigrams(str: string): Set<string> {
+  const out = new Set<string>();
+  if (str.length < 2) {
+    if (str.length === 1) out.add(str);
+    return out;
+  }
+  for (let i = 0; i < str.length - 1; i++) {
+    out.add(str.slice(i, i + 2));
+  }
+  return out;
+}
+
+function bigramDice(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const ba = getBigrams(a);
+  const bb = getBigrams(b);
+  if (ba.size === 0 || bb.size === 0) return 0;
+  let inter = 0;
+  for (const g of ba) {
+    if (bb.has(g)) inter++;
+  }
+  return (2 * inter) / (ba.size + bb.size);
+}
+
+function isTextCollision(a: string, b: string, diceThreshold: number): boolean {
+  const na = normalizeWyrText(a);
+  const nb = normalizeWyrText(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length >= 4 && nb.length >= 4 && (na.includes(nb) || nb.includes(na))) {
+    return true;
+  }
+  return bigramDice(na, nb) >= diceThreshold;
+}
+
+/**
+ * Local deduplication check combining exact match, normalized containment,
+ * and bigram Dice similarity across both prompts and option pairs.
+ */
+export function isWyrDuplicateOrSimilar(
+  candidate: WyrHistoryEntry,
+  excluded: WyrHistoryEntry[]
+): boolean {
+  const candPromptRaw = candidate.promptZh.trim().toLowerCase();
+  const candA = candidate.aZh ?? '';
+  const candB = candidate.bZh ?? '';
+  const candOptsCombined = `${candA}${candB}`;
+
+  for (const ex of excluded) {
+    const exPromptRaw = ex.promptZh.trim().toLowerCase();
+    if (candPromptRaw && exPromptRaw && candPromptRaw === exPromptRaw) return true;
+    if (isTextCollision(candidate.promptZh, ex.promptZh, 0.48)) return true;
+
+    const exA = ex.aZh ?? '';
+    const exB = ex.bZh ?? '';
+    if (candA && candB && exA && exB) {
+      if (isTextCollision(candOptsCombined, `${exA}${exB}`, 0.42)) return true;
+      const sameOrder =
+        isTextCollision(candA, exA, 0.54) && isTextCollision(candB, exB, 0.54);
+      const swapOrder =
+        isTextCollision(candA, exB, 0.54) && isTextCollision(candB, exA, 0.54);
+      if (sameOrder || swapOrder) return true;
+    }
+  }
+  return false;
+}

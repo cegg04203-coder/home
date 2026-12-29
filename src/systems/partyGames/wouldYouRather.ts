@@ -9,8 +9,11 @@ import {
 import type { PartyGameHooks, PartyGameMsg, PartySlot } from './types';
 import {
   getWyrQuestionById,
+  loadWyrRecentHistory,
   pickLocalWyrQuestions,
+  saveWyrRecentHistory,
   WYR_STYLES,
+  type WyrHistoryEntry,
   type WyrQuestion,
   type WyrStyleId,
 } from './wyrData';
@@ -35,7 +38,8 @@ export class WouldYouRatherGame {
   private activeQuestions: WyrQuestion[] = [];
   private questionSource: 'ai' | 'local' = 'local';
   private selectedStyle: WyrStyleId = 'random';
-  private seenPrompts = new Set<string>();
+  private recentHistory: WyrHistoryEntry[] = loadWyrRecentHistory();
+  private seenPrompts = new Set<string>(this.recentHistory.map((h) => h.promptZh));
   private isGenerating = false;
   private settingsOpen = false;
   private qIndex = 0;
@@ -100,11 +104,21 @@ export class WouldYouRatherGame {
 
   private rememberQuestions(qs: WyrQuestion[]): void {
     for (const q of qs) {
-      if (q.promptZh) this.seenPrompts.add(q.promptZh);
+      if (q.promptZh) {
+        this.seenPrompts.add(q.promptZh);
+        this.recentHistory.push({
+          promptZh: q.promptZh,
+          aZh: q.aZh,
+          bZh: q.bZh,
+        });
+      }
     }
-    // Keep session history bounded
-    if (this.seenPrompts.size > 45) {
-      const keep = Array.from(this.seenPrompts).slice(-30);
+    if (this.recentHistory.length > 60) {
+      this.recentHistory = this.recentHistory.slice(-60);
+    }
+    saveWyrRecentHistory(this.recentHistory);
+    if (this.seenPrompts.size > 60) {
+      const keep = Array.from(this.seenPrompts).slice(-60);
       this.seenPrompts = new Set(keep);
     }
   }
@@ -193,6 +207,7 @@ export class WouldYouRatherGame {
           styleLabel: styleMeta.labelZh,
           styleHint: styleMeta.hint,
           seenPrompts: Array.from(this.seenPrompts),
+          recentHistory: this.recentHistory,
           count: 5,
         });
         if (!this.isOpen) {

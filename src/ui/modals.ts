@@ -313,6 +313,7 @@ export interface FeatureModalsHooks {
   onMastermindSetSecret: (secret: number[]) => void;
   onMastermindSubmitGuess: (guess: number[]) => void;
   onMastermindNewRound: () => void;
+  onMastermindRaceDraftChange?: (draft: Array<number | null>) => void;
   onPlayMastermindPegClick?: (pitchShift?: number) => void;
   getPigletState: () => PigletState;
   onPigletRename: (name: string) => void;
@@ -401,6 +402,9 @@ export class VillaFeatureModals {
   private mastermindHistorySig = '';
   private mastermindRenderedCount = 0;
   private mastermindRenderedRoundKey = '';
+  private mastermindSpectateView = false;
+  private mastermindSpectateRoundKey = '';
+  private mastermindSpectateManual = false;
   private selectedOrnament: TreeOrnamentId | null = 'red_ball';
   private selectedTreeSlot: number | null = 0;
   private treeCollabSlot: { slotIdx: number; byName: string; until: number } | null = null;
@@ -1689,8 +1693,29 @@ export class VillaFeatureModals {
     const myRace = isRace ? state.raceProgress?.[mySlot] : undefined;
     const partnerRace = isRace ? state.raceProgress?.[partnerSlot] : undefined;
 
-    const activeGuesses = isRace ? myRace?.guesses ?? [] : state.guesses;
     const myFinished = isRace ? Boolean(myRace?.finished) : state.phase === 'won' || state.phase === 'lost';
+    const baseRoundKey = `${state.mode}:${state.round}`;
+    if (baseRoundKey !== this.mastermindSpectateRoundKey) {
+      this.mastermindSpectateRoundKey = baseRoundKey;
+      this.mastermindSpectateView = false;
+      this.mastermindSpectateManual = false;
+    }
+
+    const canSpectatePartner = isRace && myFinished && connected;
+    if (canSpectatePartner && !this.mastermindSpectateManual && !partnerRace?.finished) {
+      this.mastermindSpectateView = true;
+    }
+    const spectatingPartner = canSpectatePartner && this.mastermindSpectateView;
+    const activeGuesses = isRace
+      ? spectatingPartner
+        ? partnerRace?.guesses ?? []
+        : myRace?.guesses ?? []
+      : state.guesses;
+    const partnerRemainSteps = Math.max(0, state.maxAttempts - (partnerRace?.guesses?.length ?? partnerRace?.steps ?? 0));
+    const partnerLiveDraft: Array<number | null> =
+      Array.isArray(partnerRace?.currentDraft) && partnerRace.currentDraft.length === 4
+        ? partnerRace.currentDraft
+        : [null, null, null, null];
     const isSetter =
       state.mode === 'versus' &&
       (localRole === 'solo' || localRole === state.setterRole);
@@ -1734,6 +1759,12 @@ export class VillaFeatureModals {
       isRace && state.startedAt
         ? myRace?.finished
           ? myRace.elapsedMs
+          : Date.now() - state.startedAt
+        : 0;
+    const partnerElapsedNow =
+      isRace && state.startedAt
+        ? partnerRace?.finished
+          ? partnerRace.elapsedMs
           : Date.now() - state.startedAt
         : 0;
 
@@ -1870,6 +1901,52 @@ export class VillaFeatureModals {
               </div>
               <button type="button" class="btn-primary" id="mm-new-round">🔄 再来一局竞速</button>
             </div>
+            ${
+              canSpectatePartner
+                ? `
+              <div class="mm-spectate-tabs">
+                <button type="button" class="mm-spectate-tab ${spectatingPartner ? 'active' : ''}" data-mm-spectate="partner">
+                  ${!partnerRace?.finished ? '<span class="mm-live-dot"></span>' : '👀'}
+                  实时观战 ${this.escape(partnerName)}（${partnerRace?.finished ? (partnerRace.won ? '已破译' : '8步结束') : `剩 ${partnerRemainSteps} 步`}）
+                </button>
+                <button type="button" class="mm-spectate-tab ${!spectatingPartner ? 'active' : ''}" data-mm-spectate="mine">
+                  📜 我的记录（${myRace?.steps ?? 0}/${state.maxAttempts} 步）
+                </button>
+              </div>
+            `
+                : ''
+            }
+          `
+              : ''
+          }
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        spectatingPartner
+          ? `
+        <div class="mm-spectate-live-box">
+          <div class="mm-spectate-live-head">
+            <span class="mm-spectate-title">
+              ${!partnerRace?.finished ? '<span class="mm-live-dot"></span>' : '🏁'}
+              <strong>${this.escape(partnerName)}</strong> ${partnerRace?.finished ? (partnerRace.won ? '已完成破译！' : '已用完 8 步机会') : '正在实时推理破译中…'}
+            </span>
+            <span class="mm-spectate-meta">
+              ⏱️ <strong id="mm-partner-race-timer">${this.formatRaceMs(partnerElapsedNow)}</strong>
+              · 剩余 <strong>${partnerRemainSteps}</strong> / ${state.maxAttempts} 步
+            </span>
+          </div>
+          ${
+            !partnerRace?.finished
+              ? `
+            <div class="mm-spectate-draft-row">
+              <span class="mm-spectate-draft-lbl">当前配对序列：</span>
+              <div class="mm-history-pegs">
+                ${partnerLiveDraft.map((c) => renderPeg(c)).join('')}
+              </div>
+            </div>
           `
               : ''
           }
@@ -1946,9 +2023,12 @@ export class VillaFeatureModals {
     `;
 
     // Update history title & incrementally sync #mm-history-list WITHOUT remounting or resetting scrollTop
-    titleEl.textContent = `📜 ${isRace ? '我的竞速推理记录' : '历史推理记录'}（共 ${activeGuesses.length} / ${state.maxAttempts} 步${isRace ? ' · 仅自己可见' : ' · 双端同步'}）`;
+    titleEl.textContent = spectatingPartner
+      ? `👀 实时观战 · ${partnerName} 的推理记录（${activeGuesses.length} / ${state.maxAttempts} 步 · 剩余 ${partnerRemainSteps} 步）`
+      : `📜 ${isRace ? '我的竞速推理记录' : '历史推理记录'}（共 ${activeGuesses.length} / ${state.maxAttempts} 步${isRace ? ' · 仅自己可见' : ' · 双端同步'}）`;
 
-    const roundKey = `${state.mode}:${state.round}:${mySlot}:${state.maxAttempts}`;
+    const viewKey = spectatingPartner ? 'spectate' : 'mine';
+    const roundKey = `${state.mode}:${state.round}:${mySlot}:${state.maxAttempts}:${viewKey}`;
     const histSig = `${roundKey}:${activeGuesses.length}:${activeGuesses
       .map((g) => `${g.createdAt}_${g.guess.join('')}_${g.exact}_${g.misplaced}`)
       .join('|')}`;
@@ -1968,7 +2048,11 @@ export class VillaFeatureModals {
       } else {
         listEl.innerHTML =
           activeGuesses.length === 0
-            ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！</div>'
+            ? `<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">${
+                spectatingPartner
+                  ? `👀 ${this.escape(partnerName)} 正在思考第一步颜色组合，提交后会实时出现在这里…`
+                  : '还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！'
+              }</div>`
             : activeGuesses.map((g, idx) => renderHistoryRow(g, idx)).join('');
       }
       this.mastermindRenderedRoundKey = roundKey;
@@ -1982,19 +2066,38 @@ export class VillaFeatureModals {
       listEl.scrollTop = prevListScrollTop;
     }
 
-    if (isRace && state.startedAt && !myFinished) {
+    const needLiveClock =
+      isRace &&
+      Boolean(state.startedAt) &&
+      (!myFinished || (spectatingPartner && !partnerRace?.finished));
+    if (needLiveClock && state.startedAt) {
       const startMs = state.startedAt;
       this.mastermindRaceTimer = window.setInterval(() => {
         if (this.currentModal !== 'mastermind') {
           this.clearMastermindRaceTimer();
           return;
         }
-        const timerEl = this.card.querySelector('#mm-race-timer');
-        if (timerEl) {
-          timerEl.textContent = this.formatRaceMs(Date.now() - startMs);
+        const elapsedText = this.formatRaceMs(Date.now() - startMs);
+        if (!myFinished) {
+          const timerEl = this.card.querySelector('#mm-race-timer');
+          if (timerEl) timerEl.textContent = elapsedText;
+        }
+        if (spectatingPartner && !partnerRace?.finished) {
+          const partnerTimerEl = this.card.querySelector('#mm-partner-race-timer');
+          if (partnerTimerEl) partnerTimerEl.textContent = elapsedText;
         }
       }, 100);
     }
+
+    topEl.querySelectorAll<HTMLButtonElement>('[data-mm-spectate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const wantPartner = btn.dataset.mmSpectate === 'partner';
+        this.mastermindSpectateManual = true;
+        this.mastermindSpectateView = wantPartner;
+        this.hooks.onPlayMastermindPegClick?.(wantPartner ? 2 : 0);
+        this.syncMastermindContent();
+      });
+    });
 
     topEl.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2017,6 +2120,9 @@ export class VillaFeatureModals {
         if (emptyIdx === -1) return;
         targetArr[emptyIdx] = colorId;
         this.hooks.onPlayMastermindPegClick?.(emptyIdx);
+        if (isRace && state.phase === 'playing') {
+          this.hooks.onMastermindRaceDraftChange?.([...this.mastermindDraft]);
+        }
         this.syncMastermindContent();
       });
     });
@@ -2028,6 +2134,9 @@ export class VillaFeatureModals {
           state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
         targetArr[slotIdx] = null;
         this.hooks.onPlayMastermindPegClick?.(-1);
+        if (isRace && state.phase === 'playing') {
+          this.hooks.onMastermindRaceDraftChange?.([...this.mastermindDraft]);
+        }
         this.syncMastermindContent();
       });
     });
@@ -2039,6 +2148,9 @@ export class VillaFeatureModals {
         this.mastermindDraft = [null, null, null, null];
       }
       this.hooks.onPlayMastermindPegClick?.(-2);
+      if (isRace && state.phase === 'playing') {
+        this.hooks.onMastermindRaceDraftChange?.([...this.mastermindDraft]);
+      }
       this.syncMastermindContent();
     });
 
@@ -2774,9 +2886,11 @@ export class VillaFeatureModals {
       const { luckBoost: curLuck, fishRecords: curRecords } = this.hooks.getLakeState();
       const mergedRecs = mergeFishRecords(curRecords, loadLocalFishDex());
       const curPity = loadFishPityCount();
+      const appearance = this.hooks.getPlayerAppearance();
       const rolled = rollFishingCatch('deep', env.timeOfDay, env.weather, curLuck, {
         unlockedRecords: mergedRecs,
         pityCount: curPity,
+        character: appearance.character,
       });
       saveFishPityCount(rolled.nextPityCount);
 

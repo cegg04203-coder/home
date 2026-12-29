@@ -89,8 +89,8 @@ export class MemoryTabletopView {
 
     this.lounge.topActionsEl.innerHTML = `
       <select id="mem-tt-theme" class="tl-glass-select" title="主题卡组">
-        <option value="chinese_culture">🏮 中国文化（10对）</option>
-        <option value="indonesian_culture">🌺 印尼文化（10对）</option>
+        <option value="chinese_culture">🏮 中国文化</option>
+        <option value="indonesian_culture">🌺 印尼文化</option>
         <option value="bakery">🍰 烘焙下午茶</option>
         <option value="pets">🐱 萌宠小动物</option>
         <option value="botanical">🌿 森系植物</option>
@@ -101,7 +101,7 @@ export class MemoryTabletopView {
       <select id="mem-tt-grid" class="tl-glass-select" title="棋盘规格">
         <option value="4x6">4×6</option>
         <option value="5x6" selected>5×6</option>
-        <option value="6x6">6×6</option>
+        <option value="6x6">6×6 (36张)</option>
       </select>
       <select id="mem-tt-mode" class="tl-glass-select" title="回合规则">
         <option value="bonus_turn">✨ 连翻</option>
@@ -257,12 +257,19 @@ export class MemoryTabletopView {
     const cols = isPortrait ? Math.min(a, b) : Math.max(a, b);
     const rows = isPortrait ? Math.max(a, b) : Math.min(a, b);
 
-    const gap = availW < 340 || availH < 340 ? 4 : availW < 540 || availH < 440 ? 5 : 7;
+    const gap =
+      total >= 36 && (availW < 420 || availH < 440)
+        ? 3
+        : availW < 340 || availH < 340
+          ? 4
+          : availW < 540 || availH < 440
+            ? 5
+            : 7;
     const maxW = (availW - gap * (cols - 1)) / cols;
     const maxH = (availH - gap * (rows - 1)) / rows;
     // Slight safety factor for subtle 3D perspective on desktop
     const tiltFactor = window.innerWidth <= 640 ? 0.99 : 0.96;
-    const cardSize = Math.floor(Math.max(24, Math.min(maxW * tiltFactor, maxH * tiltFactor, 108)));
+    const cardSize = Math.floor(Math.max(22, Math.min(maxW * tiltFactor, maxH * tiltFactor, 108)));
 
     this.boardEl.style.setProperty('--mem-cols', String(cols));
     this.boardEl.style.setProperty('--mem-rows', String(rows));

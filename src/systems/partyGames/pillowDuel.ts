@@ -309,6 +309,7 @@ interface Fighter {
   guardRechargeDelay: number;
   springShieldTimer: number;
   blindTimer: number;
+  tookDamageThisRound: boolean;
   loadout: PillowLoadout;
   stats: ComputedFighterStats;
 }
@@ -387,7 +388,8 @@ interface FeatherParticle {
     | 'pixel_sq'
     | 'crumb'
     | 'shockwave'
-    | 'afterimage';
+    | 'afterimage'
+    | 'confetti';
   w?: number;
   h?: number;
 }
@@ -595,6 +597,7 @@ function makeFighter(
     guardRechargeDelay: 0,
     springShieldTimer: 0,
     blindTimer: 0,
+    tookDamageThisRound: false,
     loadout: safeLoadout,
     stats,
   };
@@ -632,6 +635,7 @@ export class PillowDuelGame {
   private roundTagEl: HTMLDivElement;
 
   private centerBannerEl: HTMLDivElement;
+  private perfectBadgeEl: HTMLDivElement;
   private lobbyCardEl: HTMLDivElement;
 
   private btnLeft: HTMLButtonElement;
@@ -683,6 +687,9 @@ export class PillowDuelGame {
   private specialBannerText = '';
   private specialBannerTimer = 0;
   private elapsedSec = 0;
+  private roundWinnerPerfect = false;
+  private lastRoundWinnerSlot: PartySlot | 'draw' | null = null;
+  private celebrationEmitAccum = 0;
 
   // Skin, Ultimate & 10pt Loadout selection state
   private localPillowSkin: PillowSkinId = loadSavedPillowSkin();
@@ -811,6 +818,11 @@ export class PillowDuelGame {
 
           <!-- Center Announcement Banner -->
           <div class="pd-center-banner hidden" id="pd-center-banner"></div>
+          <div class="pd-perfect-badge hidden" id="pd-perfect-badge" aria-live="polite">
+            <span class="pd-perfect-stars">✦ ★ ✦</span>
+            <span class="pd-perfect-main">PERFECT!</span>
+            <span class="pd-perfect-sub">${tx('无伤完胜', 'MENANG SEMPURNA')}</span>
+          </div>
 
           <!-- Lobby / Result Modal Card -->
           <div class="pd-lobby-card" id="pd-lobby-card"></div>
@@ -903,6 +915,7 @@ export class PillowDuelGame {
     this.timerEl = this.overlay.querySelector('#pd-timer')!;
     this.roundTagEl = this.overlay.querySelector('#pd-round-tag')!;
     this.centerBannerEl = this.overlay.querySelector('#pd-center-banner')!;
+    this.perfectBadgeEl = this.overlay.querySelector('#pd-perfect-badge')!;
     this.lobbyCardEl = this.overlay.querySelector('#pd-lobby-card')!;
 
     this.btnLeft = this.overlay.querySelector('#pd-btn-left')!;
@@ -2587,6 +2600,10 @@ export class PillowDuelGame {
     this.seenHitIds.clear();
     this.hitStopMs = 0;
     this.shakeAmp = 0;
+    this.roundWinnerPerfect = false;
+    this.lastRoundWinnerSlot = null;
+    this.celebrationEmitAccum = 0;
+    this.perfectBadgeEl.classList.add('hidden');
     this.nextItemSpawnIn = 12 + Math.random() * 3;
     this.lobbyCardEl.classList.add('hidden');
 
@@ -2641,6 +2658,7 @@ export class PillowDuelGame {
       f.airJumpsLeft = 1;
       f.hpSyncLockUntilMs = 0;
       f.specialWarnPlayed = false;
+      f.tookDamageThisRound = false;
     };
     resetFighter(this.hostFighter);
     resetFighter(this.guestFighter);
@@ -2670,28 +2688,49 @@ export class PillowDuelGame {
     }
   }
 
-  private finishRound(winnerSlot: PartySlot | 'draw', reason: 'ko' | 'timeout', broadcast = true): void {
+  private finishRound(
+    winnerSlot: PartySlot | 'draw',
+    reason: 'ko' | 'timeout',
+    broadcast = true,
+    remotePerfect?: boolean
+  ): void {
     if (this.phase !== 'fighting') return;
     this.phase = 'round_over';
-    this.phaseTimer = 2.4;
 
     if (winnerSlot === 'host') this.wins.host += 1;
     else if (winnerSlot === 'guest') this.wins.guest += 1;
 
-    if (winnerSlot === 'host') {
-      this.hostFighter.state = 'win';
-      this.hostFighter.stateTime = 0;
-      if (this.guestFighter.hp <= 0 || reason === 'ko') {
-        this.guestFighter.state = 'ko';
-        this.guestFighter.stateTime = 0;
-      }
-    } else if (winnerSlot === 'guest') {
-      this.guestFighter.state = 'win';
-      this.guestFighter.stateTime = 0;
-      if (this.hostFighter.hp <= 0 || reason === 'ko') {
-        this.hostFighter.state = 'ko';
-        this.hostFighter.stateTime = 0;
-      }
+    const winnerFighter =
+      winnerSlot === 'host'
+        ? this.hostFighter
+        : winnerSlot === 'guest'
+          ? this.guestFighter
+          : null;
+    const loserFighter =
+      winnerSlot === 'host'
+        ? this.guestFighter
+        : winnerSlot === 'guest'
+          ? this.hostFighter
+          : null;
+
+    const isPerfect =
+      winnerFighter !== null &&
+      (remotePerfect !== undefined
+        ? remotePerfect
+        : winnerFighter.hp >= winnerFighter.stats.maxHp && !winnerFighter.tookDamageThisRound);
+
+    this.roundWinnerPerfect = isPerfect;
+    this.lastRoundWinnerSlot = winnerSlot;
+    this.celebrationEmitAccum = 0;
+    this.phaseTimer = isPerfect ? 2.95 : 2.5;
+
+    if (winnerFighter && loserFighter) {
+      winnerFighter.state = 'win';
+      winnerFighter.stateTime = 0;
+      winnerFighter.vx = 0;
+      loserFighter.state = 'ko';
+      loserFighter.stateTime = 0;
+      loserFighter.vx = 0;
     }
 
     const matchWinner: PartySlot | 'draw' | null =
@@ -2710,13 +2749,25 @@ export class PillowDuelGame {
     if (reason === 'ko') {
       this.hooks.onPlayPillowKo?.();
     }
-    this.spawnFeathers(ARENA_W * 0.5, 160, 26, true);
+    if (winnerFighter) {
+      this.spawnVictoryCelebration(winnerFighter, isPerfect);
+    } else {
+      this.spawnFeathers(ARENA_W * 0.5, 160, 26, true);
+    }
+
+    if (isPerfect) {
+      this.hooks.onPlayPillowPerfect?.();
+      this.showPerfectBadge(2.55);
+      this.shakeAmp = Math.max(this.shakeAmp, 6);
+    } else {
+      this.perfectBadgeEl.classList.add('hidden');
+    }
 
     if (winnerSlot === 'draw') {
       this.showBanner(PARTY_TEXT.pdRoundDraw(), 2.0);
     } else {
       const wName = winnerSlot === 'host' ? this.hostFighter.name : this.guestFighter.name;
-      this.showBanner(PARTY_TEXT.pdRoundWin(wName), 2.0);
+      this.showBanner(PARTY_TEXT.pdRoundWin(wName), isPerfect ? 2.45 : 2.1);
     }
 
     this.hostFighter.miniThrowCooldown = 0;
@@ -2759,6 +2810,7 @@ export class PillowDuelGame {
         winsGuest: this.wins.guest,
         matchWinner,
         reason,
+        perfect: isPerfect,
       });
     }
 
@@ -2766,7 +2818,7 @@ export class PillowDuelGame {
       this.scheduleTimer(() => {
         if (!this.isOpen || this.phase !== 'round_over') return;
         this.enterMatchOver(matchWinner);
-      }, 2100);
+      }, isPerfect ? 2650 : 2150);
     }
   }
 
@@ -2803,6 +2855,96 @@ export class PillowDuelGame {
         this.centerBannerEl.classList.add('hidden');
       }
     }, Math.round(sec * 1000));
+  }
+
+  private showPerfectBadge(sec: number): void {
+    this.perfectBadgeEl.classList.remove('hidden');
+    this.perfectBadgeEl.classList.remove('pop');
+    void this.perfectBadgeEl.offsetWidth;
+    this.perfectBadgeEl.classList.add('pop');
+    this.scheduleTimer(() => {
+      this.perfectBadgeEl.classList.add('hidden');
+      this.perfectBadgeEl.classList.remove('pop');
+    }, Math.round(sec * 1000));
+  }
+
+  private spawnVictoryCelebration(winner: Fighter, isPerfect: boolean): void {
+    const cx = winner.x;
+    const cy = winner.y - 68;
+    const confettiPalette = ['#ff6b8b', '#ffd166', '#66d9ef', '#9be564', '#c78dff', '#ff9f5a'];
+
+    const ribbonCount = isPerfect ? 32 : 22;
+    for (let i = 0; i < ribbonCount; i++) {
+      const ang = -Math.PI * 0.95 + Math.random() * Math.PI * 0.9;
+      const spd = (isPerfect ? 180 : 140) + Math.random() * 220;
+      this.particles.push({
+        x: cx + (Math.random() - 0.5) * 44,
+        y: cy + (Math.random() - 0.5) * 28,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (isPerfect ? 150 : 110),
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 11,
+        swayPhase: Math.random() * Math.PI * 2,
+        life: 0,
+        maxLife: 1.45 + Math.random() * 0.9,
+        size: 7 + Math.random() * 5,
+        color: isPerfect && i % 3 === 0 ? '#ffe066' : confettiPalette[i % confettiPalette.length],
+        kind: 'confetti',
+      });
+    }
+
+    this.spawnFeathers(cx, cy - 10, isPerfect ? 22 : 18, true);
+    this.spawnFeathers(ARENA_W * 0.5, 130, 14, false);
+
+    if (isPerfect) {
+      const goldPalette = ['#fff2a6', '#ffd644', '#ffba26', '#fff9d6', '#ffb703'];
+      for (let i = 0; i < 36; i++) {
+        const ang = (Math.PI * 2 * i) / 36 + (Math.random() - 0.5) * 0.16;
+        const spd = 140 + Math.random() * 270;
+        this.particles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 120,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 9,
+          swayPhase: Math.random() * Math.PI * 2,
+          life: 0,
+          maxLife: 1.35 + Math.random() * 0.85,
+          size: 8.5 + Math.random() * 5.5,
+          color: goldPalette[i % goldPalette.length],
+          kind: i % 3 === 0 ? 'star' : i % 3 === 1 ? 'gold_flake' : 'feather',
+        });
+      }
+      this.particles.push({
+        x: cx,
+        y: winner.y - 44,
+        vx: 0,
+        vy: 0,
+        rot: 0,
+        vrot: 0,
+        swayPhase: 0,
+        life: 0,
+        maxLife: 0.62,
+        size: 18,
+        color: '#ffe052',
+        kind: 'ring',
+      });
+      this.particles.push({
+        x: cx,
+        y: GROUND_Y - 4,
+        vx: 0,
+        vy: 0,
+        rot: 0,
+        vrot: 0,
+        swayPhase: 0,
+        life: 0,
+        maxLife: 0.56,
+        size: 28,
+        color: '#ffd23f',
+        kind: 'shockwave',
+      });
+    }
   }
 
   private renderLobbyCard(matchWinner?: PartySlot | 'draw'): void {
@@ -3652,7 +3794,7 @@ export class PillowDuelGame {
         if (msg.gameId !== this.gameId) return;
         this.wins = { host: msg.winsHost, guest: msg.winsGuest };
         if (this.phase === 'fighting') {
-          this.finishRound(msg.winnerSlot, msg.reason, false);
+          this.finishRound(msg.winnerSlot, msg.reason, false, msg.perfect);
         }
         if (msg.matchWinner !== null && this.phase !== 'match_over') {
           this.scheduleTimer(() => {
@@ -4127,6 +4269,7 @@ export class PillowDuelGame {
         local.guardGauge = Math.max(0.25, local.guardGauge - 0.35);
         const chipDmg = Math.max(1, Math.round(msg.damage * HEAVY_CHIP_DAMAGE_RATIO));
         local.hp = Math.max(0, local.hp - chipDmg);
+        local.tookDamageThisRound = true;
         local.vx = msg.knockbackX * 0.52;
         local.hurtFlash = 0.16;
         if (local.hp <= 0) {
@@ -4359,6 +4502,44 @@ export class PillowDuelGame {
       this.phaseTimer -= dt;
       this.stepFighterPhysics(this.hostFighter, dt, false);
       this.stepFighterPhysics(this.guestFighter, dt, false);
+      const winF =
+        this.lastRoundWinnerSlot === 'host'
+          ? this.hostFighter
+          : this.lastRoundWinnerSlot === 'guest'
+            ? this.guestFighter
+            : null;
+      if (winF) {
+        this.celebrationEmitAccum += dt;
+        const interval = this.roundWinnerPerfect ? 0.14 : 0.24;
+        if (this.celebrationEmitAccum >= interval) {
+          this.celebrationEmitAccum = 0;
+          const colors = this.roundWinnerPerfect
+            ? ['#ffe052', '#fff4a8', '#ffb703', '#ffd166']
+            : ['#ff6b8b', '#ffd166', '#66d9ef', '#9be564', '#ffffff'];
+          for (let i = 0; i < (this.roundWinnerPerfect ? 4 : 2); i++) {
+            this.particles.push({
+              x: winF.x + (Math.random() - 0.5) * 86,
+              y: winF.y - 95 - Math.random() * 55,
+              vx: (Math.random() - 0.5) * 90,
+              vy: -55 - Math.random() * 85,
+              rot: Math.random() * Math.PI * 2,
+              vrot: (Math.random() - 0.5) * 10,
+              swayPhase: Math.random() * Math.PI * 2,
+              life: 0,
+              maxLife: 1.05 + Math.random() * 0.55,
+              size: 6.5 + Math.random() * 4.5,
+              color: colors[Math.floor(Math.random() * colors.length)],
+              kind: this.roundWinnerPerfect
+                ? i % 2 === 0
+                  ? 'star'
+                  : 'feather'
+                : i % 2 === 0
+                  ? 'confetti'
+                  : 'feather',
+            });
+          }
+        }
+      }
       if (this.phaseTimer <= 0 && this.wins.host < 2 && this.wins.guest < 2 && this.round < 3) {
         if (!this.isOnlineMatch() || this.getMySlot() === 'host') {
           this.beginRound(this.round + 1);
@@ -6096,6 +6277,7 @@ export class PillowDuelGame {
         def.guardGauge = Math.max(0.25, def.guardGauge - 0.35);
         const chipDmg = Math.max(1, Math.round(damage * HEAVY_CHIP_DAMAGE_RATIO));
         def.hp = Math.max(0, def.hp - chipDmg);
+        def.tookDamageThisRound = true;
         def.vx = kbX * 0.52;
         def.hurtFlash = 0.16;
         if (def.hp <= 0) {
@@ -6185,6 +6367,7 @@ export class PillowDuelGame {
     target.comboHitsTaken =
       target.state === 'hurt' || target.state === 'guard_break' ? target.comboHitsTaken + 1 : 1;
     target.hp = Math.max(0, target.hp - damage);
+    if (damage > 0) target.tookDamageThisRound = true;
     target.vx = kbX;
     target.vy = kbY;
     target.hurtFlash = 0.26;
@@ -6550,11 +6733,11 @@ export class PillowDuelGame {
   private updateParticles(dt: number): void {
     for (const p of this.particles) {
       p.life += dt;
-      if (p.kind === 'feather' || p.kind === 'petal') {
-        p.swayPhase += dt * 4.2;
-        p.vx *= Math.max(0, 1 - dt * 3.8);
-        p.vy = Math.min(72, p.vy + 220 * dt);
-        p.x += (p.vx + Math.sin(p.swayPhase) * 34) * dt;
+      if (p.kind === 'feather' || p.kind === 'petal' || p.kind === 'confetti') {
+        p.swayPhase += dt * (p.kind === 'confetti' ? 5.6 : 4.2);
+        p.vx *= Math.max(0, 1 - dt * (p.kind === 'confetti' ? 2.4 : 3.8));
+        p.vy = Math.min(p.kind === 'confetti' ? 115 : 72, p.vy + 220 * dt);
+        p.x += (p.vx + Math.sin(p.swayPhase) * (p.kind === 'confetti' ? 42 : 34)) * dt;
         p.y += p.vy * dt;
         p.rot += p.vrot * dt;
       } else if (p.kind === 'gold_flake' || p.kind === 'porcelain' || p.kind === 'crumb') {
@@ -7570,11 +7753,44 @@ export class PillowDuelGame {
       scaleY *= 1.12;
       offsetX = -f.facing * 6;
     } else if (f.state === 'ko') {
+      rot = Math.sin(this.elapsedSec * 4.5) * 0.09;
       scaleX = 1.14;
       scaleY = 0.76;
-      offsetY = 8;
+      offsetY = 10;
     } else if (f.state === 'win') {
-      offsetY = -Math.abs(Math.sin(this.elapsedSec * 7)) * 18;
+      if (this.roundWinnerPerfect) {
+        const hop = Math.abs(Math.sin(f.stateTime * 6.8));
+        const spin = Math.cos(f.stateTime * 9.6);
+        offsetY = -hop * 34;
+        scaleX *= Math.abs(spin) < 0.2 ? (spin >= 0 ? 0.2 : -0.2) : spin;
+        scaleY *= 1 + hop * 0.12 - (1 - hop) * 0.07;
+        rot = Math.sin(f.stateTime * 6.8) * 0.1;
+
+        ctx.save();
+        const pulse = 0.75 + 0.25 * Math.sin(this.elapsedSec * 9);
+        const haloR = 68 + 10 * pulse;
+        const grad = ctx.createRadialGradient(0, -56 + offsetY * 0.5, 10, 0, -56 + offsetY * 0.5, haloR);
+        grad.addColorStop(0, 'rgba(255, 245, 178, 0.72)');
+        grad.addColorStop(0.55, 'rgba(255, 206, 68, 0.34)');
+        grad.addColorStop(1, 'rgba(255, 184, 36, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, -56 + offsetY * 0.5, haloR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(255, 224, 96, ${0.5 + 0.3 * pulse})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, -4, 46 + 6 * pulse, 13, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        const hop = Math.abs(Math.sin(f.stateTime * 7.2));
+        offsetY = -hop * 20;
+        rot = Math.sin(f.stateTime * 7.2) * 0.09;
+        scaleX *= 1 - hop * 0.05 + (1 - hop) * 0.06;
+        scaleY *= 1 + hop * 0.08 - (1 - hop) * 0.06;
+      }
     }
 
     ctx.translate(offsetX, offsetY);
@@ -7761,8 +7977,6 @@ export class PillowDuelGame {
       return;
     }
 
-    if (f.state === 'ko' || f.state === 'win') return;
-
     // Calculate pillow swing transform
     let px = f.facing * 26;
     let py = -48;
@@ -7912,6 +8126,16 @@ export class PillowDuelGame {
         py = -46;
         pRot = f.facing * (0.4 - t * 0.2);
       }
+    } else if (f.state === 'win') {
+      const waveFreq = this.roundWinnerPerfect ? 13.5 : 9.8;
+      const wave = Math.sin(f.stateTime * waveFreq);
+      px = f.facing * (14 + wave * 12);
+      py = -88 - Math.abs(wave) * (this.roundWinnerPerfect ? 18 : 10);
+      pRot = wave * 0.68;
+    } else if (f.state === 'ko') {
+      px = f.facing * 26;
+      py = -10;
+      pRot = f.facing * 0.42;
     } else if (f.state === 'mini_throw') {
       if (f.stateTime < MINI_THROW_STARTUP) {
         // Pull cute small throw pillow behind shoulder during 0.18s wind-up
@@ -8382,6 +8606,11 @@ export class PillowDuelGame {
         ctx.lineWidth = 0.9;
         ctx.fillRect(-s * 0.5, -s * 0.4, s, s * 0.8);
         ctx.strokeRect(-s * 0.5, -s * 0.4, s, s * 0.8);
+      } else if (p.kind === 'confetti') {
+        const rw = p.size * 1.15;
+        const rh = Math.max(3, p.size * 0.46 * (0.45 + 0.55 * Math.abs(Math.cos(p.swayPhase * 1.8))));
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-rw * 0.5, -rh * 0.5, rw, rh);
       } else if (p.kind === 'star') {
         this.drawTinyStar(ctx, 0, 0, p.size, p.color);
       } else if (p.kind === 'puff') {

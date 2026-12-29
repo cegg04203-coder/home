@@ -161,8 +161,10 @@ export class DreamWorldController {
   private waitingPartnerConfirm = false;
   private incomingInvite: { sessionId: string; fromId: string; fromName: string } | null = null;
 
-  // Transition overlay (1.5s enter mist & morning white wake light)
+  // Transition overlay (1.5s enter mist & 1.4s three-stage eyelid wake transition)
   private portalOverlayEl!: HTMLDivElement;
+  private wakeWhisperEl!: HTMLDivElement;
+  private wakeWhisperTimer: number | null = null;
   private transitioning = false;
 
   // Dream DOM & HUD
@@ -413,9 +415,19 @@ export class DreamWorldController {
         <div class="dream-portal-stars">${starsHtml}</div>
         <div class="dream-portal-caption" id="dream-portal-caption">🌙 正在潜入云端镜湖与玻璃水母海…</div>
       </div>
-      <div class="dream-portal-wake"></div>
+      <div class="dream-portal-wake" aria-hidden="true">
+        <div class="dream-wake-glow"></div>
+        <div class="dream-wake-eyelid top"></div>
+        <div class="dream-wake-eyelid bottom"></div>
+      </div>
     `;
     document.body.appendChild(this.portalOverlayEl);
+
+    this.wakeWhisperEl = document.createElement('div');
+    this.wakeWhisperEl.id = 'dream-wake-whisper';
+    this.wakeWhisperEl.className = 'dream-wake-whisper hidden';
+    this.wakeWhisperEl.setAttribute('aria-live', 'polite');
+    document.body.appendChild(this.wakeWhisperEl);
 
     // 4. Independent 3D Dreamcore Canvas + Glassmorphism HUD Root
     this.rootEl = document.createElement('div');
@@ -649,13 +661,14 @@ export class DreamWorldController {
     };
 
     this.joyZoneEl.addEventListener('pointerdown', (e) => {
+      if (this.transitioning) return;
       e.stopPropagation();
       this.joyPointerId = e.pointerId;
       this.joyZoneEl.setPointerCapture(e.pointerId);
       updateDreamJoy(e.clientX, e.clientY);
     });
     this.joyZoneEl.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== this.joyPointerId) return;
+      if (this.transitioning || e.pointerId !== this.joyPointerId) return;
       updateDreamJoy(e.clientX, e.clientY);
     });
     const resetDreamJoy = (e: PointerEvent) => {
@@ -670,7 +683,7 @@ export class DreamWorldController {
 
     // Camera orbit, pinch-zoom & clean tap-to-interact raycast on canvas wrap
     this.canvasContainerEl.addEventListener('pointerdown', (e) => {
-      if (!this.active || this.wishModalOpen) return;
+      if (!this.active || this.wishModalOpen || this.transitioning) return;
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.pointerDownPos.set(e.pointerId, { x: e.clientX, y: e.clientY, at: performance.now() });
       if (this.activePointers.size === 1) {
@@ -1321,7 +1334,17 @@ export class DreamWorldController {
   public requestWakeUp(broadcastToPeer: boolean, wokenByName?: string): void {
     if (!this.active || this.transitioning) return;
     this.transitioning = true;
+    this.wakeBtnEl.disabled = true;
     this.closeWishPopover();
+
+    // Immediately lock joystick, keyboard & movement inputs during wake transition
+    this.keys.clear();
+    this.joyPointerId = -1;
+    this.joyVec.x = 0;
+    this.joyVec.y = 0;
+    this.joyKnobEl.style.transform = 'translate(0px, 0px)';
+    this.activePointers.clear();
+    this.dragPointerId = null;
 
     if (broadcastToPeer && this.cb.isOnlineConnected()) {
       const me = this.cb.getLocalProfile();
@@ -1333,20 +1356,66 @@ export class DreamWorldController {
       });
     }
 
-    this.audio.playWakeTransitionOut();
-    this.portalOverlayEl.className = 'dream-portal-overlay wake-fade-in';
+    // Stage 1 (0 ~ 0.45s): Smoothly fade out dream ambient audio + soft-focus dream + close eyelids
+    this.audio.fadeOutAmbient(0.45);
+    this.rootEl.classList.add('dream-waking-out');
+    this.portalOverlayEl.className = 'dream-portal-overlay';
+    void this.portalOverlayEl.offsetWidth;
+    this.portalOverlayEl.classList.add('wake-closing');
 
-    // At peak morning white light (~660ms): completely pause & tear down Dream 3D RAF loop & return to villa bed
+    // Stage 2 (0.45s): At peak eyelid closure, silently tear down dream scene & restore villa + outfit
     window.setTimeout(() => {
       this.deactivateDreamWorld3D();
+      this.rootEl.classList.remove('dream-waking-out');
       this.cb.onWakeBackToVilla(wokenByName);
-      this.portalOverlayEl.classList.add('wake-fade-out');
-    }, 660);
+      this.audio.playWakeTransitionOut();
 
+      // Stage 3 (0.45 ~ 1.4s): Gentle blink-open eyelids + blur-to-sharp focus + fading warm dawn glow
+      document.body.classList.remove('dream-villa-waking');
+      void document.body.offsetWidth;
+      document.body.classList.add('dream-villa-waking');
+
+      this.portalOverlayEl.classList.remove('wake-closing');
+      void this.portalOverlayEl.offsetWidth;
+      this.portalOverlayEl.classList.add('wake-opening');
+    }, 450);
+
+    // Subtle non-obstructive whisper near end of waking, auto-fades out after 1.5s
+    window.setTimeout(() => {
+      this.showWakeWhisper(wokenByName);
+    }, 1160);
+
+    // Complete (~1.4s): Remove overlay & unlock controls cleanly
     window.setTimeout(() => {
       this.portalOverlayEl.className = 'dream-portal-overlay hidden';
+      document.body.classList.remove('dream-villa-waking');
+      this.wakeBtnEl.disabled = false;
       this.transitioning = false;
-    }, 1340);
+    }, 1400);
+  }
+
+  private showWakeWhisper(wokenByName?: string): void {
+    if (this.wakeWhisperTimer !== null) {
+      window.clearTimeout(this.wakeWhisperTimer);
+      this.wakeWhisperTimer = null;
+    }
+    this.wakeWhisperEl.textContent = wokenByName
+      ? tx(
+          `✦ 醒来了，${wokenByName} 轻声唤你回到暖木小屋`,
+          `✦ Terbangun, ${wokenByName} membawamu kembali ke pondok kayu hangat`
+        )
+      : tx('✦ 醒来了，回到暖木小屋', '✦ Terbangun, kembali ke pondok kayu hangat');
+    this.wakeWhisperEl.className = 'dream-wake-whisper';
+    void this.wakeWhisperEl.offsetWidth;
+    this.wakeWhisperEl.classList.add('visible');
+
+    this.wakeWhisperTimer = window.setTimeout(() => {
+      this.wakeWhisperEl.classList.remove('visible');
+      this.wakeWhisperTimer = window.setTimeout(() => {
+        this.wakeWhisperEl.className = 'dream-wake-whisper hidden';
+        this.wakeWhisperTimer = null;
+      }, 480);
+    }, 1500);
   }
 
   // =========================================================================
@@ -1868,6 +1937,8 @@ export class DreamWorldController {
     this.riftWhisperBtnEl.classList.add('hidden');
     this.partnerWhisperEl.classList.add('hidden');
     this.clearTransientDreamEntities();
+    this.rootEl.classList.remove('dream-waking-out');
+    this.wakeBtnEl.disabled = false;
     this.rootEl.classList.add('hidden');
   }
 
@@ -1934,7 +2005,7 @@ export class DreamWorldController {
   // =========================================================================
 
   private triggerJump(): void {
-    if (!this.active || this.wishModalOpen) return;
+    if (!this.active || this.wishModalOpen || this.transitioning) return;
     if (this.currentRealm === 'daffodil_bay' && this.bayViewMode === 'underwater') {
       this.setDaffodilBayViewMode('roam');
       return;
@@ -2024,9 +2095,9 @@ export class DreamWorldController {
 
   private updatePhysicsAndSpirits(dt: number, nowMs: number): void {
     // 1. Local Light-Spirit horizontal movement relative to 3D camera yaw
-    let ix = this.joyVec.x;
-    let iy = this.joyVec.y;
-    if (!this.wishModalOpen) {
+    let ix = this.transitioning ? 0 : this.joyVec.x;
+    let iy = this.transitioning ? 0 : this.joyVec.y;
+    if (!this.wishModalOpen && !this.transitioning) {
       if (this.keys.has('w') || this.keys.has('arrowup')) iy -= 1;
       if (this.keys.has('s') || this.keys.has('arrowdown')) iy += 1;
       if (this.keys.has('a') || this.keys.has('arrowleft')) ix -= 1;

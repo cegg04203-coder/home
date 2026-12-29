@@ -1340,6 +1340,44 @@ export class CozyAudioEngine {
     });
   }
 
+  /** Pillow Duel: grand golden PERFECT (no-damage victory) fanfare */
+  public playPillowPerfect(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    // Ascending heroic major-9th golden chime cascade
+    const notes = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
+    notes.forEach((f, idx) => {
+      const t0 = now + idx * 0.058;
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(idx === notes.length - 1 ? 0.17 : 0.13, t0 + 0.016);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + (idx === notes.length - 1 ? 0.95 : 0.42));
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + (idx === notes.length - 1 ? 0.98 : 0.45));
+    });
+    // Warm golden harmonic shimmer tail
+    [1046.5, 1318.51, 1567.98].forEach((f) => {
+      const t0 = now + 0.32;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.075, t0 + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.05);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 1.1);
+    });
+  }
+
   public setScooterEngineActive(active: boolean, speedRatio = 0.5, boosting = false): void {
     if (!active || this.state.masterMute) {
       if (this.scooterGain && this.ctx) {

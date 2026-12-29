@@ -2065,6 +2065,103 @@ body.view-3d-active #villa-canvas {
   color: var(--wood-dark);
 }
 
+.mm-spectate-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(130, 88, 44, 0.24);
+}
+
+.mm-spectate-tab {
+  flex: 1 1 150px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(111, 72, 40, 0.28);
+  background: #fffdf8;
+  color: #5e4129;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.mm-spectate-tab.active {
+  background: linear-gradient(135deg, #3b5e4c, #284436);
+  color: #fffaf0;
+  border-color: #7cc49b;
+  box-shadow: 0 3px 10px rgba(34, 66, 49, 0.25);
+}
+
+.mm-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.75);
+  animation: mmLivePulse 1.35s ease-out infinite;
+}
+
+@keyframes mmLivePulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.75); }
+  70% { box-shadow: 0 0 0 7px rgba(255, 77, 79, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0); }
+}
+
+.mm-spectate-live-box {
+  background: linear-gradient(135deg, #eef7f1, #f6fbf7);
+  border: 1.5px solid rgba(68, 146, 78, 0.45);
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mm-spectate-live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #244732;
+}
+
+.mm-spectate-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mm-spectate-meta {
+  font-size: 12px;
+  color: #365f46;
+}
+
+.mm-spectate-draft-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(68, 146, 78, 0.24);
+}
+
+.mm-spectate-draft-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #3d634a;
+}
+
 /* === Mini Pet Piglet Care & Treasure Encyclopedia === */
 .pig-hero-card {
   display: flex;
@@ -5309,7 +5406,22 @@ textarea:focus {
   }
   .memory-board-grid.grid-6x6 {
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 4px;
+    gap: 3px;
+  }
+  .memory-board-grid.grid-6x6 .mem-card-slot {
+    max-height: calc((var(--vvh, 100dvh) - 252px) / 6.3);
+  }
+  .memory-board-grid.grid-6x6 .mem-card-face {
+    border-radius: 6px;
+    border-width: 1.5px;
+    padding: 2px;
+  }
+  .memory-board-grid.grid-6x6 .mem-card-back::before {
+    inset: 2px;
+    border-radius: 4px;
+  }
+  .memory-board-grid.grid-6x6 .mem-back-emblem {
+    font-size: 12px;
   }
   .mem-card-slot {
     max-height: calc((var(--vvh, 100dvh) - 240px) / 6.2);
@@ -10972,6 +11084,86 @@ body.window-view-active #hud-root {
   100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
 }
 
+.pd-perfect-badge {
+  position: absolute;
+  top: 25%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 9px 28px 10px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff5b8 0%, #ffd449 38%, #ff9f1c 74%, #ffe57a 100%);
+  border: 2.5px solid #fffdf2;
+  box-shadow:
+    0 0 28px rgba(255, 214, 72, 0.85),
+    0 10px 28px rgba(105, 52, 8, 0.48),
+    inset 0 2px 6px rgba(255, 255, 255, 0.72);
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.pd-perfect-badge::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  left: -45%;
+  width: 38%;
+  height: 150%;
+  background: linear-gradient(110deg, transparent, rgba(255, 255, 255, 0.78), transparent);
+  transform: skewX(-22deg);
+  animation: pdPerfectSheen 1.2s ease-in-out infinite;
+}
+
+.pd-perfect-badge.pop {
+  animation: pdPerfectPop 0.48s cubic-bezier(0.22, 1.25, 0.36, 1) forwards;
+}
+
+.pd-perfect-badge.hidden {
+  display: none !important;
+}
+
+.pd-perfect-stars {
+  font-size: 11px;
+  font-weight: 900;
+  color: #8f4700;
+  letter-spacing: 5px;
+  line-height: 1;
+}
+
+.pd-perfect-main {
+  font-size: clamp(22px, 3.6vw, 34px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #6b2d00;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85), 0 3px 10px rgba(255, 198, 42, 0.65);
+  line-height: 1.05;
+}
+
+.pd-perfect-sub {
+  font-size: clamp(11px, 1.7vw, 13.5px);
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  color: #7c3804;
+  background: rgba(255, 255, 255, 0.56);
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+@keyframes pdPerfectPop {
+  0% { transform: translate(-50%, -50%) scale(0.35) rotate(-6deg); opacity: 0; }
+  62% { transform: translate(-50%, -50%) scale(1.1) rotate(1.5deg); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes pdPerfectSheen {
+  0% { left: -45%; }
+  100% { left: 135%; }
+}
+
 /* === Lobby / Result Card === */
 .pd-lobby-card {
   position: absolute;
@@ -12798,6 +12990,26 @@ body.window-view-active #hud-root {
 
 .tl-overlay.tl-memory .mem-back-emblem {
   font-size: calc(var(--mem-card-size, 64px) * 0.36);
+}
+
+.tl-overlay.tl-memory .memory-board-grid[data-cols="6"] .mem-card-slot {
+  border-radius: 7px;
+}
+
+.tl-overlay.tl-memory .memory-board-grid[data-cols="6"] .mem-card-face {
+  border-radius: 7px;
+  border-width: 1.5px;
+  padding: 2px;
+}
+
+.tl-overlay.tl-memory .memory-board-grid[data-cols="6"] .mem-card-back::before {
+  inset: 2px;
+  border-radius: 4px;
+}
+
+.tl-overlay.tl-memory .memory-board-grid[data-cols="6"] .mem-card-face.pure-icon .mem-svg-icon {
+  width: calc(var(--mem-card-size, 48px) * 0.74);
+  height: calc(var(--mem-card-size, 48px) * 0.74);
 }
 
 .tl-overlay.tl-memory .tl-bottom-bar {
@@ -16392,9 +16604,50 @@ body.dream-mode-active #villa-3d-container {
 .dream-portal-wake {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 45%, #ffffff 0%, #fffaf2 58%, #ffefe2 100%);
+  pointer-events: none;
   opacity: 0;
-  transition: opacity 0.62s ease;
+}
+
+.dream-wake-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(255, 253, 246, 0.96) 0%, rgba(255, 241, 212, 0.88) 46%, rgba(255, 224, 178, 0.72) 100%);
+  opacity: 0;
+  will-change: opacity;
+}
+
+.dream-wake-eyelid {
+  position: absolute;
+  left: -6%;
+  right: -6%;
+  height: 62%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.dream-wake-eyelid.top {
+  top: 0;
+  transform: translateY(-106%);
+  background: linear-gradient(
+    to bottom,
+    rgba(22, 17, 30, 0.97) 0%,
+    rgba(30, 22, 36, 0.94) 68%,
+    rgba(48, 36, 46, 0.64) 86%,
+    rgba(255, 240, 214, 0) 100%
+  );
+}
+
+.dream-wake-eyelid.bottom {
+  bottom: 0;
+  transform: translateY(106%);
+  background: linear-gradient(
+    to top,
+    rgba(22, 17, 30, 0.97) 0%,
+    rgba(30, 22, 36, 0.94) 68%,
+    rgba(48, 36, 46, 0.64) 86%,
+    rgba(255, 240, 214, 0) 100%
+  );
 }
 
 .dream-portal-overlay.enter-dim .dream-portal-dim {
@@ -16412,12 +16665,137 @@ body.dream-mode-active #villa-3d-container {
   transition: opacity 0.48s ease;
 }
 
-.dream-portal-overlay.wake-fade-in .dream-portal-wake {
+/* Stage 1 (0 ~ 0.45s): Soft-focus dream + warm morning glow + eyelids gently closing */
+.dream-world-root.dream-waking-out .dream-canvas-wrap {
+  filter: blur(5px) brightness(1.09);
+  transition: filter 0.45s ease-in;
+}
+
+.dream-world-root.dream-waking-out .dream-hud {
+  opacity: 0.28;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.dream-portal-overlay.wake-closing .dream-portal-wake {
   opacity: 1;
 }
 
-.dream-portal-overlay.wake-fade-in.wake-fade-out .dream-portal-wake {
+.dream-portal-overlay.wake-closing .dream-wake-glow {
+  animation: dreamWakeGlowIn 0.45s ease-in forwards;
+}
+
+.dream-portal-overlay.wake-closing .dream-wake-eyelid.top {
+  animation: dreamEyelidCloseTop 0.45s cubic-bezier(0.45, 0.05, 0.55, 0.95) forwards;
+}
+
+.dream-portal-overlay.wake-closing .dream-wake-eyelid.bottom {
+  animation: dreamEyelidCloseBottom 0.45s cubic-bezier(0.45, 0.05, 0.55, 0.95) forwards;
+}
+
+/* Stage 3 (0.45 ~ 1.4s): Gentle blink-open eyelids + warm golden dawn fade + villa blur-to-sharp */
+.dream-portal-overlay.wake-opening {
+  pointer-events: none;
+}
+
+.dream-portal-overlay.wake-opening .dream-portal-wake {
+  opacity: 1;
+}
+
+.dream-portal-overlay.wake-opening .dream-wake-glow {
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(255, 248, 224, 0.92) 0%,
+    rgba(255, 228, 174, 0.62) 52%,
+    rgba(255, 210, 142, 0.22) 100%
+  );
+  animation: dreamWakeGlowOut 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dream-portal-overlay.wake-opening .dream-wake-eyelid.top {
+  animation: dreamEyelidOpenTop 0.95s cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+}
+
+.dream-portal-overlay.wake-opening .dream-wake-eyelid.bottom {
+  animation: dreamEyelidOpenBottom 0.95s cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+}
+
+body.dream-villa-waking #villa-canvas,
+body.dream-villa-waking #villa-3d-container {
+  animation: dreamVillaFocusIn 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: filter;
+}
+
+@keyframes dreamWakeGlowIn {
+  0% { opacity: 0; }
+  70% { opacity: 0.68; }
+  100% { opacity: 0.96; }
+}
+
+@keyframes dreamWakeGlowOut {
+  0% { opacity: 0.92; }
+  40% { opacity: 0.42; }
+  100% { opacity: 0; }
+}
+
+@keyframes dreamEyelidCloseTop {
+  0% { transform: translateY(-106%); }
+  100% { transform: translateY(-4%); }
+}
+
+@keyframes dreamEyelidCloseBottom {
+  0% { transform: translateY(106%); }
+  100% { transform: translateY(4%); }
+}
+
+@keyframes dreamEyelidOpenTop {
+  0% { transform: translateY(-4%); opacity: 1; }
+  34% { transform: translateY(-54%); opacity: 0.95; }
+  48% { transform: translateY(-34%); opacity: 0.92; }
+  100% { transform: translateY(-110%); opacity: 0; }
+}
+
+@keyframes dreamEyelidOpenBottom {
+  0% { transform: translateY(4%); opacity: 1; }
+  34% { transform: translateY(54%); opacity: 0.95; }
+  48% { transform: translateY(34%); opacity: 0.92; }
+  100% { transform: translateY(110%); opacity: 0; }
+}
+
+@keyframes dreamVillaFocusIn {
+  0% { filter: blur(6px) brightness(1.08); }
+  42% { filter: blur(2.2px) brightness(1.03); }
+  100% { filter: blur(0px) brightness(1); }
+}
+
+.dream-wake-whisper {
+  position: fixed;
+  left: 50%;
+  bottom: max(18%, 96px);
+  transform: translate(-50%, 8px);
+  z-index: 125;
+  pointer-events: none;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(46, 33, 24, 0.46);
+  border: 1px solid rgba(255, 236, 198, 0.36);
+  color: rgba(255, 247, 232, 0.92);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(6px);
   opacity: 0;
+  transition: opacity 0.46s ease, transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dream-wake-whisper.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.dream-wake-whisper.hidden {
+  display: none !important;
 }
 
 /* 4. 独立 3D 梦核画布与极简毛玻璃 HUD（彻底告别像素块感） */

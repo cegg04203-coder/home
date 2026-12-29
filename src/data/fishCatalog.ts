@@ -1,4 +1,4 @@
-import type { TimeOfDay, WeatherType } from '../types';
+import type { CharacterId, TimeOfDay, WeatherType } from '../types';
 
 export type FishRarity = 1 | 2 | 3;
 export type FishRarityTier = 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'SR' | 'SSR';
@@ -1559,9 +1559,17 @@ export function mergeFishRecords(
   return merged;
 }
 
+export type FishingHairStyle = 'short' | 'long';
+
+export function getFishingHairStyle(character?: CharacterId): FishingHairStyle {
+  return character === 'lin' ? 'long' : 'short';
+}
+
 export interface FishRollOptions {
   unlockedRecords?: Record<string, { count: number; maxCm: number }>;
   pityCount?: number;
+  character?: CharacterId;
+  hairStyle?: FishingHairStyle;
 }
 
 export type FishRollResult =
@@ -1575,13 +1583,73 @@ export type FishRollResult =
     };
 
 function pickWeighted<T>(items: Array<{ item: T; w: number }>): T {
-  const totalW = items.reduce((acc, x) => acc + x.w, 0);
+  const safeItems = items.map((x) => ({ item: x.item, w: Math.max(0, Number.isFinite(x.w) ? x.w : 0) }));
+  const totalW = safeItems.reduce((acc, x) => acc + x.w, 0);
+  if (totalW <= 0) return safeItems[safeItems.length - 1].item;
   let r = Math.random() * totalW;
-  for (const entry of items) {
+  for (const entry of safeItems) {
     r -= entry.w;
     if (r <= 0) return entry.item;
   }
-  return items[items.length - 1].item;
+  return safeItems[safeItems.length - 1].item;
+}
+
+const TIER_LUCK_BOOST_INDEX: Record<FishRarityTier, number> = {
+  E: 0,
+  D: 0,
+  C: 0.1,
+  B: 0.22,
+  A: 0.36,
+  S: 0.52,
+  SR: 0.72,
+  SSR: 0.95,
+};
+
+/**
+ * Computes strictly normalized rarity tier probabilities (sum === 1, all >= 0).
+ * When hairStyle === 'long', directly adds +2% (+0.02) to SSR probability
+ * and proportionally rescales remaining tiers to stay normalized with no overflow.
+ */
+export function computeNormalizedFishTierWeights(
+  luckBoost: number,
+  hairStyle?: FishingHairStyle,
+  tiers: readonly FishRarityTier[] = FISH_RARITY_TIERS
+): Array<{ item: FishRarityTier; w: number }> {
+  const safeLuck = Math.max(0, luckBoost);
+  const raw = tiers.map((tier) => ({
+    item: tier,
+    w: Math.max(0, FISH_TIER_WEIGHTS[tier] * (1 + safeLuck * TIER_LUCK_BOOST_INDEX[tier])),
+  }));
+  const rawSum = raw.reduce((acc, x) => acc + x.w, 0);
+  const normalized = raw.map((x) => ({
+    item: x.item,
+    w: rawSum > 0 ? x.w / rawSum : 1 / Math.max(1, raw.length),
+  }));
+
+  if (hairStyle === 'long') {
+    const ssrEntry = normalized.find((x) => x.item === 'SSR');
+    if (ssrEntry && normalized.length > 1) {
+      const prevSsr = ssrEntry.w;
+      const otherSum = Math.max(0, 1 - prevSsr);
+      const nextSsr = Math.min(0.95, prevSsr + 0.02);
+      const nextOtherSum = Math.max(0, 1 - nextSsr);
+      const scale = otherSum > 1e-9 ? nextOtherSum / otherSum : 0;
+      for (const entry of normalized) {
+        if (entry.item === 'SSR') {
+          entry.w = nextSsr;
+        } else {
+          entry.w = Math.max(0, entry.w * scale);
+        }
+      }
+    }
+  }
+
+  // Final defensive normalization pass so total is guaranteed 1.0 and non-negative
+  const finalSum = normalized.reduce((acc, x) => acc + Math.max(0, x.w), 0);
+  return normalized.map((x) => ({
+    item: x.item,
+    w: finalSum > 0 ? Math.max(0, x.w) / finalSum : 1 / Math.max(1, normalized.length),
+  }));
 }
 
 export function rollFishingCatch(
@@ -1593,6 +1661,15 @@ export function rollFishingCatch(
 ): FishRollResult {
   const unlockedRecords = options?.unlockedRecords ?? {};
   const currentPity = Math.max(0, options?.pityCount ?? 0);
+  const hairStyle: FishingHairStyle | undefined =
+    options?.hairStyle ?? (options?.character ? getFishingHairStyle(options.character) : undefined);
+
+  // Hairstyle-based uncollected new species weight multiplier:
+  // - short hair (Milo): lowered uncollected new species weight
+  // - long hair (Lin): boosted uncollected new species weight (+2% direct SSR above)
+  const newSpeciesWeightMul =
+    hairStyle === 'short' ? 0.72 : hairStyle === 'long' ? 3.4 : 2.0;
+
   const isUnlocked = (sp: FishSpecies) => (unlockedRecords[sp.id]?.count ?? 0) > 0;
 
   const isHighTier = (tier: FishRarityTier) =>
@@ -1610,22 +1687,17 @@ export function rollFishingCatch(
   };
 
   // Soft-pity trigger: after 8 consecutive casts without a new species or S+,
-  // guarantee an S / SR / SSR species prioritizing ununlocked cute UP species!
+  // guarantee an S / SR / SSR species respecting hairstyle SSR & new-species weights.
   if (currentPity >= FISH_PITY_THRESHOLD) {
-    const highPool = FISH_SPECIES.filter((sp) => isHighTier(sp.tier));
-    const ununlockedCuteHigh = highPool.filter(
-      (sp) => !isUnlocked(sp) && CUTE_UP_FISH_IDS.has(sp.id)
+    const highTiers: readonly FishRarityTier[] = ['S', 'SR', 'SSR'];
+    const chosenHighTier = pickWeighted(
+      computeNormalizedFishTierWeights(luckBoost, hairStyle, highTiers)
     );
-    const ununlockedHigh = highPool.filter((sp) => !isUnlocked(sp));
-    const targetPool =
-      ununlockedCuteHigh.length > 0
-        ? ununlockedCuteHigh
-        : ununlockedHigh.length > 0
-          ? ununlockedHigh
-          : highPool;
-    const weightedHigh = targetPool.map((sp) => {
-      let base = FISH_TIER_WEIGHTS[sp.tier];
+    const tierHighPool = FISH_SPECIES.filter((sp) => sp.tier === chosenHighTier);
+    const weightedHigh = tierHighPool.map((sp) => {
+      let base = 10;
       if (CUTE_UP_FISH_IDS.has(sp.id)) base *= 3;
+      if (!isUnlocked(sp)) base *= newSpeciesWeightMul;
       return {
         item: sp,
         w: calcSpeciesEnvWeight(sp, base),
@@ -1649,29 +1721,12 @@ export function rollFishingCatch(
     return { isBottle: true, nextPityCount: currentPity };
   }
 
-  // Stage 1: Roll rarity tier with collection-friendly boosted drop weights
-  const tierBoostIndex: Record<FishRarityTier, number> = {
-    E: 0,
-    D: 0,
-    C: 0.1,
-    B: 0.22,
-    A: 0.36,
-    S: 0.52,
-    SR: 0.72,
-    SSR: 0.95,
-  };
-
-  const weightedTiers = FISH_RARITY_TIERS.map((tier) => {
-    let w = FISH_TIER_WEIGHTS[tier];
-    if (luckBoost > 0) {
-      w *= 1 + luckBoost * tierBoostIndex[tier];
-    }
-    return { item: tier, w };
-  });
+  // Stage 1: Roll rarity tier with normalized probabilities (+2% direct SSR for long hair)
+  const weightedTiers = computeNormalizedFishTierWeights(luckBoost, hairStyle);
   const chosenTier = pickWeighted(weightedTiers);
 
-  // Stage 2: Roll species inside chosenTier with UP-pool 3x for new cute species
-  // and 2x for ununlocked species (up to 6x for ununlocked cute species!)
+  // Stage 2: Roll species inside chosenTier with UP-pool 3x for cute species
+  // and hairstyle-tuned weight multiplier for uncollected new species
   const tierSpecies = FISH_SPECIES.filter((sp) => sp.tier === chosenTier);
   const weightedSpecies = tierSpecies.map((sp) => {
     let w = calcSpeciesEnvWeight(sp, 10);
@@ -1679,7 +1734,7 @@ export function rollFishingCatch(
       w *= 3;
     }
     if (!isUnlocked(sp)) {
-      w *= 2;
+      w *= newSpeciesWeightMul;
     }
     return { item: sp, w };
   });

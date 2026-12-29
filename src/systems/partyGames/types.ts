@@ -569,6 +569,7 @@ export type PartyGameMsg =
       winsGuest: number;
       matchWinner: PartySlot | 'draw' | null;
       reason: 'ko' | 'timeout';
+      perfect?: boolean;
     }
   | {
       game: 'pillowduel';
@@ -938,6 +939,7 @@ export interface PartyGameHooks {
   onPlayPillowPickup?: () => void;
   onPlayPillowKo?: () => void;
   onPlayPillowSpecial?: () => void;
+  onPlayPillowPerfect?: () => void;
   onSetScooterEngine?: (active: boolean, speedRatio?: number, boosting?: boolean) => void;
   onPlayCelebration: () => void;
   onCelebrationBurst: () => void;

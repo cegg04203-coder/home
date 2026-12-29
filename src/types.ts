@@ -359,6 +359,8 @@ export interface MastermindRaceEntry {
   elapsedMs: number;
   guesses: MastermindGuess[];
   finishedAt?: number;
+  /** Real-time in-progress 4-color draft synced for finished opponent spectating */
+  currentDraft?: Array<number | null>;
 }
 
 export interface MastermindState {
