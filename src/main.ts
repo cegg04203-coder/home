@@ -158,6 +158,8 @@ class VillaApp {
   private nearestFurniture: FurnitureInstance | null = null;
   private followingPartner = false;
   private toastTimer: number | null = null;
+  private pendingSnapshotToast = true;
+  private lastSnapshotToastAt = 0;
   private lastCatPetActionAt = 0;
   private lastPigPetActionAt = 0;
   private lakeLuckBoost = 0;
@@ -336,6 +338,7 @@ class VillaApp {
       },
       onPeerConnected: (role, isReconnect, silent) => {
         if (!silent) {
+          this.pendingSnapshotToast = true;
           this.audio.playCelebration();
         }
         if (!this.hideSeek?.suppressLocalBroadcast()) {
@@ -366,6 +369,7 @@ class VillaApp {
         this.miniGames?.refresh();
       },
       onPeerDisconnected: () => {
+        this.pendingSnapshotToast = true;
         this.hideSeek?.onPeerDisconnected();
         this.dreamWorld?.handlePeerDisconnected();
         this.wordSync?.refreshConnectionState();
@@ -535,6 +539,61 @@ class VillaApp {
     }
   }
 
+  private hasSubstantiveSnapshotDiff(prev: WorldSyncState, next: WorldSyncState): boolean {
+    if (
+      prev.timeOfDay !== next.timeOfDay ||
+      prev.autoTimeOfDay !== next.autoTimeOfDay ||
+      prev.weather !== next.weather ||
+      prev.christmasMode !== next.christmasMode
+    ) {
+      return true;
+    }
+    if (
+      prev.notes.length !== next.notes.length ||
+      prev.notes[0]?.id !== next.notes[0]?.id ||
+      prev.calendarEvents.length !== next.calendarEvents.length ||
+      prev.calendarEvents[0]?.id !== next.calendarEvents[0]?.id
+    ) {
+      return true;
+    }
+    if (
+      prev.tableItems.length !== next.tableItems.length ||
+      prev.picnicItems.length !== next.picnicItems.length
+    ) {
+      return true;
+    }
+    if (
+      prev.memory.phase !== next.memory.phase ||
+      prev.memory.round !== next.memory.round ||
+      prev.memory.theme !== next.memory.theme
+    ) {
+      return true;
+    }
+    if (
+      prev.mastermind.mode !== next.mastermind.mode ||
+      prev.mastermind.round !== next.mastermind.round ||
+      prev.mastermind.phase !== next.mastermind.phase
+    ) {
+      return true;
+    }
+    if (
+      prev.turtleSoup.puzzleId !== next.turtleSoup.puzzleId ||
+      prev.turtleSoup.round !== next.turtleSoup.round ||
+      prev.turtleSoup.truthRevealed !== next.turtleSoup.truthRevealed
+    ) {
+      return true;
+    }
+    if (
+      prev.gomoku.winner !== next.gomoku.winner ||
+      prev.gomoku.lastMove !== next.gomoku.lastMove ||
+      prev.pictionary.phase !== next.pictionary.phase ||
+      prev.pictionary.round !== next.pictionary.round
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   private handlePacket(packet: NetPacket): void {
     switch (packet.type) {
       case 'HELLO':
@@ -586,6 +645,26 @@ class VillaApp {
         break;
       }
       case 'WORLD_SNAPSHOT': {
+        const prevWorld = this.world;
+        const incomingMm = packet.world.mastermind ?? this.world.mastermind;
+        let mergedMastermind = incomingMm;
+        if (
+          incomingMm.mode === 'race' &&
+          prevWorld.mastermind.mode === 'race' &&
+          incomingMm.round === prevWorld.mastermind.round
+        ) {
+          const mySlot: 'host' | 'guest' = this.network.getRole() === 'guest' ? 'guest' : 'host';
+          const myLocalRace = prevWorld.mastermind.raceProgress?.[mySlot];
+          if (myLocalRace) {
+            mergedMastermind = {
+              ...incomingMm,
+              raceProgress: {
+                ...(incomingMm.raceProgress ?? {}),
+                [mySlot]: myLocalRace,
+              },
+            };
+          }
+        }
         this.world = {
           ...packet.world,
           tableItems: (packet.world.tableItems ?? []).map((t) => ({
@@ -601,7 +680,7 @@ class VillaApp {
           christmasMode: packet.world.christmasMode ?? 'auto',
           memory: packet.world.memory ?? this.world.memory,
           turtleSoup: packet.world.turtleSoup ?? this.world.turtleSoup,
-          mastermind: packet.world.mastermind ?? this.world.mastermind,
+          mastermind: mergedMastermind,
           gardenPlots: packet.world.gardenPlots ?? this.world.gardenPlots,
           harvestedBouquets: packet.world.harvestedBouquets ?? this.world.harvestedBouquets,
           bottleLetters: packet.world.bottleLetters ?? this.world.bottleLetters,
@@ -613,6 +692,7 @@ class VillaApp {
           treeConfig: sanitizeTreeConfig(packet.world.treeConfig ?? this.world.treeConfig),
           piglet: packet.world.piglet ?? this.world.piglet,
         };
+        const substantiveChanged = this.hasSubstantiveSnapshotDiff(prevWorld, this.world);
         this.audio.applyRadioState(this.world.radio);
         this.syncRemoteXmasTreeMusic(Boolean(this.world.xmasTreeMusicPlaying));
         this.persistLocalSave();
@@ -622,7 +702,15 @@ class VillaApp {
         this.miniGames.refresh();
         this.featureModals.refreshIfOpen();
         this.diningView?.syncTopControls();
-        this.toast('✨ 已无缝同步全量房间快照（昼夜、小游戏、日历与餐桌状态已对齐）');
+        const nowMs = Date.now();
+        const shouldToast =
+          this.pendingSnapshotToast ||
+          (substantiveChanged && nowMs - this.lastSnapshotToastAt > 15000);
+        this.pendingSnapshotToast = false;
+        if (shouldToast) {
+          this.lastSnapshotToastAt = nowMs;
+          this.toast('✨ 已无缝同步全量房间快照（昼夜、小游戏、日历与餐桌状态已对齐）');
+        }
         break;
       }
       case 'CHAT': {
@@ -874,7 +962,7 @@ class VillaApp {
           y: prevFloor !== packet.piglet.floor ? packet.piglet.y : this.world.piglet.y,
         };
         if (this.featureModals.openState) {
-          this.featureModals.refreshIfOpen();
+          this.featureModals.refreshPigletOnly();
         }
         break;
       }

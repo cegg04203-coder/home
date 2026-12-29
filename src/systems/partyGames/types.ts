@@ -470,6 +470,8 @@ export type PartyGameMsg =
       newHp: number;
       newEnergy: number;
       brokeGuard: boolean;
+      chipGuard?: boolean;
+      guardHitsLeft?: number;
       antiAir?: boolean;
       hitX: number;
       hitY: number;
@@ -567,6 +569,18 @@ export type PartyGameMsg =
       winsGuest: number;
       matchWinner: PartySlot | 'draw' | null;
       reason: 'ko' | 'timeout';
+    }
+  | {
+      game: 'pillowduel';
+      k: 'rematch_ready';
+      gameId: string;
+      slot: PartySlot;
+      ready: boolean;
+      stage: PillowDuelStage;
+      pillowSkin: PillowSkinId;
+      ultSkillId: PillowUltSkillId;
+      loadout: PillowLoadout;
+      senderName: string;
     }
   | { game: 'pillowduel'; k: 'sync_req'; gameId: string; slot: PartySlot }
   | { game: 'pillowduel'; k: 'exit'; gameId: string | null; byName: string }
@@ -871,6 +885,7 @@ export interface PillowStatePacket {
   comboStep?: PillowComboStep;
   invulnMs?: number;
   guardGauge?: number;
+  guardHitsLeft?: number;
   guardExhaustMs?: number;
   springShieldMs?: number;
   seq: number;

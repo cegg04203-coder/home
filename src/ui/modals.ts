@@ -398,6 +398,9 @@ export class VillaFeatureModals {
   private mastermindDraft: Array<number | null> = [null, null, null, null];
   private mastermindSecretDraft: Array<number | null> = [null, null, null, null];
   private mastermindRaceTimer: number | null = null;
+  private mastermindHistorySig = '';
+  private mastermindRenderedCount = 0;
+  private mastermindRenderedRoundKey = '';
   private selectedOrnament: TreeOrnamentId | null = 'red_ball';
   private selectedTreeSlot: number | null = 0;
   private treeCollabSlot: { slotIdx: number; byName: string; until: number } | null = null;
@@ -498,6 +501,9 @@ export class VillaFeatureModals {
     const wasElevator = this.currentModal === 'elevator';
     this.clearFishingTimers();
     this.clearMastermindRaceTimer();
+    this.mastermindHistorySig = '';
+    this.mastermindRenderedCount = 0;
+    this.mastermindRenderedRoundKey = '';
     this.clearTreeDesignerRaf();
     if (this.craftRafId !== null) {
       cancelAnimationFrame(this.craftRafId);
@@ -557,7 +563,7 @@ export class VillaFeatureModals {
     else if (this.currentModal === 'feedback') this.refreshFeedbackWallOnly();
     else if (this.currentModal === 'xmas_tree') this.openChristmasTree();
     else if (this.currentModal === 'turtle_soup') this.refreshTurtleSoupContentOnly();
-    else if (this.currentModal === 'mastermind') this.openMastermind();
+    else if (this.currentModal === 'mastermind') this.syncMastermindContent();
     else if (this.currentModal === 'piglet') this.openPiglet();
     else if (this.currentModal === 'bilingual_bookshelf') this.renderBilingualBookshelf();
     else if (this.currentModal === 'tree_designer') this.syncTreeDesignerControlsOnly();
@@ -615,6 +621,12 @@ export class VillaFeatureModals {
   public refreshElevatorOnly(): void {
     if (this.currentModal === 'elevator') {
       this.openElevator();
+    }
+  }
+
+  public refreshPigletOnly(): void {
+    if (this.currentModal === 'piglet' && !this.isEditingInside()) {
+      this.openPiglet();
     }
   }
 
@@ -1622,8 +1634,51 @@ export class VillaFeatureModals {
 
   // === A1h. 2F Study 4-Color Mastermind (1A2B Logic Deduction + Timed Race) ===
   public openMastermind(): void {
+    const alreadyOpen =
+      this.currentModal === 'mastermind' &&
+      !this.overlay.classList.contains('hidden') &&
+      Boolean(this.card.querySelector('#mm-dynamic-top')) &&
+      Boolean(this.card.querySelector('#mm-history-list'));
+
     this.currentModal = 'mastermind';
     this.overlay.classList.remove('hidden');
+
+    if (!alreadyOpen) {
+      this.mastermindHistorySig = '';
+      this.mastermindRenderedCount = 0;
+      this.mastermindRenderedRoundKey = '';
+      this.card.className = 'modal-card modal-wide';
+      this.card.innerHTML = `
+        <div class="modal-header">
+          <h3>🔐 2F 书房 · 四色密码破译（1A2B 逻辑推理）</h3>
+          <button type="button" class="icon-close-btn" data-close>✕</button>
+        </div>
+        <div id="mm-dynamic-top"></div>
+        <div class="mm-history-section">
+          <div class="sub-section-title" id="mm-history-title" style="margin-bottom:6px;"></div>
+          <div class="mm-history-list" id="mm-history-list"></div>
+        </div>
+      `;
+      this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
+    }
+
+    this.syncMastermindContent();
+  }
+
+  private syncMastermindContent(): void {
+    if (this.currentModal !== 'mastermind') return;
+    const topEl = this.card.querySelector<HTMLDivElement>('#mm-dynamic-top');
+    const titleEl = this.card.querySelector<HTMLDivElement>('#mm-history-title');
+    const listEl = this.card.querySelector<HTMLDivElement>('#mm-history-list');
+    if (!topEl || !titleEl || !listEl) {
+      this.openMastermind();
+      return;
+    }
+
+    const prevCardScrollTop = this.card.scrollTop;
+    const prevListScrollTop = listEl.scrollTop;
+    const prevRoundKey = this.mastermindRenderedRoundKey;
+
     this.clearMastermindRaceTimer();
 
     const { state, bestSteps, localRole, connected, localName, partnerName } =
@@ -1657,6 +1712,23 @@ export class VillaFeatureModals {
       const c = MASTERMIND_COLORS[colorId] ?? MASTERMIND_COLORS[0];
       return `<button type="button" class="mm-peg filled" style="background:${c.hex}; border-color:${c.border};" ${slotIdx !== undefined ? `data-mm-slot="${slotIdx}"` : ''} ${clickable ? '' : 'disabled'} title="${c.name}">${c.short}</button>`;
     };
+
+    const renderHistoryRow = (
+      g: { guess: number[]; exact: number; misplaced: number; byName: string },
+      idx: number
+    ) => `
+      <div class="mm-history-row ${g.exact === 4 ? 'solved' : ''}">
+        <span class="mm-step-num">#${idx + 1}</span>
+        <div class="mm-history-pegs">
+          ${g.guess.map((c) => renderPeg(c)).join('')}
+        </div>
+        <div class="mm-feedback-badges">
+          <span class="mm-badge exact">🟢 ${g.exact} 全对</span>
+          <span class="mm-badge misplaced">🟡 ${g.misplaced} 位错</span>
+        </div>
+        <span class="mm-by">${this.escape(g.byName)}</span>
+      </div>
+    `;
 
     const raceElapsedNow =
       isRace && state.startedAt
@@ -1693,13 +1765,7 @@ export class VillaFeatureModals {
       }
     }
 
-    this.card.className = 'modal-card modal-wide';
-    this.card.innerHTML = `
-      <div class="modal-header">
-        <h3>🔐 2F 书房 · 四色密码破译（1A2B 逻辑推理）</h3>
-        <button type="button" class="icon-close-btn" data-close>✕</button>
-      </div>
-
+    topEl.innerHTML = `
       <div class="mm-top-bar">
         <div class="cal-mode-pills">
           <button type="button" class="tool-chip ${state.mode === 'coop' ? 'active' : ''}" data-mm-mode="coop">🤝 协力破译</button>
@@ -1877,34 +1943,44 @@ export class VillaFeatureModals {
       `
           : ''
       }
-
-      <div class="mm-history-section">
-        <div class="sub-section-title" style="margin-bottom:6px;">📜 ${isRace ? '我的竞速推理记录' : '历史推理记录'}（共 ${activeGuesses.length} / ${state.maxAttempts} 步${isRace ? ' · 仅自己可见' : ' · 双端同步'}）</div>
-        <div class="mm-history-list">
-          ${
-            activeGuesses.length === 0
-              ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！</div>'
-              : activeGuesses
-                  .map(
-                    (g, idx) => `
-                  <div class="mm-history-row ${g.exact === 4 ? 'solved' : ''}">
-                    <span class="mm-step-num">#${idx + 1}</span>
-                    <div class="mm-history-pegs">
-                      ${g.guess.map((c) => renderPeg(c)).join('')}
-                    </div>
-                    <div class="mm-feedback-badges">
-                      <span class="mm-badge exact">🟢 ${g.exact} 全对</span>
-                      <span class="mm-badge misplaced">🟡 ${g.misplaced} 位错</span>
-                    </div>
-                    <span class="mm-by">${this.escape(g.byName)}</span>
-                  </div>
-                `
-                  )
-                  .join('')
-          }
-        </div>
-      </div>
     `;
+
+    // Update history title & incrementally sync #mm-history-list WITHOUT remounting or resetting scrollTop
+    titleEl.textContent = `📜 ${isRace ? '我的竞速推理记录' : '历史推理记录'}（共 ${activeGuesses.length} / ${state.maxAttempts} 步${isRace ? ' · 仅自己可见' : ' · 双端同步'}）`;
+
+    const roundKey = `${state.mode}:${state.round}:${mySlot}:${state.maxAttempts}`;
+    const histSig = `${roundKey}:${activeGuesses.length}:${activeGuesses
+      .map((g) => `${g.createdAt}_${g.guess.join('')}_${g.exact}_${g.misplaced}`)
+      .join('|')}`;
+
+    if (histSig !== this.mastermindHistorySig) {
+      if (
+        roundKey === this.mastermindRenderedRoundKey &&
+        activeGuesses.length > this.mastermindRenderedCount &&
+        this.mastermindRenderedCount > 0
+      ) {
+        listEl.querySelector('.empty-tip')?.remove();
+        let appendHtml = '';
+        for (let i = this.mastermindRenderedCount; i < activeGuesses.length; i++) {
+          appendHtml += renderHistoryRow(activeGuesses[i], i);
+        }
+        listEl.insertAdjacentHTML('beforeend', appendHtml);
+      } else {
+        listEl.innerHTML =
+          activeGuesses.length === 0
+            ? '<div class="empty-tip" style="padding:12px 6px; text-align:center; color:#755844;">还没有提交猜测，挑选 4 种颜色开始第一轮推理吧！</div>'
+            : activeGuesses.map((g, idx) => renderHistoryRow(g, idx)).join('');
+      }
+      this.mastermindRenderedRoundKey = roundKey;
+      this.mastermindRenderedCount = activeGuesses.length;
+      this.mastermindHistorySig = histSig;
+    }
+
+    // Lock scroll positions across snapshots/updates within the same round
+    this.card.scrollTop = prevCardScrollTop;
+    if (roundKey === prevRoundKey) {
+      listEl.scrollTop = prevListScrollTop;
+    }
 
     if (isRace && state.startedAt && !myFinished) {
       const startMs = state.startedAt;
@@ -1920,20 +1996,18 @@ export class VillaFeatureModals {
       }, 100);
     }
 
-    this.card.querySelector('[data-close]')!.addEventListener('click', () => this.close());
-
-    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
+    topEl.querySelectorAll<HTMLButtonElement>('[data-mm-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.mmMode as 'coop' | 'versus' | 'race';
         this.mastermindDraft = [null, null, null, null];
         this.mastermindSecretDraft = [null, null, null, null];
         this.hooks.onPlayMastermindPegClick?.(1);
         this.hooks.onMastermindStartMode(mode);
-        this.openMastermind();
+        this.syncMastermindContent();
       });
     });
 
-    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-pick]').forEach((btn) => {
+    topEl.querySelectorAll<HTMLButtonElement>('[data-mm-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const colorId = Number(btn.dataset.mmPick);
         const targetArr =
@@ -1943,56 +2017,56 @@ export class VillaFeatureModals {
         if (emptyIdx === -1) return;
         targetArr[emptyIdx] = colorId;
         this.hooks.onPlayMastermindPegClick?.(emptyIdx);
-        this.openMastermind();
+        this.syncMastermindContent();
       });
     });
 
-    this.card.querySelectorAll<HTMLButtonElement>('[data-mm-slot]').forEach((btn) => {
+    topEl.querySelectorAll<HTMLButtonElement>('[data-mm-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const slotIdx = Number(btn.dataset.mmSlot);
         const targetArr =
           state.phase === 'setting_secret' ? this.mastermindSecretDraft : this.mastermindDraft;
         targetArr[slotIdx] = null;
         this.hooks.onPlayMastermindPegClick?.(-1);
-        this.openMastermind();
+        this.syncMastermindContent();
       });
     });
 
-    this.card.querySelector('#mm-clear-draft')?.addEventListener('click', () => {
+    topEl.querySelector('#mm-clear-draft')?.addEventListener('click', () => {
       if (state.phase === 'setting_secret') {
         this.mastermindSecretDraft = [null, null, null, null];
       } else {
         this.mastermindDraft = [null, null, null, null];
       }
       this.hooks.onPlayMastermindPegClick?.(-2);
-      this.openMastermind();
+      this.syncMastermindContent();
     });
 
-    this.card.querySelector('#mm-lock-secret')?.addEventListener('click', () => {
+    topEl.querySelector('#mm-lock-secret')?.addEventListener('click', () => {
       if (this.mastermindSecretDraft.some((v) => v === null)) return;
       const secret = this.mastermindSecretDraft as number[];
       this.mastermindSecretDraft = [null, null, null, null];
       this.mastermindDraft = [null, null, null, null];
       this.hooks.onPlayMastermindPegClick?.(3);
       this.hooks.onMastermindSetSecret(secret);
-      this.openMastermind();
+      this.syncMastermindContent();
     });
 
-    this.card.querySelector('#mm-submit-guess')?.addEventListener('click', () => {
+    topEl.querySelector('#mm-submit-guess')?.addEventListener('click', () => {
       if (this.mastermindDraft.some((v) => v === null)) return;
       const guess = this.mastermindDraft as number[];
       this.mastermindDraft = [null, null, null, null];
       this.hooks.onPlayMastermindPegClick?.(2);
       this.hooks.onMastermindSubmitGuess(guess);
-      this.openMastermind();
+      this.syncMastermindContent();
     });
 
-    this.card.querySelector('#mm-new-round')?.addEventListener('click', () => {
+    topEl.querySelector('#mm-new-round')?.addEventListener('click', () => {
       this.mastermindDraft = [null, null, null, null];
       this.mastermindSecretDraft = [null, null, null, null];
       this.hooks.onPlayMastermindPegClick?.(0);
       this.hooks.onMastermindNewRound();
-      this.openMastermind();
+      this.syncMastermindContent();
     });
   }
 

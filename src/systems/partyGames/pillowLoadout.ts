@@ -14,7 +14,7 @@ const PILLOW_LOADOUT_STORAGE_KEY = 'villia_pillow_loadout_v1';
 export const BASE_MAX_HP = 100;
 export const BASE_MOVE_SPEED = 305;
 export const BASE_JUMP_VY = -760;
-export const BASE_HEAVY_CD = 3.5;
+export const BASE_HEAVY_CD = 4.0;
 export const BASE_ULT_CD = 18.0;
 export const BASE_MINI_THROW_CD = 4.0;
 export const BASE_GUARD_MAX_SEC = 2.0;
@@ -118,7 +118,7 @@ export const PILLOW_TRINKETS: Record<PillowTrinketId, GearItemMeta<PillowTrinket
     cost: 2,
     icon: '🎧',
     name: () => tx('静音耳塞', 'Penutup Telinga'),
-    desc: () => tx('重击冷却-0.4s（3.5s→3.1s）', 'CD Berat -0.4d (3.1d)'),
+    desc: () => tx('重击冷却-0.4s（4.0s→3.6s）', 'CD Berat -0.4d (3.6d)'),
   },
   alarm_clock: {
     id: 'alarm_clock',

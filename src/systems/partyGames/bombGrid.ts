@@ -247,6 +247,7 @@ export class BombGridGame {
     }
 
     this.hooks.onPlayPop(600);
+    this.lounge.feltSurfaceEl.scrollTop = 0;
     this.render();
   }
 
@@ -378,6 +379,7 @@ export class BombGridGame {
       tx('💣 双方埋雷完毕！开始轮流排雷！', '💣 Semua bom siap! Giliran buka petak!'),
       2000
     );
+    this.lounge.feltSurfaceEl.scrollTop = 0;
     this.render();
     this.maybeScheduleSoloAiTurn();
   }
