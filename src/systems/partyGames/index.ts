@@ -328,9 +328,7 @@ export class PartyGamesHub {
       ? tx('单人 AI 陪练', 'Latihan AI')
       : diag?.channel === 'P2P'
         ? tx('P2P 丝滑推荐', 'P2P Lancar')
-        : diag?.channel === 'CF'
-          ? tx('CF 专属房', 'CF Relay')
-          : tx('MQTT 延迟略高', 'MQTT Latensi');
+        : tx('MQTT 兜底联机', 'MQTT Cadangan');
     const statusHtml = this.hooks.isReconnecting()
       ? `<span class="pg-status-pill warn">${PARTY_TEXT.reconnectingTag()}</span>`
       : online

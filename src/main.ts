@@ -1202,10 +1202,6 @@ class VillaApp {
       onSelectBroker: (index: number) => {
         this.network.switchBroker(index);
       },
-      onSetRelayUrl: (url: string) => {
-        const saved = this.network.setRelayUrlAndReconnect(url);
-        this.toast(url ? `☁️ CF 专属房地址已保存：${saved}` : '☁️ 已恢复默认 CF Relay 配置');
-      },
       getBrokerIndex: () => this.network.getBrokerIndex(),
       onDisconnectRoom: () => {
         this.network.disconnect();
@@ -4294,7 +4290,7 @@ class VillaApp {
   private getPlayerSyncSignature(): string {
     const p = this.localPlayer;
     const op = resolveOutfitParts(p.costume, p.outfitParts);
-    return `${p.floor}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${op.hat},${op.top},${op.bottom},${op.shoes}|${p.name}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}|${p.scooterLivery ?? 'cream'}`;
+    return `${p.floor}|${p.x.toFixed(1)}|${p.y.toFixed(1)}|${p.dir}|${p.pose}|${p.seatId ?? ''}|${p.heldItem}|${p.outfit}|${p.costume}|${op.hat},${op.top},${op.bottom},${op.shoes}|${p.name}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}|${p.scooterLivery ?? 'cream'}`;
   }
 
   private syncPlayerNow(reliable = false): void {
@@ -4726,7 +4722,7 @@ class VillaApp {
     );
 
     const now = performance.now();
-    const PLAYER_SYNC_INTERVAL_MS = 130;
+    const PLAYER_SYNC_INTERVAL_MS = 100;
     if (this.network.isConnected() && now - this.lastNetSyncAt >= PLAYER_SYNC_INTERVAL_MS) {
       const sig = this.getPlayerSyncSignature();
       if (sig !== this.lastSentPlayerSig) {
@@ -5433,3 +5429,24 @@ class VillaApp {
 
 const app = new VillaApp();
 void app.init();
+
+if (
+  typeof window !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  (window.location.protocol === 'https:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1')
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './' })
+      .then((reg) => {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            reg.update().catch(() => {});
+          }
+        });
+      })
+      .catch(() => {});
+  });
+}

@@ -18,6 +18,7 @@ import type {
   PictionaryState,
   PigletState,
   PlayerState,
+  PoseState,
   RadioState,
   SeedType,
   StickyNote,
@@ -85,33 +86,31 @@ declare global {
 export const ROOM_PREFIX = 'villa150/room/';
 /** 固定 1v1 专属高随机度默认房间频道（兼容 URL ?room= 覆盖） */
 export const DEFAULT_ROOM_CODE = 'warmwood_villa_7x9k2m_cegg';
-/** Cloudflare Workers + Durable Objects 专属 WebSocket 房间主力信令与兜底通道（支持 localStorage 或 URL ?relay= 覆盖） */
-export const RELAY_WS_URL = 'wss://villia-relay.cegg04203.workers.dev/ws';
-export const RELAY_WS_STORAGE_KEY = 'villa150_relay_ws_url';
-/** CF 专属房间保活心跳间隔：每 15 秒发送 {"type":"__ping"} */
-const CF_HEARTBEAT_INTERVAL_MS = 15000;
-/** CF 专属房间建连超时：超过 5s 不可达则优雅降级至公共 MQTT */
-const CF_CONNECT_TIMEOUT_MS = 5000;
-/** CF 断线 / 切后台恢复指数退避重连间隔：1s → 2s → 4s */
-const CF_RECONNECT_BACKOFF_MS = [1000, 2000, 4000] as const;
-const HEARTBEAT_INTERVAL_MS = 3000;
-/** 对端静默超过该时长（毫秒）后进入「网络重连中」宽限期（心跳 3s，故 15s 内无任何对端包才算可疑） */
-const SILENCE_SUSPECT_MS = 15000;
+
+const HEARTBEAT_INTERVAL_MS = 3500;
+/** 对端静默超过该时长（毫秒）后进入「网络重连中」宽限期（心跳 3.5s，16s 无任何对端包才算可疑） */
+const SILENCE_SUSPECT_MS = 16000;
 /** 判定波动重连的宽限期：期间保持联机态（绝不踢回单人/AI、不中止小游戏），持续尝试重连与节点回退 */
-const RECONNECT_GRACE_MS = 12000;
-/** 前台 / 网络恢复时，若对端静默超过该时长则强制重建 MQTT 连接 */
-const FOREGROUND_FORCE_RECONNECT_MS = 6000;
-const BROKER_CONNECT_TIMEOUT_MS = 6500;
+const RECONNECT_GRACE_MS = 15000;
+/** 前台 / 网络恢复时轻量心跳探测超时（毫秒）：超时无响应则立即触发重连 */
+const FOREGROUND_PROBE_TIMEOUT_MS = 2500;
+/** 断线 / 切后台恢复指数退避重连间隔（防刷屏） */
+const RECONNECT_BACKOFF_MS = [1000, 2000, 4000, 8000] as const;
+const BROKER_CONNECT_TIMEOUT_MS = 6000;
+/** 短时间窗口内连续断开次数达到上限时自动切换备用 Broker */
+const RAPID_DISCONNECT_WINDOW_MS = 25000;
+const RAPID_DISCONNECT_FAILOVER_LIMIT = 3;
 /** 关键消息未收到 ACK 时的静默重发间隔：1.5s */
 const ACK_RETRY_INTERVAL_MS = 1500;
 /** 关键小游戏操作最多静默重发 2 次（共最多 3 次投递） */
 const CRITICAL_ACK_MAX_RETRIES = 2;
 const ACK_MAX_RETRIES = 8;
-const RTT_SMOOTH_WINDOW = 3;
+/** RTT 指数滑动平均（EMA）平滑系数 */
+const RTT_EMA_ALPHA = 0.25;
 const HIGH_LATENCY_FAILOVER_MS = 1500;
 const HIGH_LATENCY_STREAK_LIMIT = 2;
 const RECONNECT_FAILURE_FAILOVER_LIMIT = 2;
-const BROKER_SWITCH_COOLDOWN_MS = 20000;
+const BROKER_SWITCH_COOLDOWN_MS = 18000;
 const AUTO_PAIR_PROBE_MS = 900;
 const LITE_SNAPSHOT_MIN_INTERVAL_MS = 600;
 const LITE_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
@@ -119,24 +118,31 @@ const BROKER_STORAGE_KEY = 'villa150_mqtt_broker_idx';
 /** 原生 WebRTC P2P 握手超时：超过 8s 未连通 DataChannel 则无缝继续使用 MQTT 兜底，不弹窗阻断游戏 */
 const P2P_HANDSHAKE_TIMEOUT_MS = 8000;
 const P2P_RECONNECT_DELAY_MS = 1500;
+/** 可靠有序通道：聊天、小游戏指令、准备状态、结算、快照 */
 const P2P_DATA_CHANNEL_LABEL = 'villa150-p2p';
+/** 无序不可重传通道（ordered: false, maxRetransmits: 0）：实时位置同步与高频状态包，避免队头阻塞 */
+const P2P_FAST_CHANNEL_LABEL = 'villa150-p2p-fast';
 
-/** 优先使用中国大陆可稳定访问的公共 STUN 服务器（不依赖海外 PeerJS 信令服务器） */
+/** 并发备选 STUN 服务器（国内低延迟 STUN + 国际备选），加快 WebRTC NAT 打洞建连速度 */
 export const PEER_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.qq.com:3478' },
   { urls: 'stun:stun.miwifi.com:3478' },
   { urls: 'stun:stun.chat.bilibili.com:3478' },
+  { urls: 'stun:stun.hitv.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
 export const MQTT_BROKERS: Array<{
-  id: Exclude<ChannelType, 'unknown' | 'p2p' | 'cf'>;
+  id: Exclude<ChannelType, 'unknown' | 'p2p'>;
   label: string;
   url: string;
   autoFailover?: boolean;
 }> = [
   { id: 'emqx', label: 'EMQX 节点 (推荐)', url: 'wss://broker.emqx.io:8084/mqtt', autoFailover: true },
   { id: 'hivemq', label: 'HiveMQ 备用节点', url: 'wss://broker.hivemq.com:8884/mqtt', autoFailover: true },
-  { id: 'mosquitto', label: 'Mosquitto 海外节点(手动)', url: 'wss://test.mosquitto.org:8081/mqtt', autoFailover: false },
+  { id: 'mosquitto', label: 'Mosquitto 国际备选', url: 'wss://test.mosquitto.org:8081/mqtt', autoFailover: true },
 ];
 
 function getAutoFailoverBrokerIndices(): number[] {
@@ -179,7 +185,7 @@ interface WebRtcSignalMessage {
   sentAt: number;
 }
 
-/** High-frequency real-time packets: always QoS 0 (no retransmission / no queue blocking) */
+/** High-frequency real-time packets: always QoS 0 & unordered/unreliable P2P fast channel (no head-of-line blocking) */
 const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
   'PLAYER_STATE',
   'PING',
@@ -197,6 +203,111 @@ const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
 
 function getPacketQos(packet: NetPacket): 0 | 1 {
   return QOS0_PACKET_TYPES.has(packet.type) ? 0 : 1;
+}
+
+/** Compact wire format for high-frequency PLAYER_STATE (transparent codec; PlayerState shape unchanged) */
+const POSE_TO_SHORT: Record<PoseState, string> = { idle: 'i', walk: 'w', sit: 's', sleep: 'z' };
+const SHORT_TO_POSE: Record<string, PoseState> = { i: 'idle', w: 'walk', s: 'sit', z: 'sleep' };
+
+interface CompactPlayerMeta {
+  id: string;
+  n: string;
+  o: PlayerState['outfit'];
+  c: PlayerState['costume'];
+  op?: PlayerState['outfitParts'];
+  st?: string | null;
+  hi?: PlayerState['heldItem'];
+  bc?: 0 | 1;
+  ip?: 1;
+  ib?: 1;
+  wb?: 1;
+  sl?: PlayerState['scooterLivery'];
+  wu?: number;
+  wk?: PlayerState['workoutKind'];
+}
+
+interface CompactPlayerWire {
+  x: number;
+  y: number;
+  f: FloorId;
+  d: PlayerState['dir'];
+  p: string;
+  w?: number;
+  m?: CompactPlayerMeta;
+}
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+function getPlayerMetaSig(p: PlayerState): string {
+  const op = p.outfitParts;
+  const opSig = op ? `${op.hat},${op.top},${op.bottom},${op.shoes}` : '';
+  return `${p.id}|${p.name}|${p.outfit}|${p.costume}|${opSig}|${p.seatId ?? ''}|${p.heldItem}|${p.blanketCovered !== false ? 1 : 0}|${p.inPool ? 1 : 0}|${p.inBath ? 1 : 0}|${p.wearingBathrobe ? 1 : 0}|${p.scooterLivery ?? ''}|${p.workoutUntil ?? ''}|${p.workoutKind ?? ''}`;
+}
+
+function encodeCompactPlayer(p: PlayerState, includeMeta: boolean): CompactPlayerWire {
+  const wp = round1(p.walkPhase || 0);
+  const wire: CompactPlayerWire = {
+    x: round1(p.x),
+    y: round1(p.y),
+    f: p.floor,
+    d: p.dir,
+    p: POSE_TO_SHORT[p.pose] ?? 'i',
+  };
+  if (wp !== 0) wire.w = wp;
+  if (includeMeta) {
+    const m: CompactPlayerMeta = {
+      id: p.id,
+      n: p.name,
+      o: p.outfit,
+      c: p.costume,
+    };
+    if (p.outfitParts) m.op = p.outfitParts;
+    if (p.seatId) m.st = p.seatId;
+    if (p.heldItem && p.heldItem !== 'none') m.hi = p.heldItem;
+    if (p.blanketCovered === false) m.bc = 0;
+    if (p.inPool) m.ip = 1;
+    if (p.inBath) m.ib = 1;
+    if (p.wearingBathrobe) m.wb = 1;
+    if (p.scooterLivery && p.scooterLivery !== 'cream') m.sl = p.scooterLivery;
+    if (p.workoutUntil) m.wu = p.workoutUntil;
+    if (p.workoutKind) m.wk = p.workoutKind;
+    wire.m = m;
+  }
+  return wire;
+}
+
+function decodeCompactPlayer(ps: CompactPlayerWire, base: PlayerState | null): PlayerState | null {
+  const m = ps.m;
+  if (!m && !base) return null;
+  return {
+    id: m ? m.id : base!.id,
+    name: m ? m.n : base!.name,
+    outfit: m ? m.o : base!.outfit,
+    costume: m ? m.c : base!.costume,
+    outfitParts: m ? m.op : base!.outfitParts,
+    floor: ps.f,
+    x: ps.x,
+    y: ps.y,
+    dir: ps.d ?? base?.dir ?? 'S',
+    pose: SHORT_TO_POSE[ps.p] ?? base?.pose ?? 'idle',
+    seatId: m ? (m.st ?? null) : (base?.seatId ?? null),
+    heldItem: m ? (m.hi ?? 'none') : (base?.heldItem ?? 'none'),
+    walkPhase: ps.w ?? 0,
+    festiveHat: base?.festiveHat ?? false,
+    bubbleText: base?.bubbleText ?? '',
+    bubbleUntil: base?.bubbleUntil ?? 0,
+    emote: base?.emote ?? null,
+    emoteUntil: base?.emoteUntil ?? 0,
+    blanketCovered: m ? m.bc !== 0 : (base?.blanketCovered ?? true),
+    inPool: m ? Boolean(m.ip) : Boolean(base?.inPool),
+    inBath: m ? Boolean(m.ib) : Boolean(base?.inBath),
+    wearingBathrobe: m ? Boolean(m.wb) : Boolean(base?.wearingBathrobe),
+    scooterLivery: m ? (m.sl ?? 'cream') : (base?.scooterLivery ?? 'cream'),
+    workoutUntil: m ? m.wu : base?.workoutUntil,
+    workoutKind: m ? m.wk : base?.workoutKind,
+  };
 }
 
 export type ActiveMiniGameType =
@@ -303,7 +414,8 @@ interface WireEnvelope {
   s: string; // sender clientId
   seq?: number; // reliable seq if ACK tracked
   msgId?: string; // unique message ID for critical event deduplication & ACK
-  p: NetPacket;
+  p?: NetPacket;
+  ps?: CompactPlayerWire; // compact high-frequency PLAYER_STATE payload
 }
 
 interface HostPresencePayload {
@@ -439,76 +551,6 @@ export function getEffectiveRoomCode(search = window.location.search): string {
   return normalized || DEFAULT_ROOM_CODE;
 }
 
-type CfRoomEnvelope =
-  | { cfKind: 'presence_probe'; from: string; sentAt: number }
-  | { cfKind: 'presence'; from: string; payload: HostPresencePayload }
-  | { cfKind: 'join'; from: string; payload: GuestJoinPayload }
-  | { cfKind: 'lite_snapshot'; from: string; payload: LiteStateSnapshot }
-  | { cfKind: 'signal'; from: string; payload: WebRtcSignalMessage }
-  | { cfKind: 'packet'; from: string; payload: WireEnvelope };
-
-export function getEffectiveRelayWsUrl(search = typeof window !== 'undefined' ? window.location.search : ''): string {
-  try {
-    const fromUrl = new URLSearchParams(search).get('relay')?.trim();
-    if (fromUrl) {
-      const lower = fromUrl.toLowerCase();
-      if (lower === 'off' || lower === 'none' || lower === 'mqtt') return '';
-      if (/^wss?:\/\//i.test(fromUrl)) return fromUrl;
-    }
-  } catch {
-    // ignore URL parse errors
-  }
-  try {
-    const saved = localStorage.getItem(RELAY_WS_STORAGE_KEY)?.trim();
-    if (saved) {
-      const lower = saved.toLowerCase();
-      if (lower === 'off' || lower === 'none' || lower === 'mqtt') return '';
-      if (/^wss?:\/\//i.test(saved)) return saved;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return RELAY_WS_URL;
-}
-
-export function setCustomRelayWsUrl(rawUrl: string): string {
-  const cleaned = rawUrl.trim();
-  try {
-    if (!cleaned) {
-      localStorage.removeItem(RELAY_WS_STORAGE_KEY);
-      return RELAY_WS_URL;
-    }
-    localStorage.setItem(RELAY_WS_STORAGE_KEY, cleaned);
-  } catch {
-    // ignore storage errors
-  }
-  return cleaned;
-}
-
-export function isUsableRelayWsUrl(url: string): boolean {
-  const trimmed = url.trim();
-  if (!trimmed || !/^wss?:\/\/[^\s]+$/i.test(trimmed)) return false;
-  if (trimmed.includes('你的子域') || /your[-_]?subdomain/i.test(trimmed)) return false;
-  try {
-    const parsed = new URL(trimmed);
-    return (parsed.protocol === 'wss:' || parsed.protocol === 'ws:') && Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
-
-function buildCfRoomWsUrl(baseUrl: string, roomCode: string, clientId: string): string {
-  try {
-    const u = new URL(baseUrl);
-    u.searchParams.set('room', roomCode);
-    u.searchParams.set('clientId', clientId);
-    return u.toString();
-  } catch {
-    const sep = baseUrl.includes('?') ? '&' : '?';
-    return `${baseUrl}${sep}room=${encodeURIComponent(roomCode)}&clientId=${encodeURIComponent(clientId)}`;
-  }
-}
-
 export function buildRoomTopicPrefix(rawCode: string): string {
   const code = normalizeRoomCode(rawCode);
   return `${ROOM_PREFIX}${code}`;
@@ -516,22 +558,16 @@ export function buildRoomTopicPrefix(rawCode: string): string {
 
 export class VillaNetwork {
   private client: MqttClientLike | null = null;
-  private cfWs: WebSocket | null = null;
-  private cfState: MqttSignalState = 'idle';
-  private cfRelayUrl = '';
-  private cfEverConnected = false;
-  private cfReconnectAttempt = 0;
-  private cfReconnectTimer: number | null = null;
-  private cfConnectTimer: number | null = null;
-  private cfHeartbeatTimer: number | null = null;
-  private lastCfPingSentAt = 0;
   private peerConn: RTCPeerConnection | null = null;
+  /** Reliable ordered DataChannel for critical events */
   private dataChannel: RTCDataChannel | null = null;
+  /** Unordered unreliable DataChannel (maxRetransmits: 0) for real-time position sync */
+  private fastChannel: RTCDataChannel | null = null;
   private p2pSessionId = '';
   private p2pRemotePeerId = '';
   private p2pFallbackLocked = false;
   private pendingIceCandidates: RTCIceCandidateInit[] = [];
-  private transportMode: 'none' | 'p2p' | 'cf' | 'mqtt' = 'none';
+  private transportMode: 'none' | 'p2p' | 'mqtt' = 'none';
   private p2pHandshakeTimer: number | null = null;
   private p2pReconnectTimer: number | null = null;
   private clientId = '';
@@ -539,15 +575,19 @@ export class VillaNetwork {
   private brokerIndex = 0;
   private brokerFailoverCount = 0;
   private consecutiveReconnectFailures = 0;
+  private recentDisconnectTimestamps: number[] = [];
   private highLatencyStreak = 0;
   private lastBrokerSwitchAt = 0;
-  private rttSamples: number[] = [];
+  private emaRtt: number | null = null;
   private pingTimer: number | null = null;
   private ackTimer: number | null = null;
   private brokerSwitchTimer: number | null = null;
   private guestJoinRetryTimer: number | null = null;
   private autoPairTimer: number | null = null;
   private graceTimer: number | null = null;
+  private foregroundProbeTimer: number | null = null;
+  private reconnectBackoffTimer: number | null = null;
+  private reconnectAttempt = 0;
   private lastActivityAt = 0;
   private lastLiteSnapshotAt = 0;
   private mqttState: MqttSignalState = 'idle';
@@ -556,6 +596,11 @@ export class VillaNetwork {
   private lastDiagEventAt: number | null = null;
   private lastForegroundReconnectAt: number | null = null;
   private callbacks: NetworkCallbacks;
+
+  // Compact PLAYER_STATE wire codec state
+  private lastSentMetaSig = '';
+  private compactPosTicksSinceMeta = 0;
+  private lastRemotePlayerState: PlayerState | null = null;
 
   // Cached host state for retained presence so guests get instant state on subscribe!
   private hostStateProvider: (() => { player: PlayerState; world: WorldSyncState }) | null = null;
@@ -614,31 +659,23 @@ export class VillaNetwork {
   public getDiagnostics(): NetworkDiagnostics {
     const broker = MQTT_BROKERS[this.brokerIndex] ?? MQTT_BROKERS[0];
     const p2pOpen = this.transportMode === 'p2p' && this.dataChannel?.readyState === 'open';
-    const cfOpen = this.cfWs?.readyState === WebSocket.OPEN;
     const mqttConnected = Boolean(this.client?.connected);
     const channel: NetworkDiagnostics['channel'] = p2pOpen
       ? 'P2P'
-      : this.activeSession && cfOpen
-        ? 'CF'
-        : this.activeSession && mqttConnected
-          ? 'MQTT'
-          : '断开';
+      : this.activeSession && mqttConnected
+        ? 'MQTT'
+        : '断开';
     const relayMode: NetworkDiagnostics['relayMode'] =
-      cfOpen || this.cfState === 'connecting' || this.transportMode === 'cf'
-        ? 'cf'
-        : this.client || this.transportMode === 'mqtt'
-          ? 'mqtt'
-          : 'none';
+      this.client || this.transportMode === 'mqtt' ? 'mqtt' : 'none';
     return {
       channel,
       relayMode,
-      cfState: this.cfState,
-      cfRelayUrl: this.cfRelayUrl || getEffectiveRelayWsUrl(),
       mqttState: this.mqttState,
       mqttBrokerUrl: broker.url,
       mqttBrokerLabel: broker.label,
       iceConnectionState: this.peerConn?.iceConnectionState ?? 'none',
       dataChannelState: this.dataChannel?.readyState ?? 'none',
+      fastChannelState: this.fastChannel?.readyState ?? 'none',
       pingMs: this.status.pingMs,
       lastPeerMessageAt: this.lastPeerMessageAt,
       lastEvent: this.lastDiagEvent,
@@ -646,18 +683,6 @@ export class VillaNetwork {
       lastForegroundReconnectAt: this.lastForegroundReconnectAt,
       reconnecting: Boolean(this.status.reconnecting),
     };
-  }
-
-  public setRelayUrlAndReconnect(rawUrl: string): string {
-    const saved = setCustomRelayWsUrl(rawUrl);
-    this.cfRelayUrl = getEffectiveRelayWsUrl();
-    if (this.activeSession) {
-      const { role, roomCode, autoPair } = this.activeSession;
-      this.startSession(role, roomCode, this.brokerIndex, Boolean(autoPair));
-    } else {
-      this.emitStatus({});
-    }
-    return saved;
   }
 
   public switchBroker(index: number): void {
@@ -671,7 +696,6 @@ export class VillaNetwork {
     }
     if (this.activeSession) {
       const { role, roomCode, autoPair } = this.activeSession;
-      this.teardownCfOnly();
       this.connectMqttRoom(role, roomCode, safeIdx, Boolean(autoPair));
     } else {
       const broker = MQTT_BROKERS[safeIdx];
@@ -721,14 +745,6 @@ export class VillaNetwork {
       return;
     }
 
-    if (this.transportMode === 'cf' && this.cfWs?.readyState === WebSocket.OPEN) {
-      this.sendCfEnvelope({ cfKind: 'lite_snapshot', from: this.clientId, payload: snap });
-      if (force && this.peerOnline) {
-        this.publishWire({ s: this.clientId, p: { type: 'LITE_SNAPSHOT', snapshot: snap } }, 1);
-      }
-      return;
-    }
-
     const prefix = buildRoomTopicPrefix(this.activeSession.roomCode);
     try {
       this.client?.publish(`${prefix}/snapshot/${this.activeSession.role}`, JSON.stringify(snap), {
@@ -754,180 +770,128 @@ export class VillaNetwork {
     });
   }
 
+  private clearForegroundProbe(): void {
+    if (this.foregroundProbeTimer !== null) {
+      clearTimeout(this.foregroundProbeTimer);
+      this.foregroundProbeTimer = null;
+    }
+  }
+
+  private clearReconnectBackoff(): void {
+    if (this.reconnectBackoffTimer !== null) {
+      clearTimeout(this.reconnectBackoffTimer);
+      this.reconnectBackoffTimer = null;
+    }
+  }
+
+  /** 指数退避触发重连（防切前后台或弱网频繁刷屏） */
+  private scheduleExponentialReconnect(reason: string, immediateFirst = false): void {
+    if (!this.activeSession) return;
+    if (this.reconnectBackoffTimer !== null) return;
+
+    const attempt = this.reconnectAttempt;
+    const delayMs =
+      immediateFirst && attempt === 0
+        ? 0
+        : RECONNECT_BACKOFF_MS[Math.min(attempt, RECONNECT_BACKOFF_MS.length - 1)];
+    this.reconnectAttempt = Math.min(attempt + 1, RECONNECT_BACKOFF_MS.length);
+
+    this.recordDiagEvent(`${reason}，${delayMs === 0 ? '立即' : `${delayMs}ms 后`}重连 (#${this.reconnectAttempt})`);
+    if (this.peerOnline || this.activeSession.hasEverConnected) {
+      this.beginGrace('🟠 重连中… 正在自动恢复连接');
+    }
+
+    const runReconnect = () => {
+      this.reconnectBackoffTimer = null;
+      if (!this.activeSession) return;
+      const { role, roomCode, autoPair } = this.activeSession;
+      this.lastForegroundReconnectAt = Date.now();
+      this.p2pFallbackLocked = false;
+      this.teardownPeerOnly();
+      if (this.client?.connected) {
+        this.transportMode = 'mqtt';
+        if (role === 'host') this.publishHostPresence(roomCode);
+        else this.publishGuestJoin(roomCode);
+        this.publishLiteSnapshot(true);
+        if (this.peerOnline) {
+          this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+          this.callbacks.onResyncNeeded?.();
+        }
+        this.announceWebRtcReady(true);
+        this.emitStatus({});
+        return;
+      }
+      this.connectMqttRoom(role, roomCode, this.brokerIndex, Boolean(autoPair));
+    };
+
+    if (delayMs === 0) {
+      runReconnect();
+    } else {
+      this.reconnectBackoffTimer = window.setTimeout(runReconnect, delayMs);
+    }
+  }
+
   /**
-   * 前台 / 网络恢复：检测 P2P DataChannel 或 MQTT 存活状态；
-   * 若已断开则自动静默重连，并重新交换一次轻量全量状态快照，确保小游戏不卡死。
-   * @param forceReconnect 网络恢复（online）时强制重建底层连接，避免僵尸连接
+   * 前台 / 网络恢复秒速自愈：
+   * 1. 若通道看似存活，立刻发送一次轻量心跳探测（PING）；若 2.5s 内未收到响应则立即触发指数退避重连；
+   * 2. 若通道已断开或网络刚切换（online），立即触发重连（带指数退避防刷屏）。
    */
-  private attemptForegroundRecovery(silent = true, forceReconnect = false): void {
+  private attemptForegroundRecovery(silent = true, fromOnlineEvent = false): void {
     if (!this.activeSession) return;
     const { role, roomCode } = this.activeSession;
-    const silentMs = Date.now() - this.lastActivityAt;
-    // 回到前台 / 网络恢复：给对端一个全新的宽限窗口
+    this.clearForegroundProbe();
     this.lastActivityAt = Date.now();
     if (this.status.reconnecting) {
       this.clearGrace();
       this.beginGrace(this.status.stageText);
     }
 
-    if (this.transportMode === 'p2p') {
-      const p2pAlive = this.dataChannel?.readyState === 'open';
-      const zombieP2P = this.peerOnline && (forceReconnect || silentMs > FOREGROUND_FORCE_RECONNECT_MS);
-      if (p2pAlive && !zombieP2P) {
-        this.publishLiteSnapshot(true);
-        if (this.peerOnline) {
-          this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
-          this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
-          this.callbacks.onResyncNeeded?.();
-        }
-        return;
-      }
-      // P2P DataChannel 已断开或网络切换（如 5G/WiFi）疑似僵尸连接：
-      // 严禁静默切回 AI/单人模式！立即通过 CF 专属房间 / MQTT 信令重新发起一次 P2P 握手，并保持会话存活
-      this.lastForegroundReconnectAt = Date.now();
-      this.recordDiagEvent('切回前台检测到 P2P 断连，立即触发重连');
-      if (this.peerOnline || this.activeSession.hasEverConnected) {
-        this.beginGrace('🟠 重连中… 正在恢复 P2P 直连');
-      }
-      this.p2pFallbackLocked = false;
-      this.teardownPeerOnly();
+    const p2pOpen = this.transportMode === 'p2p' && this.dataChannel?.readyState === 'open';
+    const mqttOpen = Boolean(this.client?.connected);
+
+    // 情况 1：底层通道已断开 -> 立即触发指数退避重连
+    if ((this.transportMode === 'p2p' && !p2pOpen) || (this.transportMode !== 'p2p' && !mqttOpen)) {
       if (!silent) {
-        this.callbacks.onAutoReconnectToast?.(`🔄 正在自动恢复 P2P 直连 (${roomCode})...`);
+        this.callbacks.onAutoReconnectToast?.(`🔄 正在自动重连房间 ${roomCode}...`);
       }
-      if (this.cfWs?.readyState === WebSocket.OPEN) {
-        this.transportMode = 'cf';
-        this.sendCfPing();
-        if (role === 'host') this.publishHostPresence(roomCode);
-        else this.publishGuestJoin(roomCode);
-        this.publishLiteSnapshot(true);
-        if (this.peerOnline) {
-          this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
-          this.callbacks.onResyncNeeded?.();
-        }
+      this.scheduleExponentialReconnect(
+        fromOnlineEvent ? '网络恢复检测到通道断开' : '切回前台检测到通道断开',
+        true
+      );
+      return;
+    }
+
+    // 情况 2：online 事件触发（WiFi/5G 切换）且之前在 P2P -> ICE 路径可能已失效，先轻量探测，超时立即自愈
+    const probeSentAt = Date.now();
+    this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: probeSentAt } }, 0);
+    if (mqttOpen) {
+      if (role === 'host') this.publishHostPresence(roomCode);
+      else this.publishGuestJoin(roomCode);
+    }
+    this.publishLiteSnapshot(true);
+    if (this.peerOnline) {
+      this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+      this.callbacks.onResyncNeeded?.();
+      if (this.transportMode === 'mqtt' && isWebRTCSupported() && this.dataChannel?.readyState !== 'open') {
+        this.p2pFallbackLocked = false;
         this.announceWebRtcReady(true);
-        this.emitStatus({ channelType: 'cf', brokerLabel: 'CF 专属房' });
-        return;
       }
-      if (this.cfEverConnected && isUsableRelayWsUrl(this.cfRelayUrl || getEffectiveRelayWsUrl())) {
-        this.transportMode = 'cf';
-        this.cfReconnectAttempt = 0;
-        this.connectCfRoom(role, roomCode, Boolean(this.activeSession.autoPair), true);
-        return;
-      }
-      this.transportMode = 'mqtt';
-      if (this.client?.connected) {
-        if (role === 'host') this.publishHostPresence(roomCode);
-        else this.publishGuestJoin(roomCode);
-        this.publishLiteSnapshot(true);
-        if (this.peerOnline) {
-          this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
-          this.callbacks.onResyncNeeded?.();
-        }
-        this.announceWebRtcReady(true);
-        this.emitStatus({});
-        return;
-      }
-      if (this.client) {
-        try {
-          this.mqttState = 'connecting';
-          this.client.reconnect();
-          this.emitStatus({});
-          return;
-        } catch {
-          // Fall through to full MQTT reconnect
-        }
-      }
-      this.connectMqttRoom(role, roomCode, this.brokerIndex, Boolean(this.activeSession.autoPair));
-      return;
     }
 
-    if (this.transportMode === 'cf' || (this.cfEverConnected && !this.client)) {
-      const cfAlive = this.cfWs?.readyState === WebSocket.OPEN;
-      const zombieCf = this.peerOnline && (forceReconnect || silentMs > FOREGROUND_FORCE_RECONNECT_MS);
-      if (cfAlive && !zombieCf) {
-        this.sendCfPing();
-        if (role === 'host') this.publishHostPresence(roomCode);
-        else this.publishGuestJoin(roomCode);
-        this.publishLiteSnapshot(true);
-        if (this.peerOnline) {
-          this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
-          this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
-          this.callbacks.onResyncNeeded?.();
-          if (isWebRTCSupported() && this.dataChannel?.readyState !== 'open') {
-            this.p2pFallbackLocked = false;
-            this.announceWebRtcReady(true);
-          }
+    // 启动轻量心跳探测计时器：若 2.5s 内无任何对端消息/PONG，判定为僵尸连接并立即自愈重连
+    if (this.peerOnline || fromOnlineEvent) {
+      this.foregroundProbeTimer = window.setTimeout(() => {
+        this.foregroundProbeTimer = null;
+        if (!this.activeSession) return;
+        const gotResponse = this.lastPeerMessageAt !== null && this.lastPeerMessageAt >= probeSentAt;
+        if (!gotResponse && (this.peerOnline || !this.isTransportConnected())) {
+          this.scheduleExponentialReconnect(
+            fromOnlineEvent ? '网络恢复探测无响应' : '前台心跳探测超时',
+            true
+          );
         }
-        return;
-      }
-      this.lastForegroundReconnectAt = Date.now();
-      this.recordDiagEvent('切回前台/网络恢复，立即重建 CF 专属 WebSocket 连接');
-      if (this.peerOnline || this.activeSession.hasEverConnected) {
-        this.beginGrace('🟠 重连中… 正在恢复 CF 专属房间');
-      }
-      if (!silent) {
-        this.callbacks.onAutoReconnectToast?.(`🔄 正在自动重连 CF 专属房间 ${roomCode}...`);
-      }
-      this.cfReconnectAttempt = 0;
-      this.connectCfRoom(role, roomCode, Boolean(this.activeSession.autoPair), true);
-      return;
+      }, FOREGROUND_PROBE_TIMEOUT_MS);
     }
-
-    if (this.client && this.client.connected) {
-      const zombie = this.peerOnline && (forceReconnect || silentMs > FOREGROUND_FORCE_RECONNECT_MS);
-      if (zombie) {
-        this.lastForegroundReconnectAt = Date.now();
-        this.recordDiagEvent('切回前台检测到通道静默超时，立即重连 MQTT');
-        this.beginGrace('🟠 重连中… 正在静默恢复实时通道');
-        try {
-          this.mqttState = 'connecting';
-          this.client.reconnect();
-          this.emitStatus({});
-          return;
-        } catch {
-          // fall through to lightweight probing
-        }
-      }
-      if (role === 'host') {
-        this.publishHostPresence(roomCode);
-      } else {
-        this.publishGuestJoin(roomCode);
-      }
-      // 回到前台：自动广播最新低频快照并请求拉取对端快照；若当前仅在 MQTT 且 DataChannel 未连通则重试一次 P2P 握手
-      this.publishLiteSnapshot(true);
-      if (this.peerOnline) {
-        this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
-        this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
-        this.callbacks.onResyncNeeded?.();
-        if (isWebRTCSupported() && this.dataChannel?.readyState !== 'open') {
-          this.p2pFallbackLocked = false;
-          this.announceWebRtcReady(true);
-        }
-      }
-      return;
-    }
-
-    this.lastForegroundReconnectAt = Date.now();
-    this.recordDiagEvent('切回前台检测到 MQTT 断连，立即触发重连');
-    if (this.peerOnline || this.activeSession.hasEverConnected) {
-      this.beginGrace('🟠 重连中… 正在恢复连接');
-    }
-    if (!silent) {
-      this.callbacks.onAutoReconnectToast?.(`🔄 正在自动重连房间 ${roomCode}...`);
-    }
-    if (this.client) {
-      try {
-        this.mqttState = 'connecting';
-        this.client.reconnect();
-        this.emitStatus({});
-        return;
-      } catch {
-        // Fallback to full reconnect below
-      }
-    }
-    if (this.activeSession.autoPair) this.autoPairRoom(roomCode, this.brokerIndex);
-    else if (role === 'host') this.createRoom(roomCode, this.brokerIndex);
-    else this.joinRoom(roomCode, this.brokerIndex);
   }
 
   private emitStatus(patch: Partial<ConnectionStatus>): void {
@@ -936,15 +900,12 @@ export class VillaNetwork {
   }
 
   private isSignalingConnected(): boolean {
-    return this.cfWs?.readyState === WebSocket.OPEN || Boolean(this.client?.connected);
+    return Boolean(this.client?.connected);
   }
 
   private isTransportConnected(): boolean {
     if (this.transportMode === 'p2p') {
       return this.dataChannel?.readyState === 'open';
-    }
-    if (this.transportMode === 'cf') {
-      return this.cfWs?.readyState === WebSocket.OPEN;
     }
     if (this.transportMode === 'mqtt') {
       return Boolean(this.client?.connected);
@@ -972,7 +933,7 @@ export class VillaNetwork {
     );
   }
 
-  /** 进入重连宽限期：保持联机态，仅 UI 显示「网络重连中」；宽限期到期仍未恢复才真正判定伙伴离线 */
+  /** 进入重连宽限期：保持联机态，仅 UI 显示「网络重连中」 */
   private beginGrace(stageText: string): boolean {
     if (!this.activeSession || !this.peerOnline) return false;
     const started = this.graceTimer === null;
@@ -1000,7 +961,11 @@ export class VillaNetwork {
     if (!this.activeSession) return;
     if (this.graceTimer === null && !this.status.reconnecting) return;
     this.clearGrace();
+    this.clearForegroundProbe();
+    this.clearReconnectBackoff();
+    this.reconnectAttempt = 0;
     this.lastActivityAt = Date.now();
+    this.lastSentMetaSig = '';
     if (!this.peerOnline) return;
     if (this.transportMode === 'p2p') {
       this.emitStatus({
@@ -1010,15 +975,6 @@ export class VillaNetwork {
         brokerLabel: 'P2P 直连',
         errorMessage: '',
         stageText: 'P2P 直连通道已恢复',
-      });
-    } else if (this.transportMode === 'cf') {
-      this.emitStatus({
-        phase: 'connected',
-        reconnecting: false,
-        channelType: 'cf',
-        brokerLabel: 'CF 专属房',
-        errorMessage: '',
-        stageText: 'CF 专属房间实时通道已恢复',
       });
     } else {
       const broker = MQTT_BROKERS[this.brokerIndex];
@@ -1038,7 +994,6 @@ export class VillaNetwork {
 
   private expireGrace(): void {
     if (!this.activeSession) return;
-    // 强化弱网保护：联机会话开启后严禁静默切回单人 / AI 模式，始终保持联机态并提示「🟠 重连中…」
     const nextStage = `🟠 重连中… 正在持续等待伙伴响应（${this.activeSession.roomCode}）`;
     this.emitStatus({
       reconnecting: true,
@@ -1047,30 +1002,13 @@ export class VillaNetwork {
     });
     if (this.transportMode === 'p2p') {
       if (this.dataChannel?.readyState !== 'open') {
-        if (this.cfWs?.readyState === WebSocket.OPEN) {
-          this.fallbackToRelay('P2P 直连超时', '🟡 P2P 通道长时间未恢复，自动无缝切换 CF 专属房间转发...');
-        } else {
-          this.fallbackToRelay('P2P 直连超时', '🛰️ P2P 通道长时间未恢复，自动无缝切换兜底通道...');
-        }
+        this.fallbackToMqtt('P2P 直连超时', '🛰️ P2P 通道长时间未恢复，自动无缝切换 MQTT 兜底通道...');
       } else {
         this.publishLiteSnapshot(true);
         this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
       }
       return;
     }
-    if (this.transportMode === 'cf') {
-      if (this.cfWs?.readyState === WebSocket.OPEN) {
-        this.sendCfPing();
-        if (this.activeSession.role === 'host') this.publishHostPresence(this.activeSession.roomCode);
-        else this.publishGuestJoin(this.activeSession.roomCode);
-        this.publishLiteSnapshot(true);
-        this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
-      } else if (this.cfReconnectTimer === null) {
-        this.scheduleCfReconnect('CF 宽限期超时');
-      }
-      return;
-    }
-    // 若长时间无响应且冷却时间已过，自动尝试切换到备用 WSS 节点（仅在国内稳定节点间切换）
     const now = Date.now();
     if (now - this.lastBrokerSwitchAt > BROKER_SWITCH_COOLDOWN_MS && this.client && !this.client.connected) {
       this.tryFailoverBroker('节点连接持续不稳定');
@@ -1079,6 +1017,18 @@ export class VillaNetwork {
       else this.publishGuestJoin(this.activeSession.roomCode);
       this.publishLiteSnapshot(true);
       this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
+    }
+  }
+
+  private recordDisconnectAndMaybeFailover(reason: string): void {
+    const now = Date.now();
+    this.recentDisconnectTimestamps.push(now);
+    this.recentDisconnectTimestamps = this.recentDisconnectTimestamps.filter(
+      (ts) => now - ts <= RAPID_DISCONNECT_WINDOW_MS
+    );
+    if (this.recentDisconnectTimestamps.length >= RAPID_DISCONNECT_FAILOVER_LIMIT) {
+      this.recentDisconnectTimestamps = [];
+      this.tryFailoverBroker(`短时间内连续断开 (${reason})`);
     }
   }
 
@@ -1092,6 +1042,7 @@ export class VillaNetwork {
     const prevBroker = MQTT_BROKERS[this.brokerIndex];
     const nextBroker = MQTT_BROKERS[nextIdx];
     this.consecutiveReconnectFailures = 0;
+    this.recentDisconnectTimestamps = [];
     this.highLatencyStreak = 0;
     this.brokerFailoverCount += 1;
     this.recordDiagEvent(`Broker 切换: ${prevBroker.label} -> ${nextBroker.label} (${reason})`);
@@ -1113,6 +1064,8 @@ export class VillaNetwork {
 
   private clearTimers(): void {
     this.clearGrace();
+    this.clearForegroundProbe();
+    this.clearReconnectBackoff();
     if (this.brokerSwitchTimer !== null) {
       clearTimeout(this.brokerSwitchTimer);
       this.brokerSwitchTimer = null;
@@ -1133,31 +1086,13 @@ export class VillaNetwork {
       clearTimeout(this.p2pReconnectTimer);
       this.p2pReconnectTimer = null;
     }
-    if (this.cfConnectTimer !== null) {
-      clearTimeout(this.cfConnectTimer);
-      this.cfConnectTimer = null;
-    }
-    if (this.cfReconnectTimer !== null) {
-      clearTimeout(this.cfReconnectTimer);
-      this.cfReconnectTimer = null;
-    }
   }
 
   public retryLastSession(): void {
     if (!this.activeSession) return;
     this.lastBrokerSwitchAt = Date.now();
     if (this.transportMode === 'p2p') {
-      if (this.cfWs?.readyState === WebSocket.OPEN) {
-        this.fallbackToRelay('手动切换 CF 专属房', '🟡 已切换至 CF 专属房间转发通道...');
-      } else {
-        this.fallbackToRelay('手动切换 MQTT', '🛰️ 已切换至 EMQX MQTT 兜底节点...');
-      }
-      return;
-    }
-    if (this.transportMode === 'cf') {
-      const { role, roomCode, autoPair } = this.activeSession;
-      this.teardownCfOnly();
-      this.connectMqttRoom(role, roomCode, this.brokerIndex, Boolean(autoPair));
+      this.fallbackToMqtt('手动切换 MQTT', '🛰️ 已切换至 MQTT 兜底节点...');
       return;
     }
     const nextBroker = getNextAutoBrokerIndex(this.brokerIndex);
@@ -1165,33 +1100,19 @@ export class VillaNetwork {
   }
 
   /**
-   * 统一会话启动入口：
-   * 1. 优先连接 Cloudflare Workers + Durable Objects 专属 WebSocket 房间（RELAY_WS_URL / localStorage / ?relay=）；
-   * 2. 通过 CF 专属 WebSocket 转发 WebRTC SDP/ICE 信令，优先建立 P2P DataChannel 直连；
-   * 3. P2P 未通时由 CF 专属房间转发兜底；若 CF 专属房间未配置或不可达，优雅降级至公共 MQTT，确保不断联。
+   * 统一会话启动入口（P2P 优先 + 多节点 MQTT 兜底）：
+   * 1. 直接连接公共 MQTT 节点完成房间配对与 WebRTC 信令交换（无 CF Workers 握手等待）；
+   * 2. 发现对端后自动通过并发 STUN 打洞建立双通道 WebRTC P2P（可靠有序 + 无序不可重传）；
+   * 3. 若 NAT 受限则无缝由 MQTT 兜底，支持多 Broker 自动故障切换。
    */
   private startSession(role: 'host' | 'guest', code: string, brokerIdx: number, autoPair: boolean): void {
     this.brokerFailoverCount = 0;
     this.consecutiveReconnectFailures = 0;
+    this.recentDisconnectTimestamps = [];
     this.highLatencyStreak = 0;
+    this.reconnectAttempt = 0;
     this.p2pFallbackLocked = false;
-    this.cfEverConnected = false;
-    this.cfReconnectAttempt = 0;
     this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
-
-    const relayUrl = getEffectiveRelayWsUrl();
-    this.cfRelayUrl = relayUrl;
-    if (isUsableRelayWsUrl(relayUrl)) {
-      this.connectCfRoom(role, code, autoPair, false);
-      return;
-    }
-
-    this.cfState = 'idle';
-    this.recordDiagEvent(
-      relayUrl
-        ? 'CF 专属地址为占位域名，已优雅降级至公共 MQTT'
-        : '已手动关闭 CF Relay，使用公共 MQTT 通道'
-    );
     this.connectMqttRoom(role, code, this.brokerIndex, autoPair);
   }
 
@@ -1220,47 +1141,17 @@ export class VillaNetwork {
     this.startSession('guest', code, brokerIdx, false);
   }
 
-  private fallbackToRelay(reason: string, toastMsg?: string, lockFallback = true): void {
+  private fallbackToMqtt(reason: string, toastMsg?: string, lockFallback = true): void {
     if (!this.activeSession) return;
     if (lockFallback) this.p2pFallbackLocked = true;
     this.recordDiagEvent(reason);
     this.teardownPeerOnly();
     const wasP2P = this.transportMode === 'p2p';
 
-    if (this.cfWs?.readyState === WebSocket.OPEN) {
-      this.transportMode = 'cf';
-      this.rttSamples = [];
-      const fallbackPhase = this.peerOnline
-        ? 'connected'
-        : this.activeSession.role === 'host' && this.autoPairDecided
-          ? 'waiting'
-          : this.status.phase;
-      this.emitStatus({
-        phase: fallbackPhase,
-        reconnecting: false,
-        channelType: 'cf',
-        brokerLabel: 'CF 专属房',
-        stageText: this.peerOnline
-          ? `CF 专属房间转发通道已接管（${reason}）`
-          : `CF 专属房间信令已就绪（${reason}）`,
-        errorMessage: '',
-      });
-      this.sendCfPing();
-      if (this.peerOnline) {
-        this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
-        this.publishLiteSnapshot(true);
-        this.flushUnackedEntries();
-      }
-      if (toastMsg && wasP2P) {
-        this.callbacks.onAutoReconnectToast?.(toastMsg);
-      }
-      return;
-    }
-
     this.transportMode = 'mqtt';
     const broker = MQTT_BROKERS[this.brokerIndex];
     if (this.client?.connected) {
-      this.rttSamples = [];
+      this.emaRtt = null;
       const fallbackPhase = this.peerOnline
         ? 'connected'
         : this.activeSession.role === 'host' && this.autoPairDecided
@@ -1290,397 +1181,11 @@ export class VillaNetwork {
     if (toastMsg) {
       this.callbacks.onAutoReconnectToast?.(toastMsg);
     }
-    this.connectMqttRoom(role, roomCode, 0, Boolean(autoPair));
-  }
-
-  private sendCfEnvelope(env: CfRoomEnvelope): boolean {
-    if (this.cfWs?.readyState !== WebSocket.OPEN) return false;
-    try {
-      this.cfWs.send(JSON.stringify(env));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  private sendCfPing(): void {
-    if (this.cfWs?.readyState !== WebSocket.OPEN) return;
-    this.lastCfPingSentAt = Date.now();
-    try {
-      this.cfWs.send(JSON.stringify({ type: '__ping', t: this.lastCfPingSentAt }));
-    } catch {
-      // ignore send error
-    }
-  }
-
-  private startCfHeartbeat(): void {
-    this.stopCfHeartbeat();
-    this.sendCfPing();
-    this.cfHeartbeatTimer = window.setInterval(() => {
-      if (this.cfWs?.readyState !== WebSocket.OPEN) return;
-      this.sendCfPing();
-    }, CF_HEARTBEAT_INTERVAL_MS);
-  }
-
-  private stopCfHeartbeat(): void {
-    if (this.cfHeartbeatTimer !== null) {
-      clearInterval(this.cfHeartbeatTimer);
-      this.cfHeartbeatTimer = null;
-    }
-  }
-
-  private teardownCfOnly(): void {
-    this.stopCfHeartbeat();
-    if (this.cfConnectTimer !== null) {
-      clearTimeout(this.cfConnectTimer);
-      this.cfConnectTimer = null;
-    }
-    if (this.cfReconnectTimer !== null) {
-      clearTimeout(this.cfReconnectTimer);
-      this.cfReconnectTimer = null;
-    }
-    if (this.cfWs) {
-      const oldWs = this.cfWs;
-      this.cfWs = null;
-      oldWs.onopen = null;
-      oldWs.onmessage = null;
-      oldWs.onerror = null;
-      oldWs.onclose = null;
-      try {
-        oldWs.close();
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  private scheduleCfReconnect(reason: string): void {
-    if (!this.activeSession) return;
-    const { role, roomCode, autoPair } = this.activeSession;
-    if (this.cfReconnectTimer !== null) return;
-
-    if (this.cfReconnectAttempt < CF_RECONNECT_BACKOFF_MS.length) {
-      const delayMs = CF_RECONNECT_BACKOFF_MS[this.cfReconnectAttempt];
-      this.cfReconnectAttempt += 1;
-      const delaySec = Math.round(delayMs / 1000);
-      this.recordDiagEvent(`CF 断线 (${reason})，${delaySec}s 后指数退避重连 (#${this.cfReconnectAttempt})`);
-      if (this.transportMode !== 'p2p') {
-        this.beginGrace(`🟠 重连中… CF 专属房 ${delaySec}s 后重连`);
-        this.emitStatus({
-          reconnecting: true,
-          stageText: `🟠 CF 专属房间断开，${delaySec}s 后自动重连（第 ${this.cfReconnectAttempt}/${CF_RECONNECT_BACKOFF_MS.length} 次）...`,
-        });
-      }
-      this.cfReconnectTimer = window.setTimeout(() => {
-        this.cfReconnectTimer = null;
-        if (!this.activeSession) return;
-        this.connectCfRoom(role, roomCode, Boolean(autoPair), true);
-      }, delayMs);
-      return;
-    }
-
-    // 1s → 2s → 4s 三次指数退避均失败：若 P2P 仍活着则继续保活，否则优雅降级至公共 MQTT 保证不断联
-    if (this.transportMode === 'p2p' && this.dataChannel?.readyState === 'open') {
-      this.recordDiagEvent('CF 重连失败，保持现有 P2P 直连通道');
-      return;
-    }
-    this.recordDiagEvent(`CF 指数退避重连耗尽 (${reason})，优雅降级至公共 MQTT`);
-    this.callbacks.onAutoReconnectToast?.('🛰️ CF 专属房间暂不可达，已优雅切换公共 MQTT 备用通道...');
-    this.teardownCfOnly();
     this.connectMqttRoom(role, roomCode, this.brokerIndex, Boolean(autoPair));
   }
 
-  private connectCfRoom(
-    role: 'host' | 'guest',
-    code: string,
-    autoPair: boolean,
-    isReconnect: boolean
-  ): void {
-    const baseUrl = this.cfRelayUrl || getEffectiveRelayWsUrl();
-    if (!isUsableRelayWsUrl(baseUrl) || typeof WebSocket === 'undefined') {
-      this.connectMqttRoom(role, code, this.brokerIndex, autoPair);
-      return;
-    }
-
-    // Stop any previous MQTT or CF socket without wiping active P2P during a CF signaling reconnect
-    if (!isReconnect) {
-      this.teardownClientOnly(false);
-      this.teardownPeerOnly();
-      this.teardownCfOnly();
-      this.transportMode = 'cf';
-      this.rttSamples = [];
-      this.clientId = `villa150_${role[0]}_${code.slice(0, 12)}_${Math.random().toString(36).slice(2, 8)}`;
-      this.remoteClientId = '';
-      this.peerOnline = false;
-      this.autoPairDecided = !autoPair;
-      this.snapshotReceivedForConn = false;
-      this.receivedSeqs = [];
-      this.receivedSeqSet.clear();
-      this.receivedMsgIds = [];
-      this.receivedMsgIdSet.clear();
-      const prevEver = this.activeSession?.roomCode === code ? this.activeSession.hasEverConnected : false;
-      this.activeSession = { role, roomCode: code, hasEverConnected: prevEver, autoPair };
-      this.emitStatus({
-        phase: autoPair ? 'connecting' : role === 'host' ? 'creating' : 'connecting',
-        reconnecting: prevEver,
-        role,
-        roomCode: code,
-        retryCount: 0,
-        channelType: 'cf',
-        brokerLabel: 'CF 专属房',
-        stageText: autoPair
-          ? `正在连接 CF 专属房间 ${code} 自动配对...`
-          : `正在连接 CF 专属房间 ${code}...`,
-        errorMessage: '',
-        remoteName: prevEver ? this.status.remoteName : '',
-        pingMs: null,
-      });
-    } else {
-      this.teardownCfOnly();
-      if (this.dataChannel?.readyState !== 'open') {
-        this.transportMode = 'cf';
-      }
-    }
-
-    this.cfState = 'connecting';
-    this.cfRelayUrl = baseUrl;
-    const wsUrl = buildCfRoomWsUrl(baseUrl, code, this.clientId);
-
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(wsUrl);
-    } catch {
-      this.cfState = 'error';
-      if (!this.cfEverConnected) {
-        this.recordDiagEvent('CF WebSocket 初始化失败，优雅降级至公共 MQTT');
-        this.connectMqttRoom(role, code, this.brokerIndex, autoPair);
-      } else {
-        this.scheduleCfReconnect('WebSocket 创建失败');
-      }
-      return;
-    }
-
-    this.cfWs = ws;
-    let opened = false;
-
-    this.cfConnectTimer = window.setTimeout(() => {
-      this.cfConnectTimer = null;
-      if (this.cfWs !== ws || opened) return;
-      this.cfState = 'error';
-      try {
-        ws.close();
-      } catch {
-        // ignore
-      }
-      if (!this.cfEverConnected) {
-        this.recordDiagEvent('CF 专属房间建连超时 (5s)，优雅降级至公共 MQTT');
-        this.callbacks.onAutoReconnectToast?.('🛰️ CF 专属房间连接超时，已优雅切换公共 MQTT 通道...');
-        this.teardownCfOnly();
-        this.connectMqttRoom(role, code, this.brokerIndex, autoPair);
-      } else {
-        this.scheduleCfReconnect('建连超时');
-      }
-    }, CF_CONNECT_TIMEOUT_MS);
-
-    ws.onopen = () => {
-      if (this.cfWs !== ws || !this.activeSession) return;
-      opened = true;
-      this.cfEverConnected = true;
-      this.cfReconnectAttempt = 0;
-      this.cfState = 'connected';
-      if (this.cfConnectTimer !== null) {
-        clearTimeout(this.cfConnectTimer);
-        this.cfConnectTimer = null;
-      }
-      if (this.cfReconnectTimer !== null) {
-        clearTimeout(this.cfReconnectTimer);
-        this.cfReconnectTimer = null;
-      }
-      if (this.dataChannel?.readyState !== 'open') {
-        this.transportMode = 'cf';
-      }
-      this.recordDiagEvent(isReconnect ? 'CF 专属房间重连成功' : 'CF 专属房间已连接');
-      this.startCfHeartbeat();
-      // 立即广播 WebRTC 信令就绪，优先协商 P2P DataChannel
-      this.announceWebRtcReady(true);
-
-      const activeRole = this.activeSession.role;
-      if (autoPair && !this.autoPairDecided) {
-        this.sendCfEnvelope({ cfKind: 'presence_probe', from: this.clientId, sentAt: Date.now() });
-        this.autoPairTimer = window.setTimeout(() => {
-          if (this.cfWs !== ws || !this.activeSession || this.autoPairDecided) return;
-          this.autoPairDecided = true;
-          this.activeSession.role = 'host';
-          this.publishHostPresence(code);
-          this.publishLiteSnapshot(true);
-          if (!this.peerOnline) {
-            this.emitStatus({
-              phase: 'waiting',
-              role: 'host',
-              channelType: this.transportMode === 'p2p' ? 'p2p' : 'cf',
-              brokerLabel: this.transportMode === 'p2p' ? 'P2P 直连' : 'CF 专属房',
-              stageText: `🏠 已进入 CF 专属小屋（${code}），等待伙伴自动配对...`,
-              errorMessage: '',
-            });
-          }
-        }, AUTO_PAIR_PROBE_MS);
-        return;
-      }
-
-      if (this.peerOnline) {
-        this.recoverFromGrace();
-        if (activeRole === 'host') this.publishHostPresence(code);
-        else this.publishGuestJoin(code);
-        this.publishLiteSnapshot(true);
-        this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
-        this.flushUnackedEntries();
-        this.callbacks.onResyncNeeded?.();
-        return;
-      }
-
-      if (activeRole === 'host') {
-        this.publishHostPresence(code);
-        this.publishLiteSnapshot(true);
-        this.emitStatus({
-          phase: 'waiting',
-          channelType: 'cf',
-          brokerLabel: 'CF 专属房',
-          stageText: `CF 专属房已上线 · 等待伙伴加入房间 ${code}`,
-          errorMessage: '',
-        });
-      } else {
-        this.sendCfEnvelope({ cfKind: 'presence_probe', from: this.clientId, sentAt: Date.now() });
-        this.publishGuestJoin(code);
-        this.publishLiteSnapshot(true);
-        this.emitStatus({
-          phase: 'connecting',
-          channelType: 'cf',
-          brokerLabel: 'CF 专属房',
-          stageText: `CF 专属房已连通，正在同步房间 ${code} 状态...`,
-          errorMessage: '',
-        });
-        this.guestJoinRetryTimer = window.setTimeout(() => {
-          if (this.cfWs === ws && ws.readyState === WebSocket.OPEN && !this.peerOnline) {
-            this.sendCfEnvelope({ cfKind: 'presence_probe', from: this.clientId, sentAt: Date.now() });
-            this.publishGuestJoin(code);
-          }
-        }, 2000);
-      }
-    };
-
-    ws.onmessage = (ev) => {
-      if (this.cfWs !== ws || !this.activeSession) return;
-      const raw = typeof ev.data === 'string' ? ev.data : '';
-      if (!raw) return;
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(raw) as Record<string, unknown>;
-      } catch {
-        return;
-      }
-      if (!parsed || typeof parsed !== 'object') return;
-
-      // CF Workers 心跳响应 {"type":"__pong"}：实时计算并更新顶部状态胶囊 RTT
-      if (parsed.type === '__pong') {
-        const sentAt = typeof parsed.t === 'number' ? parsed.t : this.lastCfPingSentAt;
-        const rawRtt = sentAt > 0 ? Date.now() - sentAt : 0;
-        if (rawRtt >= 0 && rawRtt < 15000 && this.transportMode !== 'p2p') {
-          this.rttSamples.push(rawRtt);
-          if (this.rttSamples.length > RTT_SMOOTH_WINDOW) {
-            this.rttSamples.shift();
-          }
-          const avgRtt = Math.max(
-            1,
-            Math.round(this.rttSamples.reduce((sum, v) => sum + v, 0) / this.rttSamples.length)
-          );
-          this.emitStatus({ pingMs: avgRtt });
-        }
-        return;
-      }
-      if (parsed.type === '__ping') {
-        return;
-      }
-
-      const env = parsed as unknown as CfRoomEnvelope;
-      if (!env.cfKind || env.from === this.clientId) return;
-      const currentRole = this.activeSession.role;
-
-      switch (env.cfKind) {
-        case 'presence_probe': {
-          if (currentRole === 'host' && this.autoPairDecided) {
-            this.publishHostPresence(this.activeSession.roomCode);
-            this.publishLiteSnapshot(true);
-            this.announceWebRtcReady(false);
-          }
-          break;
-        }
-        case 'presence': {
-          const text = JSON.stringify(env.payload);
-          if (autoPair && !this.autoPairDecided) {
-            this.handleAutoPairPresence(text);
-          } else if (currentRole === 'guest') {
-            this.handlePresenceMessage(text);
-          } else if (autoPair && currentRole === 'host') {
-            this.handleConcurrentHostPresence(text);
-          }
-          break;
-        }
-        case 'join': {
-          if (currentRole === 'host') {
-            this.handleGuestJoinMessage(JSON.stringify(env.payload));
-            // 主动补发一次房主快照，确保 CF 房间无 retain 也能秒级同步
-            this.publishHostPresence(this.activeSession.roomCode);
-          }
-          break;
-        }
-        case 'lite_snapshot': {
-          this.handleLiteSnapshotMessage(JSON.stringify(env.payload));
-          break;
-        }
-        case 'signal': {
-          this.handleWebRtcSignalMessage(JSON.stringify(env.payload));
-          break;
-        }
-        case 'packet': {
-          this.handlePacketMessage(JSON.stringify(env.payload), currentRole);
-          break;
-        }
-      }
-    };
-
-    ws.onerror = () => {
-      if (this.cfWs !== ws || !this.activeSession) return;
-      this.cfState = 'error';
-      this.recordDiagEvent('CF WebSocket 发生连接错误');
-    };
-
-    ws.onclose = () => {
-      if (this.cfWs !== ws || !this.activeSession) return;
-      this.stopCfHeartbeat();
-      if (this.cfConnectTimer !== null) {
-        clearTimeout(this.cfConnectTimer);
-        this.cfConnectTimer = null;
-      }
-      this.cfWs = null;
-      this.cfState = 'disconnected';
-
-      if (!this.cfEverConnected) {
-        this.recordDiagEvent('CF 专属房间无法建立连接，优雅降级至公共 MQTT');
-        this.callbacks.onAutoReconnectToast?.('🛰️ CF 专属房间暂不可达，已优雅切换公共 MQTT 通道...');
-        this.connectMqttRoom(role, code, this.brokerIndex, autoPair);
-        return;
-      }
-
-      this.scheduleCfReconnect('连接关闭');
-    };
-  }
-
   private publishSignal(msg: WebRtcSignalMessage): boolean {
-    if (!this.activeSession) return false;
-    if (this.cfWs?.readyState === WebSocket.OPEN) {
-      return this.sendCfEnvelope({ cfKind: 'signal', from: this.clientId, payload: msg });
-    }
-    if (!this.client?.connected) return false;
+    if (!this.activeSession || !this.client?.connected) return false;
     const prefix = buildRoomTopicPrefix(this.activeSession.roomCode);
     try {
       this.client.publish(`${prefix}/signal`, JSON.stringify(msg), { qos: 0, retain: false });
@@ -1690,7 +1195,7 @@ export class VillaNetwork {
     }
   }
 
-  /** 通过 CF 专属 WebSocket / MQTT 信令通道广播本端随机 clientId，触发双方按字典序自动协商 Offer/Answer */
+  /** 通过 MQTT 信令通道广播本端随机 clientId，触发双方按字典序自动协商 Offer/Answer */
   private announceWebRtcReady(forceRetry = false): void {
     if (!this.activeSession || !this.isSignalingConnected() || !isWebRTCSupported()) return;
     if (this.dataChannel?.readyState === 'open' && !forceRetry) return;
@@ -1713,8 +1218,7 @@ export class VillaNetwork {
       this.p2pHandshakeTimer = null;
       if (!this.activeSession) return;
       if (this.dataChannel?.readyState === 'open') return;
-      // 8s 内未能连通 WebRTC DataChannel：静默保持/回退 CF 专属房间或 MQTT 兜底通道，不弹窗阻断游戏
-      this.fallbackToRelay('P2P 握手超时 (8s)', undefined, true);
+      this.fallbackToMqtt('P2P 握手超时 (8s)', undefined, true);
     }, P2P_HANDSHAKE_TIMEOUT_MS);
   }
 
@@ -1727,9 +1231,12 @@ export class VillaNetwork {
 
     let pc: RTCPeerConnection;
     try {
-      pc = new RTCPeerConnection({ iceServers: PEER_ICE_SERVERS });
+      pc = new RTCPeerConnection({
+        iceServers: PEER_ICE_SERVERS,
+        iceCandidatePoolSize: 4,
+      });
     } catch {
-      this.fallbackToRelay('WebRTC 初始化失败', undefined, true);
+      this.fallbackToMqtt('WebRTC 初始化失败', undefined, true);
       return null;
     }
     this.peerConn = pc;
@@ -1753,7 +1260,7 @@ export class VillaNetwork {
         if (this.transportMode === 'p2p') {
           this.handleDataChannelDrop('P2P 连接断开');
         } else if (!this.p2pFallbackLocked) {
-          this.fallbackToRelay('NAT 穿透受限', undefined, true);
+          this.fallbackToMqtt('NAT 穿透受限', undefined, true);
         }
       }
     };
@@ -1761,7 +1268,7 @@ export class VillaNetwork {
     pc.oniceconnectionstatechange = () => {
       if (this.peerConn !== pc || !this.activeSession) return;
       if (pc.iceConnectionState === 'failed' && this.dataChannel?.readyState !== 'open') {
-        this.fallbackToRelay('ICE failed (需要 TURN 中继)', undefined, true);
+        this.fallbackToMqtt('ICE failed (回退 MQTT 兜底)', undefined, true);
       } else {
         this.emitStatus({});
       }
@@ -1769,7 +1276,11 @@ export class VillaNetwork {
 
     pc.ondatachannel = (ev) => {
       if (this.peerConn !== pc || !this.activeSession) return;
-      this.bindDataChannel(ev.channel);
+      if (ev.channel.label === P2P_FAST_CHANNEL_LABEL) {
+        this.bindFastDataChannel(ev.channel);
+      } else {
+        this.bindDataChannel(ev.channel);
+      }
     };
 
     return pc;
@@ -1782,7 +1293,6 @@ export class VillaNetwork {
     if (this.p2pFallbackLocked && !force) return;
     if (this.dataChannel?.readyState === 'open' && this.p2pRemotePeerId === remoteId && !force) return;
 
-    // 已有同对端正在协商中的连接且未强制重连，避免重复发 Offer
     if (
       !force &&
       this.peerConn &&
@@ -1797,7 +1307,6 @@ export class VillaNetwork {
 
     const amOfferer = this.clientId > remoteId;
     if (!amOfferer) {
-      // 字典序较小者作为 Answerer 等待对端 Offer，同时启动 8s 超时兜底
       if (this.p2pHandshakeTimer === null) {
         this.armP2PHandshakeTimeout();
       }
@@ -1810,10 +1319,17 @@ export class VillaNetwork {
     this.armP2PHandshakeTimeout();
 
     try {
-      const dc = pc.createDataChannel(P2P_DATA_CHANNEL_LABEL, { ordered: true });
-      this.bindDataChannel(dc);
+      // 1) 可靠有序通道：关键事件（聊天、小游戏指令、准备、结算、快照）
+      const reliableDc = pc.createDataChannel(P2P_DATA_CHANNEL_LABEL, { ordered: true });
+      this.bindDataChannel(reliableDc);
+      // 2) 无序不可重传通道：实时位置同步与高频状态包，彻底消除队头阻塞
+      const fastDc = pc.createDataChannel(P2P_FAST_CHANNEL_LABEL, {
+        ordered: false,
+        maxRetransmits: 0,
+      });
+      this.bindFastDataChannel(fastDc);
     } catch {
-      this.fallbackToRelay('创建 DataChannel 失败', undefined, true);
+      this.fallbackToMqtt('创建 DataChannel 失败', undefined, true);
       return;
     }
 
@@ -1836,7 +1352,7 @@ export class VillaNetwork {
       })
       .catch(() => {
         if (this.peerConn === pc) {
-          this.fallbackToRelay('WebRTC Offer 失败', undefined, true);
+          this.fallbackToMqtt('WebRTC Offer 失败', undefined, true);
         }
       });
   }
@@ -1860,10 +1376,8 @@ export class VillaNetwork {
       if (this.dataChannel?.readyState === 'open' && this.p2pRemotePeerId === msg.from) {
         return;
       }
-      // 收到对端上线或切后台恢复问候：允许重新协商一次 P2P
       this.p2pFallbackLocked = false;
       this.maybeStartWebRtcHandshake(msg.from, false);
-      // 若对方字典序较小则主动回复一次 hello 确保双方都知道彼此 clientId
       if (this.clientId < msg.from) {
         this.publishSignal({
           type: 'webrtc_hello',
@@ -1877,7 +1391,6 @@ export class VillaNetwork {
     }
 
     if (msg.type === 'webrtc_offer' && msg.sdp) {
-      // Glare 防护：如果我方 clientId 更大且已经在协商中，忽略来自较小端的 Offer
       if (
         this.clientId > msg.from &&
         this.peerConn &&
@@ -1912,7 +1425,7 @@ export class VillaNetwork {
         })
         .catch(() => {
           if (this.peerConn === pc) {
-            this.fallbackToRelay('WebRTC Answer 失败', undefined, true);
+            this.fallbackToMqtt('WebRTC Answer 失败', undefined, true);
           }
         });
       return;
@@ -1926,7 +1439,7 @@ export class VillaNetwork {
         .then(() => this.flushPendingIceCandidates(pc))
         .catch(() => {
           if (this.peerConn === pc) {
-            this.fallbackToRelay('WebRTC 远端应答异常', undefined, true);
+            this.fallbackToMqtt('WebRTC 远端应答异常', undefined, true);
           }
         });
       return;
@@ -1957,6 +1470,40 @@ export class VillaNetwork {
     }
   }
 
+  private bindFastDataChannel(dc: RTCDataChannel): void {
+    if (this.fastChannel && this.fastChannel !== dc) {
+      try {
+        this.fastChannel.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.fastChannel = dc;
+
+    dc.onopen = () => {
+      if (this.fastChannel !== dc || !this.activeSession) return;
+      this.recordDiagEvent('P2P 高频无序通道已就绪 (ordered:false, maxRetransmits:0)');
+      this.emitStatus({});
+    };
+
+    dc.onmessage = (ev) => {
+      if (this.fastChannel !== dc || !this.activeSession) return;
+      const text = typeof ev.data === 'string' ? ev.data : '';
+      if (!text) return;
+      this.handlePacketMessage(text, this.activeSession.role);
+    };
+
+    dc.onclose = () => {
+      if (this.fastChannel === dc) {
+        this.fastChannel = null;
+      }
+    };
+
+    dc.onerror = () => {
+      // Unreliable channel failure is non-fatal; high-frequency traffic seamlessly falls back to reliable dataChannel
+    };
+  }
+
   private bindDataChannel(dc: RTCDataChannel): void {
     if (this.dataChannel && this.dataChannel !== dc) {
       try {
@@ -1977,9 +1524,13 @@ export class VillaNetwork {
         clearTimeout(this.p2pReconnectTimer);
         this.p2pReconnectTimer = null;
       }
+      this.clearForegroundProbe();
+      this.clearReconnectBackoff();
+      this.reconnectAttempt = 0;
       this.p2pFallbackLocked = false;
       this.transportMode = 'p2p';
-      this.rttSamples = [];
+      this.emaRtt = null;
+      this.lastSentMetaSig = '';
       this.lastActivityAt = Date.now();
       const role = this.activeSession.role;
       const wasOnline = this.peerOnline;
@@ -1992,7 +1543,7 @@ export class VillaNetwork {
           role,
           channelType: 'p2p',
           brokerLabel: 'P2P 直连',
-          stageText: '原生 WebRTC P2P 直连已连通（低延迟模式）',
+          stageText: '原生 WebRTC P2P 直连已连通（低延迟双通道）',
           errorMessage: '',
         });
         this.startHeartbeat();
@@ -2000,7 +1551,6 @@ export class VillaNetwork {
       } else {
         this.markPeerConnected(role);
       }
-      // DataChannel 开启或重连后立即测 P2P RTT 并交换最新状态快照
       this.publishWire({ s: this.clientId, p: { type: 'PING', sentAt: Date.now() } }, 0);
       this.publishLiteSnapshot(true);
       this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
@@ -2026,7 +1576,7 @@ export class VillaNetwork {
     dc.onerror = () => {
       if (this.dataChannel !== dc || !this.activeSession) return;
       if (dc.readyState !== 'open' && this.transportMode !== 'p2p') {
-        this.fallbackToRelay('P2P DataChannel 握手失败', undefined, true);
+        this.fallbackToMqtt('P2P DataChannel 握手失败', undefined, true);
       }
     };
   }
@@ -2034,19 +1584,6 @@ export class VillaNetwork {
   private handleDataChannelDrop(reason: string): void {
     if (!this.activeSession) return;
     this.recordDiagEvent(reason);
-    // 若 CF 专属房间仍在线，无缝回退由 CF 专属房间转发继续游玩，不弹窗不切回单人模式，并安排一次 P2P 重握手
-    if (this.cfWs?.readyState === WebSocket.OPEN) {
-      this.transportMode = 'cf';
-      this.emitStatus({
-        channelType: 'cf',
-        brokerLabel: 'CF 专属房',
-        stageText: `${reason}，已切回 CF 专属房间转发并准备重试 P2P`,
-      });
-      this.sendCfPing();
-      this.scheduleP2PReconnect();
-      return;
-    }
-    // 若 MQTT 仍在线，先无缝回退由 MQTT 兜底继续游玩，不弹窗不切回单人模式，并安排一次 P2P 重握手
     if (this.client?.connected) {
       this.transportMode = 'mqtt';
       const broker = MQTT_BROKERS[this.brokerIndex];
@@ -2060,9 +1597,6 @@ export class VillaNetwork {
     }
     if (this.peerOnline || this.activeSession.hasEverConnected) {
       this.beginGrace(`🟠 重连中… ${reason}，正在自动恢复`);
-      if (this.cfEverConnected && this.cfReconnectTimer === null) {
-        this.scheduleCfReconnect(reason);
-      }
       this.scheduleP2PReconnect();
     }
   }
@@ -2095,6 +1629,19 @@ export class VillaNetwork {
       this.p2pReconnectTimer = null;
     }
     this.pendingIceCandidates = [];
+    if (this.fastChannel) {
+      const oldFast = this.fastChannel;
+      this.fastChannel = null;
+      oldFast.onopen = null;
+      oldFast.onmessage = null;
+      oldFast.onclose = null;
+      oldFast.onerror = null;
+      try {
+        oldFast.close();
+      } catch {
+        // ignore
+      }
+    }
     if (this.dataChannel) {
       const oldDc = this.dataChannel;
       this.dataChannel = null;
@@ -2139,12 +1686,12 @@ export class VillaNetwork {
     }
 
     this.teardownClientOnly(false);
-    this.teardownCfOnly();
     this.teardownPeerOnly();
     this.transportMode = 'mqtt';
     this.mqttState = 'connecting';
     this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
-    this.rttSamples = [];
+    this.emaRtt = null;
+    this.lastSentMetaSig = '';
     const broker = MQTT_BROKERS[this.brokerIndex];
     const prefix = buildRoomTopicPrefix(code);
     const presenceTopic = `${prefix}/presence`;
@@ -2173,13 +1720,13 @@ export class VillaNetwork {
       brokerLabel: broker.label,
       stageText: autoPair
         ? `正在自动配对专属小屋 ${code}（${broker.label}）...`
-        : `正在连接 ${broker.label} 公共节点（${prefix}）...`,
+        : `正在连接 ${broker.label}（${prefix}）...`,
       errorMessage: '',
       remoteName: prevEver ? this.status.remoteName : '',
       pingMs: null,
     });
 
-    // If current broker fails to connect within 6.5s, seamlessly fail over to next allowed backup broker (skip manual-only overseas nodes)!
+    // 若主节点握手超时，自动切换至下一个备用公共 Broker
     this.brokerSwitchTimer = window.setTimeout(() => {
       if (!this.activeSession || this.activeSession.roomCode !== code || this.transportMode !== 'mqtt') return;
       if (this.client?.connected) return;
@@ -2190,7 +1737,7 @@ export class VillaNetwork {
           this.brokerFailoverCount += 1;
           this.lastBrokerSwitchAt = Date.now();
           this.callbacks.onAutoReconnectToast?.(
-            `🛰️ ${broker.label} 响应较慢，自动切换备用节点 ${MQTT_BROKERS[nextIdx].label}...`
+            `🛰️ ${broker.label} 握手超时，自动切换备用节点 ${MQTT_BROKERS[nextIdx].label}...`
           );
           this.connectMqttRoom(role, code, nextIdx, autoPair);
           return;
@@ -2209,7 +1756,7 @@ export class VillaNetwork {
       clean: true,
       keepalive: 30,
       reconnectPeriod: 1500,
-      connectTimeout: 6000,
+      connectTimeout: 5500,
       will:
         !autoPair && role === 'host'
           ? {
@@ -2227,6 +1774,8 @@ export class VillaNetwork {
       this.mqttState = 'connected';
       this.consecutiveReconnectFailures = 0;
       this.highLatencyStreak = 0;
+      this.reconnectAttempt = 0;
+      this.clearReconnectBackoff();
       if (this.brokerSwitchTimer !== null) {
         clearTimeout(this.brokerSwitchTimer);
         this.brokerSwitchTimer = null;
@@ -2234,11 +1783,9 @@ export class VillaNetwork {
 
       client.subscribe(`${prefix}/#`, { qos: 1 }, (err) => {
         if (err || this.client !== client || !this.activeSession) return;
-        // 订阅成功后立即广播 WebRTC 信令就绪消息，触发双方一次性免暗号 P2P 握手
         this.announceWebRtcReady(true);
         const activeRole = this.activeSession.role;
         if (autoPair && !this.autoPairDecided) {
-          // 探测 retain presence：若 900ms 内发现已有房主在线则自动作为访客加入，否则自动认领房主
           this.autoPairTimer = window.setTimeout(() => {
             if (this.client !== client || !this.activeSession || this.autoPairDecided) return;
             this.autoPairDecided = true;
@@ -2289,7 +1836,6 @@ export class VillaNetwork {
             this.send({ type: 'REQUEST_LITE_SNAPSHOT' }, { reliable: true, qos: 1 });
             this.callbacks.onResyncNeeded?.();
           }
-          // Safety nudge if host presence hasn't arrived in 2s
           this.guestJoinRetryTimer = window.setTimeout(() => {
             if (this.client === client && client.connected && !this.peerOnline) {
               this.publishGuestJoin(code);
@@ -2321,8 +1867,9 @@ export class VillaNetwork {
       this.beginGrace(`🟠 重连中… ${broker.label} 离线`);
       this.emitStatus({
         reconnecting: true,
-        stageText: `🟠 重连中… ${broker.label} 离线，1.5s 后自动恢复`,
+        stageText: `🟠 重连中… ${broker.label} 离线，自动恢复中`,
       });
+      this.recordDisconnectAndMaybeFailover('offline');
     });
 
     client.on('close', () => {
@@ -2330,6 +1877,7 @@ export class VillaNetwork {
       this.mqttState = 'disconnected';
       this.recordDiagEvent(`MQTT disconnect (${broker.label})`);
       this.beginGrace(`🟠 重连中… ${broker.label} 连接中断`);
+      this.recordDisconnectAndMaybeFailover('close');
     });
 
     client.on('error', (err) => {
@@ -2360,14 +1908,12 @@ export class VillaNetwork {
 
       if (topic === presenceTopic) {
         if (autoPair && !this.autoPairDecided) {
-          // 自动配对探测阶段：发现有效房主则立即切为访客加入
           this.handleAutoPairPresence(text);
           return;
         }
         if (currentRole === 'guest') {
           this.handlePresenceMessage(text);
         } else if (autoPair && currentRole === 'host') {
-          // 并发建房冲突消解：clientId 字典序更大的一方主动降级为访客
           this.handleConcurrentHostPresence(text);
         }
         return;
@@ -2450,6 +1996,7 @@ export class VillaNetwork {
   public publishHostPresence(roomCode?: string): void {
     const code = roomCode ?? this.activeSession?.roomCode;
     if (!code || this.activeSession?.role !== 'host') return;
+    if (!this.client?.connected) return;
     const state = this.hostStateProvider ? this.hostStateProvider() : null;
     const payload: HostPresencePayload = {
       online: true,
@@ -2459,32 +2006,22 @@ export class VillaNetwork {
       hostPlayer: state?.player,
       snapshot: state?.world,
     };
-    if (this.cfWs?.readyState === WebSocket.OPEN) {
-      this.sendCfEnvelope({ cfKind: 'presence', from: this.clientId, payload });
-      return;
-    }
-    if (!this.client?.connected) return;
     const prefix = buildRoomTopicPrefix(code);
     this.client.publish(`${prefix}/presence`, JSON.stringify(payload), { qos: 1, retain: true });
   }
 
   private publishGuestJoin(roomCode: string): void {
+    if (!this.client?.connected) return;
     const payload: GuestJoinPayload = {
       senderClientId: this.clientId,
       joinedAt: Date.now(),
     };
-    if (this.cfWs?.readyState === WebSocket.OPEN) {
-      this.sendCfEnvelope({ cfKind: 'join', from: this.clientId, payload });
-      return;
-    }
-    if (!this.client?.connected) return;
     const prefix = buildRoomTopicPrefix(roomCode);
     this.client.publish(`${prefix}/join`, JSON.stringify(payload), { qos: 0, retain: false });
   }
 
   private handlePresenceMessage(text: string): void {
     if (!text.trim()) {
-      // Host cleared retained presence (closed tab / will message): 进入宽限期，房主 12s 内重新上线则无感恢复
       if (this.peerOnline) {
         this.beginGrace(`🟠 网络重连中… 房主暂时离线，等待房主重新上线房间 ${this.activeSession?.roomCode ?? ''}`);
       }
@@ -2500,20 +2037,18 @@ export class VillaNetwork {
       const isFirstOrNewHost = !this.peerOnline || this.remoteClientId !== pres.hostClientId;
       this.remoteClientId = pres.hostClientId;
       if (!isFirstOrNewHost) this.recoverFromGrace();
-      // 发现房主 clientId 后自动触发 WebRTC P2P 信令握手（字典序较大者发 Offer）
       this.maybeStartWebRtcHandshake(pres.hostClientId, false);
 
       if (isFirstOrNewHost) {
         this.markPeerConnected('guest');
-        // Apply retained host snapshot immediately for sub-second sync!
         if (pres.hostPlayer) {
+          this.lastRemotePlayerState = pres.hostPlayer;
           this.callbacks.onPacket({ type: 'HELLO', player: pres.hostPlayer });
         }
         if (pres.snapshot && !this.snapshotReceivedForConn) {
           this.snapshotReceivedForConn = true;
           this.callbacks.onPacket({ type: 'WORLD_SNAPSHOT', world: pres.snapshot });
         }
-        // Also ask host for any live unretained updates
         this.send({ type: 'REQUEST_SNAPSHOT' }, { reliable: true });
       }
     } catch {
@@ -2532,7 +2067,6 @@ export class VillaNetwork {
       const isReconnect = Boolean(this.activeSession?.hasEverConnected) && this.remoteClientId === msg.senderClientId;
       this.remoteClientId = msg.senderClientId;
       this.markPeerConnected('host', isReconnect);
-      // 发现访客 clientId 后自动触发 WebRTC P2P 信令握手（字典序较大者发 Offer）
       this.maybeStartWebRtcHandshake(msg.senderClientId, false);
     } catch {
       // Ignore malformed join message
@@ -2542,7 +2076,11 @@ export class VillaNetwork {
   private markPeerConnected(role: 'host' | 'guest', explicitReconnect?: boolean): void {
     const isReconnect = explicitReconnect ?? Boolean(this.activeSession?.hasEverConnected);
     this.clearGrace();
+    this.clearForegroundProbe();
+    this.clearReconnectBackoff();
+    this.reconnectAttempt = 0;
     this.peerOnline = true;
+    this.lastSentMetaSig = '';
     this.lastActivityAt = Date.now();
     if (this.activeSession) {
       this.activeSession.hasEverConnected = true;
@@ -2556,18 +2094,7 @@ export class VillaNetwork {
         retryCount: 0,
         channelType: 'p2p',
         brokerLabel: 'P2P 直连',
-        stageText: `WebRTC P2P 直连已连通（低延迟模式）`,
-        errorMessage: '',
-      });
-    } else if (this.transportMode === 'cf') {
-      this.emitStatus({
-        phase: 'connected',
-        reconnecting: false,
-        role,
-        retryCount: 0,
-        channelType: 'cf',
-        brokerLabel: 'CF 专属房',
-        stageText: `CF 专属房间实时通道已连通（15s 心跳保活中）`,
+        stageText: 'WebRTC P2P 直连已连通（低延迟双通道）',
         errorMessage: '',
       });
     } else {
@@ -2597,15 +2124,22 @@ export class VillaNetwork {
     } catch {
       return;
     }
-    if (!env || typeof env !== 'object' || env.s === this.clientId || !env.p) return;
+    if (!env || typeof env !== 'object' || env.s === this.clientId) return;
 
-    const packet = env.p;
-    // 仅对端真实发来的包才算活动（不再把自己回环的包误当作对端心跳）
+    let packet: NetPacket | undefined = env.p;
+    if (!packet && env.ps) {
+      const decoded = decodeCompactPlayer(env.ps, this.lastRemotePlayerState);
+      if (!decoded) return;
+      this.lastRemotePlayerState = decoded;
+      packet = { type: 'PLAYER_STATE', player: decoded };
+    }
+    if (!packet) return;
+
     this.lastActivityAt = Date.now();
     this.lastPeerMessageAt = Date.now();
+    this.clearForegroundProbe();
     if (this.peerOnline) this.recoverFromGrace();
 
-    // If partner wasn't marked online yet (e.g., joined simultaneously), mark connected on any valid packet!
     if (!this.peerOnline && packet.type !== 'ACK') {
       this.remoteClientId = env.s;
       this.markPeerConnected(role);
@@ -2670,14 +2204,10 @@ export class VillaNetwork {
     if (packet.type === 'PONG') {
       const rawRtt = Date.now() - packet.sentAt;
       if (rawRtt >= 1 && rawRtt < 15000) {
-        this.rttSamples.push(rawRtt);
-        if (this.rttSamples.length > RTT_SMOOTH_WINDOW) {
-          this.rttSamples.shift();
-        }
-        const avgRtt = Math.max(
-          1,
-          Math.round(this.rttSamples.reduce((sum, v) => sum + v, 0) / this.rttSamples.length)
-        );
+        // 平滑 RTT 计算（EMA）
+        this.emaRtt =
+          this.emaRtt === null ? rawRtt : this.emaRtt * (1 - RTT_EMA_ALPHA) + rawRtt * RTT_EMA_ALPHA;
+        const avgRtt = Math.max(1, Math.round(this.emaRtt));
         this.emitStatus({ pingMs: avgRtt });
         if (this.transportMode === 'mqtt') {
           if (rawRtt > HIGH_LATENCY_FAILOVER_MS) {
@@ -2696,6 +2226,7 @@ export class VillaNetwork {
       this.snapshotReceivedForConn = true;
     }
     if (packet.type === 'HELLO' || packet.type === 'PLAYER_STATE') {
+      this.lastRemotePlayerState = packet.player;
       if (
         this.status.remoteName !== packet.player.name ||
         this.status.remoteFloor !== packet.player.floor
@@ -2717,13 +2248,8 @@ export class VillaNetwork {
       if (!this.peerOnline) return;
       const silentMs = Date.now() - this.lastActivityAt;
       if (silentMs > SILENCE_SUSPECT_MS) {
-        // 对端长时间无任何包：进入 12s 宽限期（UI 仅显示「网络重连中」），期间主动探测
         const started = this.beginGrace('🟠 网络重连中… 正在等待伙伴响应');
-        if (started && this.transportMode === 'cf' && this.cfWs?.readyState === WebSocket.OPEN && this.activeSession) {
-          this.sendCfPing();
-          if (this.activeSession.role === 'host') this.publishHostPresence(this.activeSession.roomCode);
-          else this.publishGuestJoin(this.activeSession.roomCode);
-        } else if (started && this.transportMode === 'mqtt' && this.client?.connected && this.activeSession) {
+        if (started && this.transportMode === 'mqtt' && this.client?.connected && this.activeSession) {
           if (this.activeSession.role === 'host') this.publishHostPresence(this.activeSession.roomCode);
           else this.publishGuestJoin(this.activeSession.roomCode);
         } else if (started && this.transportMode === 'p2p' && this.dataChannel?.readyState !== 'open') {
@@ -2786,24 +2312,56 @@ export class VillaNetwork {
     }
   }
 
+  private serializeWireEnvelope(env: WireEnvelope, qos: 0 | 1): string {
+    // 精简高频位置包体积：缩短字段名 + 坐标保留 1 位小数 + 仅在元数据变更或周期刷新时附带完整外观
+    if (!env.seq && !env.msgId && qos === 0 && env.p?.type === 'PLAYER_STATE') {
+      const p = env.p.player;
+      const metaSig = getPlayerMetaSig(p);
+      const includeMeta = metaSig !== this.lastSentMetaSig || this.compactPosTicksSinceMeta >= 20;
+      if (includeMeta) {
+        this.lastSentMetaSig = metaSig;
+        this.compactPosTicksSinceMeta = 0;
+      } else {
+        this.compactPosTicksSinceMeta += 1;
+      }
+      return JSON.stringify({
+        s: env.s,
+        ps: encodeCompactPlayer(p, includeMeta),
+      });
+    }
+    return JSON.stringify(env);
+  }
+
   private publishWire(env: WireEnvelope, qosOverride?: 0 | 1): boolean {
     if (!this.activeSession) return false;
-    if (this.transportMode === 'p2p' && this.dataChannel?.readyState === 'open') {
-      try {
-        this.dataChannel.send(JSON.stringify(env));
-        return true;
-      } catch {
-        return false;
+    const qos = qosOverride ?? (env.p ? getPacketQos(env.p) : 0);
+    const payload = this.serializeWireEnvelope(env, qos);
+
+    if (this.transportMode === 'p2p') {
+      // 高频 QoS 0 包优先走无序不可重传通道（fastChannel），关键事件走可靠有序通道（dataChannel）
+      if (qos === 0 && this.fastChannel?.readyState === 'open') {
+        try {
+          this.fastChannel.send(payload);
+          return true;
+        } catch {
+          // fall through to reliable dataChannel
+        }
       }
+      if (this.dataChannel?.readyState === 'open') {
+        try {
+          this.dataChannel.send(payload);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
     }
-    if (this.cfWs?.readyState === WebSocket.OPEN) {
-      return this.sendCfEnvelope({ cfKind: 'packet', from: this.clientId, payload: env });
-    }
+
     if (!this.client?.connected) return false;
     const prefix = buildRoomTopicPrefix(this.activeSession.roomCode);
-    const qos = qosOverride ?? getPacketQos(env.p);
     try {
-      this.client.publish(`${prefix}/packet`, JSON.stringify(env), { qos, retain: false });
+      this.client.publish(`${prefix}/packet`, payload, { qos, retain: false });
       return true;
     } catch {
       return false;
@@ -2811,7 +2369,7 @@ export class VillaNetwork {
   }
 
   public send(packet: NetPacket, opts?: { reliable?: boolean; qos?: 0 | 1 }): void {
-    const isQos0Realtime = QOS0_PACKET_TYPES.has(packet.type) && opts?.qos !== 1;
+    const isQos0Realtime = QOS0_PACKET_TYPES.has(packet.type) && opts?.qos !== 1 && !opts?.reliable;
     const needAck = !isQos0Realtime && (Boolean(opts?.reliable) || ACK_REQUIRED_TYPES.has(packet.type));
     if (!needAck) {
       this.publishWire({ s: this.clientId, p: packet }, isQos0Realtime ? 0 : 1);
@@ -2888,14 +2446,15 @@ export class VillaNetwork {
 
   public disconnect(silent = false): void {
     this.teardownClientOnly(true);
-    this.teardownCfOnly();
     this.teardownPeerOnly();
     this.clearGrace();
     this.transportMode = 'none';
-    this.cfState = 'idle';
-    this.cfEverConnected = false;
-    this.cfReconnectAttempt = 0;
     this.mqttState = 'idle';
+    this.emaRtt = null;
+    this.lastSentMetaSig = '';
+    this.lastRemotePlayerState = null;
+    this.recentDisconnectTimestamps = [];
+    this.reconnectAttempt = 0;
     this.lastPeerMessageAt = null;
     this.activeSession = null;
     this.peerOnline = false;

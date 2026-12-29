@@ -180,13 +180,13 @@ body.view-3d-active #villa-canvas {
 
 @media (max-width: 767px) {
   .hud-3d-subbar {
-    top: 108px;
-    left: 8px;
+    top: calc(108px + env(safe-area-inset-top, 0px));
+    left: max(8px, env(safe-area-inset-left, 0px));
     transform: none;
     padding: 3px 5px;
   }
   body.view-3d-active .net-diag-widget {
-    top: 108px;
+    top: calc(108px + env(safe-area-inset-top, 0px));
   }
   .hud-3d-chip {
     font-size: 11px;
@@ -204,9 +204,9 @@ body.view-3d-active #villa-canvas {
 
 .hud-top {
   position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2632,8 +2632,8 @@ body.view-3d-active #villa-canvas {
 /* Restore HUD Floating Button when HUD is hidden */
 .hud-restore-btn {
   position: fixed;
-  top: 14px;
-  right: 14px;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  right: max(14px, env(safe-area-inset-right, 0px));
   z-index: 50;
   pointer-events: auto;
   padding: 8px 14px;
@@ -2653,8 +2653,8 @@ body.view-3d-active #villa-canvas {
 /* === Bottom-Left Chat & Quick Emotes === */
 .chat-dock {
   position: absolute;
-  left: 14px;
-  bottom: 14px;
+  left: max(14px, env(safe-area-inset-left, 0px));
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
   width: 320px;
   max-width: calc(100vw - 28px);
   display: flex;
@@ -2776,8 +2776,8 @@ body.view-3d-active #villa-canvas {
 /* === Bottom-Right Action & Controls Hint === */
 .action-dock {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2826,8 +2826,8 @@ body.view-3d-active #villa-canvas {
 /* === Mobile Virtual Joystick & Collapsible Quick Toggles === */
 .joystick-zone {
   position: absolute;
-  left: 16px;
-  bottom: 16px;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
   width: 112px;
   height: 112px;
   border-radius: 50%;
@@ -2853,8 +2853,8 @@ body.view-3d-active #villa-canvas {
 
 .mobile-dock-toggles {
   position: absolute;
-  left: 136px;
-  bottom: 22px;
+  left: calc(136px + env(safe-area-inset-left, 0px));
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   display: none;
   align-items: center;
   gap: 8px;
@@ -2892,8 +2892,8 @@ body.mobile-mode .mobile-dock-toggles {
 }
 
 body.mobile-mode .chat-dock {
-  left: 12px;
-  bottom: 138px;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  bottom: calc(138px + env(safe-area-inset-bottom, 0px));
   width: min(275px, calc(100vw - 24px));
   pointer-events: none;
 }
@@ -4777,8 +4777,8 @@ textarea:focus {
 /* === Collapsible Lightweight Network Diagnostics Widget === */
 .net-diag-widget {
   position: absolute;
-  top: 56px;
-  right: 12px;
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -4943,17 +4943,17 @@ textarea:focus {
 
 @media (max-width: 767px) {
   .net-diag-widget {
-    top: 76px;
-    right: 8px;
+    top: calc(74px + env(safe-area-inset-top, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
   }
   .net-diag-pill {
     font-size: 10.5px;
     padding: 3px 8px;
   }
   .hud-top {
-    top: 8px;
-    left: 8px;
-    right: 8px;
+    top: max(8px, env(safe-area-inset-top, 0px));
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
     flex-direction: column;
     align-items: stretch;
     gap: 5px;
@@ -4995,8 +4995,8 @@ textarea:focus {
     justify-content: flex-start;
   }
   .action-dock {
-    right: 10px;
-    bottom: 14px;
+    right: max(10px, env(safe-area-inset-right, 0px));
+    bottom: max(14px, env(safe-area-inset-bottom, 0px));
     gap: 6px;
   }
   .big-action-btn {

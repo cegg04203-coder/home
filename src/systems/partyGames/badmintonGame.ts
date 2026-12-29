@@ -799,19 +799,16 @@ export class BadmintonGame {
   // LOBBY / SETTLEMENT CARD & DUAL-READY MECHANISM
   // =========================================================================
 
-  private getNetworkHintInfo(): { text: string; tone: 'p2p' | 'cf' | 'mqtt' | 'solo' } {
+  private getNetworkHintInfo(): { text: string; tone: 'p2p' | 'mqtt' | 'solo' } {
     if (!this.isOnlineAvailable()) {
       return { text: tx('🤖 单人 AI 练手', '🤖 Latihan AI Solo'), tone: 'solo' };
     }
     const diag = this.hooks.getNetworkDiagnostics?.();
     if (diag?.channel === 'P2P') {
-      return { text: `⚡ P2P ${diag.pingMs}ms`, tone: 'p2p' };
-    }
-    if (diag?.channel === 'CF') {
-      return { text: `☁️ Relay ${diag.pingMs}ms`, tone: 'cf' };
+      return { text: `⚡ P2P ${diag.pingMs ?? '--'}ms`, tone: 'p2p' };
     }
     if (diag?.channel === 'MQTT') {
-      return { text: `📡 MQTT ${diag.pingMs}ms`, tone: 'mqtt' };
+      return { text: `📡 MQTT ${diag.pingMs ?? '--'}ms`, tone: 'mqtt' };
     }
     return { text: tx('🤖 单人 AI 练手', '🤖 Latihan AI Solo'), tone: 'solo' };
   }

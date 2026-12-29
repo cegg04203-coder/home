@@ -939,9 +939,7 @@ export class TongxinGame {
       ? tx('单人 AI 搭档 · 可随时切模式', 'Mode Solo · AI Siaga')
       : diag?.channel === 'P2P'
         ? tx(`P2P 丝滑联机 · 伙伴：${this.hooks.getPartnerName()}`, `P2P Lancar · ${this.hooks.getPartnerName()}`)
-        : diag?.channel === 'CF'
-          ? tx(`CF 专属房 · 伙伴：${this.hooks.getPartnerName()}`, `CF Relay · ${this.hooks.getPartnerName()}`)
-          : tx(`MQTT 联机 · 伙伴：${this.hooks.getPartnerName()}`, `MQTT · ${this.hooks.getPartnerName()}`);
+        : tx(`MQTT 联机 · 伙伴：${this.hooks.getPartnerName()}`, `MQTT · ${this.hooks.getPartnerName()}`);
 
     const lvCards = TONGXIN_LEVELS.map((lv) => {
       const s = saved[lv.id] ?? 0;
@@ -1036,9 +1034,6 @@ export class TongxinGame {
     } else if (diag?.channel === 'P2P') {
       this.netBadgeEl.className = 'tx-net-badge p2p';
       this.netBadgeEl.textContent = 'P2P';
-    } else if (diag?.channel === 'CF') {
-      this.netBadgeEl.className = 'tx-net-badge cf';
-      this.netBadgeEl.textContent = 'CF';
     } else {
       this.netBadgeEl.className = 'tx-net-badge mqtt';
       this.netBadgeEl.textContent = 'MQTT';

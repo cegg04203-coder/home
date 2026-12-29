@@ -12,10 +12,8 @@ import {
 } from '../types';
 import {
   DEFAULT_ROOM_CODE,
-  getEffectiveRelayWsUrl,
   getEffectiveRoomCode,
   MQTT_BROKERS,
-  RELAY_WS_URL,
   ROOM_PREFIX,
 } from '../systems/network';
 import { getCostumeDef } from '../engine/costumeBaker';
@@ -82,7 +80,6 @@ export interface HudCallbacks {
   onJoinRoom: (code: string) => void;
   onRetryRoom: () => void;
   onSelectBroker: (index: number) => void;
-  onSetRelayUrl?: (url: string) => void;
   getBrokerIndex: () => number;
   onDisconnectRoom: () => void;
   onExportSave: () => void;
@@ -219,7 +216,7 @@ export class VillaHud {
       <div class="net-diag-widget" id="net-diag-widget">
         <button type="button" class="net-diag-pill" id="net-diag-toggle" title="点击展开/收起 1v1 网络诊断">
           <span class="net-diag-dot off" id="net-diag-dot"></span>
-          <span id="net-diag-pill-text">断开 · -- ms</span>
+          <span id="net-diag-pill-text">断开</span>
         </button>
         <div class="net-diag-panel hidden" id="net-diag-panel"></div>
       </div>
@@ -638,24 +635,19 @@ export class VillaHud {
     const isReconnecting = Boolean(status.reconnecting);
     const isHighLatency = status.phase === 'connected' && status.pingMs !== null && status.pingMs > 1000;
     const isP2P = status.channelType === 'p2p';
-    const isCF = status.channelType === 'cf';
     const dotState = isReconnecting || isHighLatency
       ? 'high-latency'
       : status.phase === 'creating'
         ? 'connecting'
-        : status.phase === 'connected' && isCF
-          ? 'waiting'
-          : status.phase;
+        : status.phase;
     this.connDotEl.className = `conn-dot ${dotState}`;
 
-    const channelTag = isP2P ? 'P2P' : isCF ? 'CF' : 'MQTT';
+    const channelTag = isP2P ? 'P2P' : 'MQTT';
     const channelLabel = isP2P
       ? 'P2P 直连'
-      : isCF
-        ? 'CF 专属房'
-        : status.brokerLabel
-          ? `MQTT · ${status.brokerLabel}`
-          : 'MQTT 备用';
+      : status.brokerLabel
+        ? `MQTT · ${status.brokerLabel}`
+        : 'MQTT 兜底';
     const pingText = status.pingMs !== null ? `${status.pingMs} ms` : '-- ms';
 
     if (isReconnecting) {
@@ -882,13 +874,9 @@ export class VillaHud {
       </div>
 
       <div class="room-section">
-        <h4>🌐 1v1 专属小屋联机（CF 专属房 + WebRTC P2P 优先 · <code>${ROOM_PREFIX}${this.escape(getEffectiveRoomCode())}</code>）</h4>
-        <div class="inline-row" style="margin-bottom: 8px; gap: 6px;">
-          <input type="text" id="rm-relay-url" value="${this.escape(getEffectiveRelayWsUrl())}" placeholder="${this.escape(RELAY_WS_URL)}" style="flex:1; font-size:12px;" />
-          <button type="button" class="btn-secondary" id="rm-save-relay" style="flex-shrink:0; font-size:12px; padding:6px 10px;">☁️ 保存 CF 地址</button>
-        </div>
+        <h4>🌐 1v1 专属小屋联机（WebRTC P2P 优先 + 多节点 MQTT 兜底 · <code>${ROOM_PREFIX}${this.escape(getEffectiveRoomCode())}</code>）</h4>
         <div class="inline-row" style="margin-bottom: 10px; justify-content: space-between; gap: 8px;">
-          <label for="rm-broker-select" style="font-size:12.5px; color:#755844; white-space:nowrap;">🛰️ 备用 MQTT 节点</label>
+          <label for="rm-broker-select" style="font-size:12.5px; color:#755844; white-space:nowrap;">🛰️ MQTT 信令/兜底节点</label>
           <select id="rm-broker-select" style="flex:1; padding:6px 10px; border-radius:10px; border:1.5px solid #dfd1be; background:#fffdf8; color:#4b3628; font-size:12.5px;">
             ${MQTT_BROKERS.map(
               (b, idx) =>
@@ -910,17 +898,15 @@ export class VillaHud {
             </div>
           </div>
           <div class="net-telemetry-row">
-            <span class="net-chip ${status.channelType === 'p2p' ? 'p2p' : status.channelType === 'cf' ? 'cf' : 'relay'}">
+            <span class="net-chip ${status.channelType === 'p2p' ? 'p2p' : 'relay'}">
               ${
                 status.channelType === 'p2p'
                   ? '🟢 P2P 直连'
-                  : status.channelType === 'cf'
-                    ? '🟡 CF 专属房'
-                    : `🛰️ MQTT · ${this.escape(status.brokerLabel || 'EMQX WSS')}`
+                  : `🛰️ MQTT · ${this.escape(status.brokerLabel || 'EMQX WSS')}`
               }
             </span>
             <span class="net-chip">⏱ RTT: ${status.pingMs !== null ? `${status.pingMs} ms` : '--'}</span>
-            <span class="net-chip">🛡️ WebRTC + CF DO / MQTT 兜底</span>
+            <span class="net-chip">🛡️ WebRTC 双通道 + 多 Broker 兜底</span>
           </div>
           <div id="rm-stage-live" style="font-size:12.5px; color:#5e4635; margin-bottom:10px;">
             ${
@@ -1066,11 +1052,6 @@ export class VillaHud {
       }
     });
 
-    this.roomModalCard.querySelector('#rm-save-relay')?.addEventListener('click', () => {
-      const val = this.roomModalCard.querySelector<HTMLInputElement>('#rm-relay-url')?.value.trim() ?? '';
-      this.cb.onSetRelayUrl?.(val);
-    });
-
     this.roomModalCard.querySelector('#rm-copy-code')?.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(status.roomCode);
@@ -1173,19 +1154,16 @@ export class VillaHud {
       channel:
         status.channelType === 'p2p'
           ? 'P2P'
-          : status.channelType === 'cf' && status.phase !== 'solo'
-            ? 'CF'
-            : status.phase === 'connected'
-              ? 'MQTT'
-              : '断开',
-      relayMode: status.channelType === 'cf' ? 'cf' : status.phase === 'solo' ? 'none' : 'mqtt',
-      cfState: status.channelType === 'cf' ? 'connected' : 'idle',
-      cfRelayUrl: getEffectiveRelayWsUrl(),
+          : status.phase === 'connected'
+            ? 'MQTT'
+            : '断开',
+      relayMode: status.phase === 'solo' ? 'none' : 'mqtt',
       mqttState: status.phase === 'error' ? 'error' : status.phase === 'connected' ? 'connected' : status.phase === 'connecting' || status.phase === 'creating' ? 'connecting' : 'idle',
       mqttBrokerUrl: '',
       mqttBrokerLabel: status.brokerLabel || '',
       iceConnectionState: 'none',
       dataChannelState: 'none',
+      fastChannelState: 'none',
       pingMs: status.pingMs,
       lastPeerMessageAt: null,
       lastEvent: status.errorMessage || status.stageText || '',
@@ -1198,7 +1176,7 @@ export class VillaHud {
     const pillTextEl = this.root.querySelector<HTMLSpanElement>('#net-diag-pill-text');
     const rttText = diag.pingMs !== null ? `${diag.pingMs} ms` : '-- ms';
     if (pillTextEl) {
-      pillTextEl.textContent = `${diag.channel} · ${rttText}`;
+      pillTextEl.textContent = diag.channel === '断开' ? '断开' : `${diag.channel} · ${rttText}`;
     }
     if (dotEl) {
       dotEl.className = `net-diag-dot ${
@@ -1206,13 +1184,11 @@ export class VillaHud {
           ? 'warn'
           : diag.channel === 'P2P'
             ? 'p2p'
-            : diag.channel === 'CF'
-              ? 'cf'
-              : diag.channel === 'MQTT'
-                ? 'mqtt'
-                : diag.mqttState === 'error' && diag.cfState === 'error'
-                  ? 'err'
-                  : 'off'
+            : diag.channel === 'MQTT'
+              ? 'mqtt'
+              : diag.mqttState === 'error'
+                ? 'err'
+                : 'off'
       }`;
     }
 
@@ -1235,21 +1211,16 @@ export class VillaHud {
       </div>
       <div class="nd-row">
         <span class="nd-k">当前通道</span>
-        <span class="nd-v ${diag.channel === 'P2P' ? 'ok' : diag.channel === 'CF' ? 'cf' : diag.channel === 'MQTT' ? 'mqtt' : 'err'}">${diag.channel}${diag.reconnecting ? ' (重连中)' : ''}</span>
+        <span class="nd-v ${diag.channel === 'P2P' ? 'ok' : diag.channel === 'MQTT' ? 'mqtt' : 'err'}">${diag.channel}${diag.reconnecting ? ' (重连中)' : ''}</span>
       </div>
       <div class="nd-row">
-        <span class="nd-k">CF 专属房</span>
-        <span class="nd-v"><code>${this.escape(diag.cfState)}</code></span>
-      </div>
-      <div class="nd-sub" title="${this.escape(diag.cfRelayUrl)}">${this.escape(diag.cfRelayUrl || '已关闭 CF Relay')}</div>
-      <div class="nd-row">
-        <span class="nd-k">备用 MQTT</span>
+        <span class="nd-k">MQTT 节点</span>
         <span class="nd-v"><code>${this.escape(diag.mqttState)}</code></span>
       </div>
-      <div class="nd-sub" title="${this.escape(diag.mqttBrokerUrl)}">${this.escape(diag.mqttBrokerUrl || '未配置 Broker')}</div>
+      <div class="nd-sub" title="${this.escape(diag.mqttBrokerUrl)}">${this.escape(diag.mqttBrokerLabel || diag.mqttBrokerUrl || '未连接')}</div>
       <div class="nd-row">
         <span class="nd-k">WebRTC</span>
-        <span class="nd-v">ICE: <code>${this.escape(diag.iceConnectionState)}</code> · DC: <code>${this.escape(diag.dataChannelState)}</code></span>
+        <span class="nd-v">ICE: <code>${this.escape(diag.iceConnectionState)}</code> · R: <code>${this.escape(diag.dataChannelState)}</code> · F: <code>${this.escape(diag.fastChannelState ?? 'none')}</code></span>
       </div>
       <div class="nd-row">
         <span class="nd-k">RTT / 消息</span>

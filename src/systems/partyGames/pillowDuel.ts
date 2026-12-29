@@ -1052,16 +1052,13 @@ export class PillowDuelGame {
     this.syncGearHudUI();
   }
 
-  private getNetworkHintInfo(): { text: string; tone: 'p2p' | 'cf' | 'mqtt' | 'solo' } {
+  private getNetworkHintInfo(): { text: string; tone: 'p2p' | 'mqtt' | 'solo' } {
     if (!this.isOnlineAvailable()) {
       return { text: PARTY_TEXT.pdNetSolo(), tone: 'solo' };
     }
     const diag = this.hooks.getNetworkDiagnostics?.();
     if (diag?.channel === 'P2P') {
       return { text: PARTY_TEXT.pdNetP2p(diag.pingMs), tone: 'p2p' };
-    }
-    if (diag?.channel === 'CF') {
-      return { text: PARTY_TEXT.pdNetCf(diag.pingMs), tone: 'cf' };
     }
     if (diag?.channel === 'MQTT') {
       return { text: PARTY_TEXT.pdNetMqtt(diag.pingMs), tone: 'mqtt' };
@@ -4719,10 +4716,10 @@ export class PillowDuelGame {
       this.finishRound(local.slot, 'ko', false);
     }
 
-    // Stream local state at ~25Hz (38ms P2P / 42ms CF / 50ms MQTT)
+    // Stream local state at ~25Hz (38ms P2P / 50ms MQTT)
     if (this.isOnlineMatch() && this.hooks.sendPillowState) {
       const diag = this.hooks.getNetworkDiagnostics?.();
-      const interval = diag?.channel === 'P2P' ? 38 : diag?.channel === 'CF' ? 42 : 50;
+      const interval = diag?.channel === 'P2P' ? 38 : 50;
       if (nowMs - this.lastStateSentAt >= interval) {
         this.lastStateSentAt = nowMs;
         this.hooks.sendPillowState({
