@@ -33,6 +33,7 @@ import type { HideSeekMsg } from './hideSeek';
 import type { WordSyncMsg } from './wordSync';
 import type { DreamEventPacket, DreamStatePacket } from './dreamTypes';
 import type {
+  BadmintonStatePacket,
   LanternWalkStatePacket,
   PartyGameMsg,
   PillowStatePacket,
@@ -188,6 +189,7 @@ const QOS0_PACKET_TYPES = new Set<NetPacket['type']>([
   'PICTIONARY_PIXEL',
   'SCOOTER_PROGRESS',
   'PILLOW_STATE',
+  'BADMINTON_STATE',
   'TONGXIN_STATE',
   'LANTERN_WALK_STATE',
   'DREAM_STATE',
@@ -288,6 +290,7 @@ export type NetPacket =
   | { type: 'PARTY_GAME'; msg: PartyGameMsg }
   | { type: 'SCOOTER_PROGRESS'; progress: ScooterProgressPacket }
   | { type: 'PILLOW_STATE'; state: PillowStatePacket }
+  | { type: 'BADMINTON_STATE'; state: BadmintonStatePacket }
   | { type: 'TONGXIN_STATE'; state: TongxinStatePacket }
   | { type: 'LANTERN_WALK_STATE'; state: LanternWalkStatePacket }
   | { type: 'DREAM_EVENT'; event: DreamEventPacket }

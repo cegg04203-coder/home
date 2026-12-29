@@ -1071,6 +1071,10 @@ class VillaApp {
         this.partyGames?.handlePillowState(packet.state);
         break;
       }
+      case 'BADMINTON_STATE': {
+        this.partyGames?.handleBadmintonState(packet.state);
+        break;
+      }
       case 'TONGXIN_STATE': {
         this.partyGames?.handleTongxinState(packet.state);
         break;
@@ -1341,6 +1345,7 @@ class VillaApp {
       onOpenBombGrid: () => this.partyGames?.openGame('bombgrid'),
       onOpenEnergyClash: () => this.partyGames?.openGame('energyclash'),
       onOpenPillowDuel: () => this.partyGames?.openGame('pillowduel'),
+      onOpenBadminton: () => this.partyGames?.openGame('badminton'),
     });
 
     this.featureModals = new VillaFeatureModals({
@@ -2299,6 +2304,9 @@ class VillaApp {
       sendPillowState: (state) => {
         this.network.send({ type: 'PILLOW_STATE', state }, { reliable: false, qos: 0 });
       },
+      sendBadmintonState: (state) => {
+        this.network.send({ type: 'BADMINTON_STATE', state }, { reliable: false, qos: 0 });
+      },
       sendTongxinState: (state) => {
         this.network.send({ type: 'TONGXIN_STATE', state }, { reliable: false, qos: 0 });
       },
@@ -2326,6 +2334,10 @@ class VillaApp {
       onPlayPillowKo: () => this.audio.playPillowKo(),
       onPlayPillowSpecial: () => this.audio.playPillowSpecial(),
       onPlayPillowPerfect: () => this.audio.playPillowPerfect(),
+      onPlayBadmintonHit: (kind) => this.audio.playBadmintonHit(kind),
+      onPlayBadmintonNetClip: () => this.audio.playBadmintonNetClip(),
+      onPlayBadmintonJump: () => this.audio.playBadmintonJump(),
+      onPlayBadmintonPoint: (won) => this.audio.playBadmintonPoint(won),
       onSetScooterEngine: (active, speedRatio, boosting) =>
         this.audio.setScooterEngineActive(active, speedRatio, boosting),
       onPlayCelebration: () => this.audio.playCelebration(),

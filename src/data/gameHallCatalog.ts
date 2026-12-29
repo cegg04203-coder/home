@@ -18,6 +18,7 @@ export type GameNpcPropKind =
   | 'lantern'
   | 'lantern_walk'
   | 'pillow'
+  | 'racket'
   | 'rope'
   | 'magnifier'
   | 'crystal'
@@ -177,6 +178,22 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     propKind: 'helmet',
     tx: 9.2,
     ty: 13.6,
+  },
+  {
+    id: 'badminton',
+    icon: '🏸',
+    name: () => tx('纯粹羽毛球', 'Bulutangkis'),
+    category: 'action',
+    categoryBadge: () => tx('2.5D 对战', 'Duel 1v1'),
+    categoryColor: '#4ca87a',
+    pedestalAccent: '#7ce0ac',
+    npcChar: 'lin',
+    npcCostume: 'gym_sport',
+    npcHat: 'sport_headband',
+    propKind: 'racket',
+    tx: 11.0,
+    ty: 11.0,
+    featured: true,
   },
   {
     id: 'pictionary',

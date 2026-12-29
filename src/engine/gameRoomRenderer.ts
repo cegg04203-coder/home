@@ -691,6 +691,44 @@ export function drawNpcHeldProp(
       ctx.fillRect(8, 5, 3, 3);
       break;
     }
+    case 'racket': {
+      // Warm wood classic badminton racket + crisp white shuttlecock
+      ctx.save();
+      ctx.rotate(-0.42);
+      ctx.fillStyle = '#b57b4a';
+      ctx.fillRect(-1.5, 4, 3, 7);
+      ctx.fillStyle = '#8b5c34';
+      ctx.fillRect(-1, -2, 2, 6);
+      ctx.strokeStyle = '#f5efe2';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, -8, 5.5, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(246, 240, 226, 0.72)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(-3, -12);
+      ctx.lineTo(-3, -4);
+      ctx.moveTo(0, -14);
+      ctx.lineTo(0, -2);
+      ctx.moveTo(3, -12);
+      ctx.lineTo(3, -4);
+      ctx.moveTo(-5, -8);
+      ctx.lineTo(5, -8);
+      ctx.stroke();
+      ctx.restore();
+      // Tiny crisp shuttlecock hovering next to racket
+      ctx.fillStyle = '#fffdf8';
+      ctx.beginPath();
+      ctx.moveTo(7, -1);
+      ctx.lineTo(12, -5);
+      ctx.lineTo(12, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#d95b48';
+      ctx.fillRect(6, -2, 2, 3);
+      break;
+    }
     case 'lantern':
     case 'lantern_walk': {
       // Warm glowing yellow paper/brass lantern

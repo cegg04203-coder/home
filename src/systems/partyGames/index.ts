@@ -1,4 +1,5 @@
 import { PARTY_TEXT, tx } from '../../i18n';
+import { BadmintonGame } from './badmintonGame';
 import { BombGridGame } from './bombGrid';
 import { EnergyClashGame } from './energyClash';
 import { GobbletGame } from './gobblet';
@@ -10,6 +11,7 @@ import { ScooterDashGame } from './scooterDash';
 import { SnakesLaddersGame } from './snakesLadders';
 import { TongxinGame } from './tongxinGame';
 import type {
+  BadmintonStatePacket,
   LanternWalkStatePacket,
   PartyGameHooks,
   PartyGameId,
@@ -23,6 +25,7 @@ import { WordChainGame } from './wordChain';
 import { WouldYouRatherGame } from './wouldYouRather';
 
 export type {
+  BadmintonStatePacket,
   LanternWalkStatePacket,
   PartyGameHooks,
   PartyGameId,
@@ -52,6 +55,7 @@ export class PartyGamesHub {
   private scooterDash: ScooterDashGame;
   private energyClash: EnergyClashGame;
   private pillowDuel: PillowDuelGame;
+  private badminton: BadmintonGame;
   private tongxin: TongxinGame;
   private lantern: LanternMansionGame;
   private lanternWalk: LanternWalkMansionGame;
@@ -71,6 +75,7 @@ export class PartyGamesHub {
     this.scooterDash = new ScooterDashGame(hooks);
     this.energyClash = new EnergyClashGame(hooks);
     this.pillowDuel = new PillowDuelGame(hooks);
+    this.badminton = new BadmintonGame(hooks);
     this.tongxin = new TongxinGame(hooks);
     this.lantern = new LanternMansionGame(hooks);
     this.lanternWalk = new LanternWalkMansionGame(hooks);
@@ -101,6 +106,7 @@ export class PartyGamesHub {
       this.scooterDash.openState ||
       this.energyClash.openState ||
       this.pillowDuel.openState ||
+      this.badminton.openState ||
       this.tongxin.openState ||
       this.lantern.openState ||
       this.lanternWalk.openState
@@ -118,6 +124,7 @@ export class PartyGamesHub {
       this.scooterDash.isActiveMatch() ||
       this.energyClash.isActiveMatch() ||
       this.pillowDuel.isActiveMatch() ||
+      this.badminton.isActiveMatch() ||
       this.tongxin.isActiveMatch() ||
       this.lantern.isActiveMatch() ||
       this.lanternWalk.isActiveMatch()
@@ -149,6 +156,7 @@ export class PartyGamesHub {
     else if (this.scooterDash.openState) this.scooterDash.close();
     else if (this.energyClash.openState) this.energyClash.close();
     else if (this.pillowDuel.openState) this.pillowDuel.close();
+    else if (this.badminton.openState) this.badminton.close();
     else if (this.tongxin.openState) this.tongxin.close();
     else if (this.lantern.openState) this.lantern.close();
     else if (this.lanternWalk.openState) this.lanternWalk.close();
@@ -183,6 +191,9 @@ export class PartyGamesHub {
         break;
       case 'pillowduel':
         this.pillowDuel.open(pillowStage);
+        break;
+      case 'badminton':
+        this.badminton.open();
         break;
       case 'tongxin':
         this.tongxin.open();
@@ -225,6 +236,9 @@ export class PartyGamesHub {
       case 'pillowduel':
         this.pillowDuel.handleMessage(msg);
         break;
+      case 'badminton':
+        this.badminton.handleMessage(msg);
+        break;
       case 'tongxin':
         this.tongxin.handleMessage(msg);
         break;
@@ -243,6 +257,10 @@ export class PartyGamesHub {
 
   public handlePillowState(pkt: PillowStatePacket): void {
     this.pillowDuel.handleRemoteState(pkt);
+  }
+
+  public handleBadmintonState(pkt: BadmintonStatePacket): void {
+    this.badminton.handleRemoteState(pkt);
   }
 
   public handleTongxinState(pkt: TongxinStatePacket): void {
@@ -264,6 +282,7 @@ export class PartyGamesHub {
     this.scooterDash.refreshConnectionState();
     this.energyClash.refreshConnectionState();
     this.pillowDuel.refreshConnectionState();
+    this.badminton.refreshConnectionState();
     this.tongxin.refreshConnectionState();
     this.lantern.refreshConnectionState();
     this.lanternWalk.refreshConnectionState();
@@ -280,6 +299,7 @@ export class PartyGamesHub {
     this.scooterDash.refreshLanguage();
     this.energyClash.refreshLanguage();
     this.pillowDuel.refreshLanguage();
+    this.badminton.refreshLanguage();
     this.tongxin.refreshLanguage();
     this.lantern.refreshLanguage();
     this.lanternWalk.refreshLanguage();
@@ -295,6 +315,7 @@ export class PartyGamesHub {
     this.scooterDash.resyncOnReconnect();
     this.energyClash.resyncOnReconnect();
     this.pillowDuel.resyncOnReconnect();
+    this.badminton.resyncOnReconnect();
     this.tongxin.resyncOnReconnect();
     this.lantern.resyncOnReconnect();
     this.lanternWalk.resyncOnReconnect();
@@ -338,6 +359,11 @@ export class PartyGamesHub {
               <span class="pg-tile-name">${tx('记忆卡片', 'Kartu Memori')}</span>
               <span class="pg-tile-sub">${tx('经典翻牌连击', 'Kartu Klasik')}</span>
             </button>
+            <button type="button" class="pg-hub-tile new" data-launch="badminton">
+              <span class="pg-tile-ico">🏸</span>
+              <span class="pg-tile-name">${tx('纯粹羽毛球', 'Bulutangkis')}</span>
+              <span class="pg-tile-sub">${tx('2.5D像素 · 3键拉吊', '2.5D Piksel')} · ${pillowNetTag}</span>
+            </button>
             <button type="button" class="pg-hub-tile new" data-launch="pillowduel">
               <span class="pg-tile-ico">🥊</span>
               <span class="pg-tile-name">${tx('枕头大乱斗', 'Perang Bantal')}</span>
@@ -359,6 +385,11 @@ export class PartyGamesHub {
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catAction()}</div>
           <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new" data-launch="badminton">
+              <span class="pg-tile-ico">🏸</span>
+              <span class="pg-tile-name">${tx('纯粹羽毛球对战', 'Bulutangkis 1v1')}</span>
+              <span class="pg-tile-sub">${tx('3球场 · 5球拍 · 7/11分制', '3 Lapangan · 5 Raket')} · ${pillowNetTag}</span>
+            </button>
             <button type="button" class="pg-hub-tile new" data-launch="tongxin">
               <span class="pg-tile-ico">🪢</span>
               <span class="pg-tile-name">${tx('同心闯关', 'Tali Kompak')}</span>
@@ -452,6 +483,7 @@ export class PartyGamesHub {
           target === 'scooter' ||
           target === 'energyclash' ||
           target === 'pillowduel' ||
+          target === 'badminton' ||
           target === 'tongxin' ||
           target === 'lantern' ||
           target === 'lanternWalk'

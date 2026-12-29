@@ -1277,6 +1277,152 @@ export class CozyAudioEngine {
     osc.stop(now + 0.58);
   }
 
+  /** Pure Badminton: crisp cork-on-taut-strings impact (soft / normal / sweet-spot / smash) */
+  public playBadmintonHit(kind: 'soft' | 'normal' | 'sweet' | 'smash'): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const isSmash = kind === 'smash';
+    const isSweet = kind === 'sweet';
+    const isSoft = kind === 'soft';
+
+    // Layer 1: Crisp taut badminton string-bed snap (bandpass noise burst)
+    const snapDur = isSmash ? 0.095 : isSweet ? 0.08 : isSoft ? 0.045 : 0.065;
+    const snapLen = Math.max(64, Math.floor(ctx.sampleRate * snapDur));
+    const snapBuf = ctx.createBuffer(1, snapLen, ctx.sampleRate);
+    const snapData = snapBuf.getChannelData(0);
+    for (let i = 0; i < snapLen; i++) {
+      const t = i / snapLen;
+      snapData[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, isSoft ? 2.6 : 1.9);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = snapBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(isSmash ? 2450 : isSweet ? 2750 : isSoft ? 1480 : 1950, now);
+    bp.Q.value = isSweet ? 2.4 : 1.7;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(isSmash ? 0.34 : isSweet ? 0.28 : isSoft ? 0.13 : 0.21, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + snapDur);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(now);
+
+    // Layer 2: Solid cork "pock" resonant body
+    const cork = ctx.createOscillator();
+    cork.type = 'triangle';
+    const baseFreq = isSmash ? 520 : isSweet ? 640 : isSoft ? 360 : 460;
+    cork.frequency.setValueAtTime(baseFreq, now);
+    cork.frequency.exponentialRampToValueAtTime(baseFreq * 0.36, now + (isSmash ? 0.085 : 0.055));
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.001, now);
+    cg.gain.linearRampToValueAtTime(isSmash ? 0.3 : isSweet ? 0.24 : isSoft ? 0.12 : 0.19, now + 0.004);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + (isSmash ? 0.095 : 0.065));
+    cork.connect(cg);
+    cg.connect(this.masterGain);
+    cork.start(now);
+    cork.stop(now + 0.11);
+
+    // Layer 3: Crisp sweet-spot string harmonic ring (clean, restrained athletic ping!)
+    if (isSweet || isSmash) {
+      const ping = ctx.createOscillator();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(isSmash ? 1320 : 1560, now);
+      ping.frequency.exponentialRampToValueAtTime(isSmash ? 980 : 1240, now + 0.085);
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0.001, now);
+      pg.gain.linearRampToValueAtTime(isSweet ? 0.13 : 0.11, now + 0.005);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      ping.connect(pg);
+      pg.connect(this.masterGain);
+      ping.start(now);
+      ping.stop(now + 0.11);
+    }
+  }
+
+  /** Pure Badminton: nylon net cord brush & elastic twang */
+  public playBadmintonNetClip(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(115, now + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.18);
+
+    // Short nylon rustle
+    const dur = 0.08;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.09, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    n.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.masterGain);
+    n.start(now);
+  }
+
+  /** Pure Badminton: light athletic shoe-squeak / jump push-off */
+  public playBadmintonJump(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(290, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  /** Pure Badminton: warm crisp point chime */
+  public playBadmintonPoint(won: boolean): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const notes = won ? [587.33, 880] : [392, 311.13];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + idx * 0.07);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + idx * 0.07);
+      g.gain.linearRampToValueAtTime(0.12, now + idx * 0.07 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.24);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + 0.26);
+    });
+  }
+
   /** Mastermind Lounge: crisp wooden-board metallic peg "click-clack" */
   public playMastermindPegClick(pitchShift = 0): void {
     const ctx = this.ensureContext();

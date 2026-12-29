@@ -21,9 +21,27 @@ export type PartyGameId =
   | 'scooter'
   | 'energyclash'
   | 'pillowduel'
+  | 'badminton'
   | 'tongxin'
   | 'lantern'
   | 'lanternWalk';
+export type BadmintonCourtId = 'courtyard' | 'seaside' | 'nighthall';
+export type BadmintonRacketSkinId = 'wood' | 'mint' | 'sunset' | 'cyan_night' | 'sakura';
+export type BadmintonScoreLimit = 7 | 11;
+export type BadmintonShotType =
+  | 'serve_short'
+  | 'serve_high'
+  | 'serve_flick'
+  | 'net_drop'
+  | 'lift'
+  | 'drive'
+  | 'soft_block'
+  | 'clear'
+  | 'drop'
+  | 'smash'
+  | 'jump_smash'
+  | 'jump_slice'
+  | 'attack_clear';
 export type PartySlot = 'host' | 'guest';
 export type EnergyClashAction = 'charge' | 'defend' | 'light' | 'heavy';
 export type PillowDuelStage = 'living' | 'terrace' | 'beach';
@@ -835,7 +853,113 @@ export type PartyGameMsg =
       roles: Partial<Record<PartySlot, 'cn' | 'id'>>;
     }
   | { game: 'lanternWalk'; k: 'reset'; gameId: string; starterName: string }
-  | { game: 'lanternWalk'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'lanternWalk'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 13. Pure 2.5D Pixel Badminton (纯粹羽毛球对战) ===
+  | {
+      game: 'badminton';
+      k: 'court';
+      gameId: string | null;
+      court: BadmintonCourtId;
+    }
+  | {
+      game: 'badminton';
+      k: 'rule';
+      gameId: string | null;
+      scoreLimit: BadmintonScoreLimit;
+    }
+  | {
+      game: 'badminton';
+      k: 'skin';
+      gameId: string | null;
+      slot: PartySlot;
+      racketSkin: BadmintonRacketSkinId;
+    }
+  | {
+      game: 'badminton';
+      k: 'ready';
+      gameId: string | null;
+      slot: PartySlot;
+      ready: boolean;
+      court: BadmintonCourtId;
+      scoreLimit: BadmintonScoreLimit;
+      racketSkin: BadmintonRacketSkinId;
+      senderName: string;
+    }
+  | {
+      game: 'badminton';
+      k: 'start';
+      gameId: string;
+      court: BadmintonCourtId;
+      scoreLimit: BadmintonScoreLimit;
+      firstServer: PartySlot;
+      hostSkin?: BadmintonRacketSkinId;
+      guestSkin?: BadmintonRacketSkinId;
+      starterName: string;
+    }
+  | {
+      game: 'badminton';
+      k: 'stroke';
+      gameId: string;
+      rallyId: number;
+      hitSeq: number;
+      hitterSlot: PartySlot;
+      shotType: BadmintonShotType;
+      sweetSpot: boolean;
+      isServe: boolean;
+      isDiagonal: boolean;
+      sx: number;
+      sy: number;
+      sz: number;
+      vx: number;
+      vy: number;
+      vz: number;
+    }
+  | {
+      game: 'badminton';
+      k: 'point';
+      gameId: string;
+      rallyId: number;
+      winnerSlot: PartySlot;
+      reason: 'in' | 'out' | 'net';
+      scoreHost: number;
+      scoreGuest: number;
+      nextServer: PartySlot;
+      matchWinner: PartySlot | null;
+      landX: number;
+      landY: number;
+    }
+  | { game: 'badminton'; k: 'sync_req'; gameId: string; slot: PartySlot }
+  | {
+      game: 'badminton';
+      k: 'sync';
+      gameId: string;
+      court: BadmintonCourtId;
+      scoreLimit: BadmintonScoreLimit;
+      scoreHost: number;
+      scoreGuest: number;
+      serverSlot: PartySlot;
+      rallyId: number;
+    }
+  | { game: 'badminton'; k: 'exit'; gameId: string | null; byName: string };
+
+export interface BadmintonStatePacket {
+  gameId: string;
+  slot: PartySlot;
+  rallyId: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  stamina: number;
+  racketSkin: BadmintonRacketSkinId;
+  swingKind: 'light' | 'far' | 'smash' | 'jump_smash' | 'jump_slice' | null;
+  swingTimer: number;
+  lungeTimer: number;
+  seq: number;
+}
 
 export interface LanternWalkStatePacket {
   gameId: string;
@@ -917,6 +1041,7 @@ export interface PartyGameHooks {
   sendPacket: (msg: PartyGameMsg) => void;
   sendScooterProgress?: (pkt: ScooterProgressPacket) => void;
   sendPillowState?: (pkt: PillowStatePacket) => void;
+  sendBadmintonState?: (pkt: BadmintonStatePacket) => void;
   sendTongxinState?: (pkt: TongxinStatePacket) => void;
   sendLanternWalkState?: (pkt: LanternWalkStatePacket) => void;
   onToast: (msg: string) => void;
@@ -940,6 +1065,10 @@ export interface PartyGameHooks {
   onPlayPillowKo?: () => void;
   onPlayPillowSpecial?: () => void;
   onPlayPillowPerfect?: () => void;
+  onPlayBadmintonHit?: (kind: 'soft' | 'normal' | 'sweet' | 'smash') => void;
+  onPlayBadmintonNetClip?: () => void;
+  onPlayBadmintonJump?: () => void;
+  onPlayBadmintonPoint?: (won: boolean) => void;
   onSetScooterEngine?: (active: boolean, speedRatio?: number, boosting?: boolean) => void;
   onPlayCelebration: () => void;
   onCelebrationBurst: () => void;

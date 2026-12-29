@@ -213,6 +213,7 @@ export interface MiniGamesModalHooks {
   onOpenBombGrid?: () => void;
   onOpenEnergyClash?: () => void;
   onOpenPillowDuel?: () => void;
+  onOpenBadminton?: () => void;
 }
 
 export class MiniGamesModal {
@@ -286,6 +287,7 @@ export class MiniGamesModal {
             <button type="button" class="tab-btn" data-tab="pictionary">🎨 像素你画我猜</button>
             <button type="button" class="tab-btn" data-tab="memory">🃏 翻牌记忆卡片</button>
             <button type="button" class="tab-btn" id="mg-open-pillowduel">🥊 ${tx('枕头大乱斗', 'Perang Bantal')}</button>
+            <button type="button" class="tab-btn" id="mg-open-badminton">🏸 ${tx('纯粹羽毛球', 'Bulutangkis')}</button>
             <button type="button" class="tab-btn" id="mg-open-energyclash">⚡ 蓄力对波</button>
             <button type="button" class="tab-btn" id="mg-open-bombgrid">💣 九宫格盲埋雷</button>
             <button type="button" class="tab-btn ws-tab-launch" id="mg-open-wordsync">🧠 心电感应</button>
@@ -425,6 +427,10 @@ export class MiniGamesModal {
     this.overlay.querySelector('#mg-open-pillowduel')?.addEventListener('click', () => {
       this.close();
       this.hooks.onOpenPillowDuel?.();
+    });
+    this.overlay.querySelector('#mg-open-badminton')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onOpenBadminton?.();
     });
     this.overlay.querySelector('#mg-open-energyclash')?.addEventListener('click', () => {
       this.close();
