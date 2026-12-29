@@ -113,12 +113,24 @@ export interface DriftBottleEntity {
   collectFade: number;
 }
 
+export interface HiddenRiftGuideMote {
+  sprite: THREE.Sprite;
+  progress: number;
+  speed: number;
+  lateralAmp: number;
+  lateralOffset: number;
+  baseY: number;
+  phase: number;
+  baseScale: number;
+}
+
 export interface HiddenRiftEntity {
   group: THREE.Group;
   position: THREE.Vector3;
   quietRippleMesh: THREE.Mesh;
   oddJellyGroup: THREE.Group;
   oddJellyBell: THREE.Mesh;
+  guideFireflies: HiddenRiftGuideMote[];
   archGroup: THREE.Group;
   archOuterMat: THREE.MeshBasicMaterial;
   archInnerMat: THREE.MeshBasicMaterial;
@@ -1194,6 +1206,37 @@ export function buildHiddenMirrorRift(
   }
   group.add(oddJellyGroup);
 
+  // 2b. Subtle warm-amber firefly / stardust guiding trail drifting slowly from the cool lake toward the fissure
+  // Local +Z faces the center of the Mirror Lake (0, 0, 0), so motes drift from z ~ 11.8 -> 0.35
+  const guideFireflies: HiddenRiftGuideMote[] = [];
+  const guideColors = [0xffe38a, 0xffcf6e, 0xfff0b8, 0xffda7a];
+  const guideCount = 14;
+  for (let i = 0; i < guideCount; i++) {
+    const sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: radialGlowTex,
+        color: guideColors[i % guideColors.length],
+        transparent: true,
+        opacity: 0.35,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const baseScale = 0.2 + (i % 3) * 0.07;
+    sp.scale.set(baseScale, baseScale, 1);
+    group.add(sp);
+    guideFireflies.push({
+      sprite: sp,
+      progress: i / guideCount,
+      speed: 0.052 + (i % 4) * 0.008,
+      lateralAmp: 0.55 + (i % 3) * 0.28,
+      lateralOffset: ((i % 5) - 2) * 0.24,
+      baseY: 0.3 + (i % 4) * 0.2,
+      phase: i * 1.18,
+      baseScale,
+    });
+  }
+
   // 3. Proximity-revealed translucent Reflection Arch Fissure (opacity = 0 until player approaches / ripples)
   const archGroup = new THREE.Group();
   group.add(archGroup);
@@ -1309,6 +1352,7 @@ export function buildHiddenMirrorRift(
     quietRippleMesh,
     oddJellyGroup,
     oddJellyBell,
+    guideFireflies,
     archGroup,
     archOuterMat,
     archInnerMat,
@@ -1344,6 +1388,31 @@ export function updateHiddenMirrorRift(
     1.28 + Math.sin(timeSec * 1.1) * 0.18 + rv * 0.55,
     Math.cos(timeSec * 0.48) * 0.35
   );
+
+  // Warm-amber firefly / stardust ribbon drifting slowly along +Z -> 0 toward the hidden fissure
+  for (const mote of rift.guideFireflies) {
+    mote.progress = (mote.progress + mote.speed * dt) % 1;
+    const u = mote.progress; // 0 = outer lake side (~11.8m), 1 = entering fissure (~0.35m)
+    const z = THREE.MathUtils.lerp(11.8, 0.35, u);
+    const funnel = 1 - u * 0.68;
+    const x =
+      mote.lateralOffset * funnel +
+      Math.sin(u * Math.PI * 2.2 + timeSec * 0.55 + mote.phase) * mote.lateralAmp * funnel;
+    const y =
+      mote.baseY +
+      Math.sin(u * Math.PI) * 0.52 +
+      Math.sin(timeSec * 1.65 + mote.phase) * 0.14 +
+      rv * 0.15 * u;
+    mote.sprite.position.set(x, y, z);
+
+    const fadeIn = THREE.MathUtils.smoothstep(u, 0, 0.18);
+    const fadeOut = 1 - THREE.MathUtils.smoothstep(u, 0.84, 1.0);
+    const breath = 0.55 + 0.45 * Math.sin(timeSec * 2.1 + mote.phase);
+    const alpha = fadeIn * fadeOut * (0.28 + 0.38 * breath + rv * 0.18);
+    (mote.sprite.material as THREE.SpriteMaterial).opacity = alpha;
+    const sc = mote.baseScale * (0.82 + 0.34 * breath + rv * 0.16);
+    mote.sprite.scale.set(sc, sc, 1);
+  }
 
   // Proximity-revealed arch fissure
   rift.archGroup.visible = rv > 0.015;

@@ -54,6 +54,23 @@ export interface ReturnRiftEntity {
   dustMat: THREE.PointsMaterial;
   hitMesh: THREE.Mesh;
   revealAmount: number;
+  daffodilStems?: Array<{
+    pivot: THREE.Object3D;
+    baseRotZ: number;
+    baseRotX: number;
+    phase: number;
+    speed: number;
+  }>;
+  daffodilMotes?: Array<{
+    sprite: THREE.Sprite;
+    progress: number;
+    speed: number;
+    baseX: number;
+    baseY: number;
+    phase: number;
+    baseScale: number;
+  }>;
+  daffodilGlowMesh?: THREE.Mesh;
 }
 
 export interface FireflyStationRealm {
@@ -1136,6 +1153,146 @@ function buildTracksideMeadowRift(
   hitMesh.userData = { interactType: 'meadow_rift' };
   group.add(hitMesh);
 
+  // Subtle natural clue: a small cluster of golden daffodils & swaying spring grass blades
+  // peeking gently out on the platform-facing (+Z) side of the weathered trackside sign
+  const daffodilStems: NonNullable<ReturnRiftEntity['daffodilStems']> = [];
+  const grassBladeGeo = new THREE.PlaneGeometry(0.055, 0.56);
+  grassBladeGeo.translate(0, 0.28, 0);
+  const grassBladeMat = new THREE.MeshStandardMaterial({
+    color: 0x62a858,
+    emissive: 0x2c5c26,
+    emissiveIntensity: 0.42,
+    roughness: 0.65,
+    side: THREE.DoubleSide,
+  });
+  const stemGeo = new THREE.CylinderGeometry(0.014, 0.02, 0.54, 6);
+  stemGeo.translate(0, 0.27, 0);
+  const petalGeo = new THREE.ConeGeometry(0.095, 0.032, 6);
+  petalGeo.rotateX(Math.PI * 0.5);
+  const petalMat = new THREE.MeshStandardMaterial({
+    color: 0xffe46b,
+    emissive: 0xd9a828,
+    emissiveIntensity: 0.55,
+    roughness: 0.35,
+    side: THREE.DoubleSide,
+  });
+  const trumpetGeo = new THREE.CylinderGeometry(0.036, 0.024, 0.062, 8);
+  trumpetGeo.rotateX(Math.PI * 0.5);
+  const trumpetMat = new THREE.MeshStandardMaterial({
+    color: 0xffb832,
+    emissive: 0xc97b14,
+    emissiveIntensity: 0.52,
+    roughness: 0.38,
+  });
+
+  const grassSpecs = [
+    { x: -0.78, z: 0.96, sc: 0.95, rz: 0.16, rx: 0.1, ph: 0.2 },
+    { x: -0.56, z: 1.16, sc: 1.12, rz: -0.14, rx: 0.14, ph: 1.1 },
+    { x: -0.12, z: 1.24, sc: 0.88, rz: 0.12, rx: 0.08, ph: 2.0 },
+    { x: 0.34, z: 1.12, sc: 1.06, rz: -0.18, rx: 0.12, ph: 2.9 },
+    { x: 0.68, z: 0.92, sc: 0.94, rz: 0.15, rx: 0.06, ph: 3.7 },
+    { x: 0.92, z: 0.62, sc: 0.82, rz: -0.12, rx: -0.08, ph: 4.5 },
+    { x: -0.96, z: 0.58, sc: 0.86, rz: 0.18, rx: -0.05, ph: 5.3 },
+  ];
+  for (let i = 0; i < grassSpecs.length; i++) {
+    const gs = grassSpecs[i];
+    const pivot = new THREE.Group();
+    pivot.position.set(gs.x, 0.02, gs.z);
+    pivot.rotation.set(gs.rx, i * 0.75, gs.rz);
+    pivot.scale.setScalar(gs.sc);
+    const bladeA = new THREE.Mesh(grassBladeGeo, grassBladeMat);
+    const bladeB = new THREE.Mesh(grassBladeGeo, grassBladeMat);
+    bladeB.rotation.y = Math.PI * 0.45;
+    bladeB.rotation.z = 0.22;
+    bladeB.scale.set(0.85, 0.78, 1);
+    pivot.add(bladeA, bladeB);
+    group.add(pivot);
+    daffodilStems.push({
+      pivot,
+      baseRotZ: gs.rz,
+      baseRotX: gs.rx,
+      phase: gs.ph,
+      speed: 1.45 + (i % 3) * 0.28,
+    });
+  }
+
+  const daffSpecs = [
+    { x: -0.62, z: 1.05, sc: 1.05, ry: 0.35, ph: 0.4 },
+    { x: -0.28, z: 1.18, sc: 0.92, ry: -0.22, ph: 1.6 },
+    { x: 0.24, z: 1.16, sc: 1.1, ry: 0.18, ph: 2.7 },
+    { x: 0.58, z: 0.96, sc: 0.96, ry: -0.4, ph: 3.8 },
+    { x: 0.78, z: 0.56, sc: 0.88, ry: 0.52, ph: 4.9 },
+  ];
+  for (let i = 0; i < daffSpecs.length; i++) {
+    const ds = daffSpecs[i];
+    const pivot = new THREE.Group();
+    pivot.position.set(ds.x, 0.02, ds.z);
+    pivot.rotation.y = ds.ry;
+    pivot.scale.setScalar(ds.sc);
+    const stem = new THREE.Mesh(stemGeo, grassBladeMat);
+    const bloom = new THREE.Group();
+    bloom.position.set(0, 0.54, 0.04);
+    bloom.rotation.x = 0.28;
+    const petals = new THREE.Mesh(petalGeo, petalMat);
+    const trumpet = new THREE.Mesh(trumpetGeo, trumpetMat);
+    trumpet.position.z = 0.036;
+    bloom.add(petals, trumpet);
+    pivot.add(stem, bloom);
+    group.add(pivot);
+    daffodilStems.push({
+      pivot,
+      baseRotZ: (i % 2 === 0 ? 1 : -1) * 0.07,
+      baseRotX: 0.06,
+      phase: ds.ph,
+      speed: 1.3 + (i % 3) * 0.24,
+    });
+  }
+
+  // Soft golden ground shimmer beneath the daffodil tuft
+  const daffGlowGeo = new THREE.PlaneGeometry(2.8, 2.8);
+  daffGlowGeo.rotateX(-Math.PI / 2);
+  const daffodilGlowMesh = new THREE.Mesh(
+    daffGlowGeo,
+    new THREE.MeshBasicMaterial({
+      map: radialGlowTex,
+      color: 0xffe27a,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  daffodilGlowMesh.position.set(0.05, 0.032, 0.95);
+  group.add(daffodilGlowMesh);
+
+  // 7 gentle golden daffodil-pollen motes drifting softly from the platform edge toward the fissure
+  const daffodilMotes: NonNullable<ReturnRiftEntity['daffodilMotes']> = [];
+  const moteCols = [0xffe77a, 0xffd55c, 0xfff3b0];
+  for (let i = 0; i < 7; i++) {
+    const sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: radialGlowTex,
+        color: moteCols[i % moteCols.length],
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const baseScale = 0.16 + (i % 3) * 0.05;
+    sp.scale.set(baseScale, baseScale, 1);
+    group.add(sp);
+    daffodilMotes.push({
+      sprite: sp,
+      progress: i / 7,
+      speed: 0.075 + (i % 3) * 0.015,
+      baseX: ((i % 5) - 2) * 0.38,
+      baseY: 0.34 + (i % 3) * 0.24,
+      phase: i * 1.35,
+      baseScale,
+    });
+  }
+
   return {
     group,
     position: position.clone(),
@@ -1149,6 +1306,9 @@ function buildTracksideMeadowRift(
     dustMat,
     hitMesh,
     revealAmount: 0,
+    daffodilStems,
+    daffodilMotes,
+    daffodilGlowMesh,
   };
 }
 
@@ -1301,18 +1461,49 @@ export function updateFireflyStationRealm(
   const mr = realm.meadowRift;
   const meadowDist = Math.hypot(playerPos.x - mr.position.x, playerPos.z - mr.position.z);
   const targetMeadowReveal =
-    meadowDist < 7.0 ? THREE.MathUtils.clamp((7.0 - meadowDist) / 3.6, 0, 1) : 0;
+    meadowDist < 8.2 ? THREE.MathUtils.clamp((8.2 - meadowDist) / 4.2, 0, 1) : 0;
   mr.revealAmount += (targetMeadowReveal - mr.revealAmount) * (1 - Math.exp(-3.4 * dt));
   const mrv = mr.revealAmount;
 
   mr.puddleMat.opacity = 0.16 + mrv * 0.30;
   mr.ringMesh.scale.setScalar(0.90 + Math.sin(timeSec * 1.45 + 1.2) * 0.06 + mrv * 0.20);
-  (mr.ringMesh.material as THREE.MeshBasicMaterial).opacity = 0.13 + mrv * 0.34;
+  (mr.ringMesh.material as THREE.MeshBasicMaterial).opacity = 0.16 + mrv * 0.34;
   mr.archOuterMat.opacity = mrv * 0.56;
   mr.archInnerMat.opacity = mrv * 0.76;
   mr.veilMat.uniforms.uTime.value = timeSec;
   mr.veilMat.uniforms.uReveal.value = mrv;
   mr.dustMat.opacity = mrv * 0.80;
+
+  // Swaying golden daffodil & grass-blade natural clue at the trackside meadow rift
+  if (mr.daffodilStems) {
+    for (const st of mr.daffodilStems) {
+      st.pivot.rotation.z = st.baseRotZ + Math.sin(timeSec * st.speed + st.phase) * (0.11 + mrv * 0.06);
+      st.pivot.rotation.x = st.baseRotX + Math.cos(timeSec * (st.speed * 0.8) + st.phase) * 0.06;
+    }
+  }
+  if (mr.daffodilGlowMesh) {
+    const gPulse = 0.5 + 0.5 * Math.sin(timeSec * 1.75);
+    (mr.daffodilGlowMesh.material as THREE.MeshBasicMaterial).opacity = 0.18 + gPulse * 0.10 + mrv * 0.18;
+    const gScale = 0.94 + gPulse * 0.1 + mrv * 0.16;
+    mr.daffodilGlowMesh.scale.setScalar(gScale);
+  }
+  if (mr.daffodilMotes) {
+    for (const m of mr.daffodilMotes) {
+      m.progress = (m.progress + m.speed * dt) % 1;
+      const u = m.progress;
+      const z = THREE.MathUtils.lerp(2.55, 0.15, u);
+      const x = m.baseX * (1 - u * 0.45) + Math.sin(timeSec * 1.3 + m.phase) * 0.18;
+      const y = m.baseY + Math.sin(u * Math.PI) * 0.36 + Math.sin(timeSec * 1.9 + m.phase) * 0.1;
+      m.sprite.position.set(x, y, z);
+      const fadeIn = THREE.MathUtils.smoothstep(u, 0, 0.2);
+      const fadeOut = 1 - THREE.MathUtils.smoothstep(u, 0.82, 1.0);
+      const breath = 0.55 + 0.45 * Math.sin(timeSec * 2.2 + m.phase);
+      (m.sprite.material as THREE.SpriteMaterial).opacity =
+        fadeIn * fadeOut * (0.28 + 0.34 * breath + mrv * 0.22);
+      const sc = m.baseScale * (0.84 + 0.32 * breath);
+      m.sprite.scale.set(sc, sc, 1);
+    }
+  }
 
   if (mrv > 0.02) {
     const mdAttr = mr.dustPoints.geometry.attributes.position as THREE.BufferAttribute;

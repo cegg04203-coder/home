@@ -1743,19 +1743,8 @@ export class DreamWorldController {
     this.syncMuteButtonLabel();
     this.rootEl.classList.remove('hidden');
 
-    // Reset drift bottles for this dream session
-    this.collectedFragmentIds.clear();
-    for (const b of this.driftBottles) {
-      b.collected = false;
-      b.collectFade = 1;
-      b.posX = b.homeX;
-      b.posZ = b.homeZ;
-      b.velX = 0;
-      b.velZ = 0;
-      b.group.visible = true;
-      b.group.scale.setScalar(1);
-    }
-    this.updateFragmentCounterUi();
+    // Reset drift bottles cleanly back to 0/5 for every dream session
+    this.resetDriftBottles();
 
     const me = this.cb.getLocalProfile();
     const partner = this.cb.getRemoteProfile();
@@ -1875,6 +1864,7 @@ export class DreamWorldController {
     this.stationActionBtnEl.classList.add('hidden');
     this.bayControlsBarEl.classList.add('hidden');
     this.hideFragmentCard();
+    this.resetDriftBottles();
     this.riftWhisperBtnEl.classList.add('hidden');
     this.partnerWhisperEl.classList.add('hidden');
     this.clearTransientDreamEntities();
@@ -2569,11 +2559,11 @@ export class DreamWorldController {
       }
 
       // Forward trackside meadow rift vs western quiet puddle return rift whispers
-      if (meadowRiftReveal > 0.45 && meadowRiftReveal >= returnRiftReveal && !this.realmTransitioning) {
+      if (meadowRiftReveal > 0.38 && meadowRiftReveal >= returnRiftReveal && !this.realmTransitioning) {
         this.activeWhisperTarget = 'daffodil_bay';
         this.riftWhisperBtnEl.textContent = tx(
-          '……老旧站牌后吹来了春日湖湾与水仙的微风',
-          '……di balik papan tua berhembus angin teluk bunga musim semi'
+          '🌼 老旧站牌后吹来水仙微风 · 轻触或走近步入',
+          '🌼 Angin bunga bakung di balik papan tua · Ketuk atau dekati untuk masuk'
         );
         this.riftWhisperBtnEl.classList.remove('hidden');
         if (meadowRiftDist < 1.72 && this.realmEntryCooldown <= 0) {
@@ -2998,7 +2988,7 @@ export class DreamWorldController {
         this.riftRippleBoostTimer = Math.max(0, this.riftRippleBoostTimer - dt);
       }
       const rDist = Math.hypot(px - this.hiddenRift.position.x, pz - this.hiddenRift.position.z);
-      const proxReveal = rDist < 9.5 ? THREE.MathUtils.clamp((9.5 - rDist) / 4.8, 0, 1) : 0;
+      const proxReveal = rDist < 10.5 ? THREE.MathUtils.clamp((10.5 - rDist) / 5.4, 0, 1) : 0;
       const rippleReveal = this.riftRippleBoostTimer > 0 ? Math.min(1, this.riftRippleBoostTimer / 2.2) : 0;
       const targetReveal = Math.max(proxReveal, rippleReveal);
 
@@ -3010,11 +3000,11 @@ export class DreamWorldController {
         this.audio.playRiftResonance();
       }
 
-      if (this.hiddenRift.revealAmount > 0.5 && !this.realmTransitioning) {
+      if (this.hiddenRift.revealAmount > 0.35 && !this.realmTransitioning) {
         this.activeWhisperTarget = 'starry_library';
         this.riftWhisperBtnEl.textContent = tx(
-          '……仿佛听见了另一边的风声',
-          '……seperti terdengar hembusan angin dari sisi lain'
+          '✨ 萤火虫微光缝隙 · 轻触或走近步入另一侧',
+          '✨ Celah cahaya kunang-kunang · Ketuk atau dekati untuk melangkah masuk'
         );
         this.riftWhisperBtnEl.classList.remove('hidden');
 
@@ -3325,6 +3315,28 @@ export class DreamWorldController {
         fromId: this.cb.getLocalProfile().id,
       });
     }
+  }
+
+  private resetDriftBottles(): void {
+    this.collectedFragmentIds.clear();
+    for (const b of this.driftBottles) {
+      b.collected = false;
+      b.collectFade = 1;
+      b.posX = b.homeX;
+      b.posZ = b.homeZ;
+      b.velX = 0;
+      b.velZ = 0;
+      b.group.position.set(b.homeX, 0.1, b.homeZ);
+      b.group.rotation.set(0, 0, 0);
+      b.group.scale.setScalar(1);
+      b.group.visible = true;
+      (b.glowSprite.material as THREE.SpriteMaterial).opacity = 0.52;
+      (b.haloMesh.material as THREE.MeshBasicMaterial).opacity = 0.36;
+    }
+    if (this.localSpirit) {
+      setSpiritOrbitMoteCount(this.localSpirit, 0);
+    }
+    this.updateFragmentCounterUi();
   }
 
   private collectDriftBottle(bottle: DriftBottleEntity): void {
