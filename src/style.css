@@ -16480,6 +16480,31 @@ body.dream-mode-active #villa-3d-container {
   gap: 12px;
 }
 
+.dream-station-action-btn {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 226, 158, 0.78);
+  background: linear-gradient(135deg, rgba(46, 36, 78, 0.86), rgba(92, 62, 42, 0.84));
+  color: #fff4d2;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(10, 8, 28, 0.45), 0 0 18px rgba(255, 210, 122, 0.34);
+  touch-action: manipulation;
+  transition: transform 0.14s ease, box-shadow 0.2s ease;
+}
+
+.dream-station-action-btn.hidden {
+  display: none !important;
+}
+
+.dream-station-action-btn:active {
+  transform: scale(0.94);
+}
+
 .dream-wish-mini-btn {
   padding: 7px 14px;
   border-radius: 999px;
@@ -16738,15 +16763,23 @@ body.dream-mode-active #villa-3d-container {
   color: rgba(224, 214, 255, 0.68);
 }
 
-/* 跨梦境平滑星夜淡入淡出转场 */
+/* 跨梦境平滑深靛蓝星幕淡入淡出转场（约 0.8s） */
 .dream-realm-fade {
   position: absolute;
   inset: 0;
   z-index: 30;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(circle at 50% 48%, rgba(44, 36, 88, 0.94), rgba(10, 12, 32, 0.99));
-  transition: opacity 0.44s ease;
+  background: radial-gradient(circle at 50% 45%, rgba(26, 30, 74, 0.96), rgba(8, 11, 30, 0.99));
+  transition: opacity 0.38s ease;
+  overflow: hidden;
+}
+
+.dream-realm-fade-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0.72;
+  pointer-events: none;
 }
 
 .dream-realm-fade.visible {

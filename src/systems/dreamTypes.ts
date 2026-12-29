@@ -62,6 +62,18 @@ export type DreamEventPacket =
       fromName: string;
       toRealm: DreamRealmId;
       discovered: boolean;
+    }
+  | {
+      kind: 'station_lamp_toggle';
+      index: number;
+      bright: boolean;
+      fromId: string;
+    }
+  | {
+      kind: 'star_train';
+      fromId: string;
+      fromName: string;
+      summoned: boolean;
     };
 
 export interface DreamStatePacket {
@@ -74,5 +86,7 @@ export interface DreamStatePacket {
   outfit: CharacterId;
   name: string;
   realm?: DreamRealmId;
+  sitting?: boolean;
+  seatIndex?: number;
   t: number;
 }

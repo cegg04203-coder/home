@@ -1373,10 +1373,20 @@ export interface LightSpiritEntity {
   group: THREE.Group;
   bodyGroup: THREE.Group;
   capsuleMesh: THREE.Mesh;
+  rimShellMesh: THREE.Mesh;
+  scarfRingMesh: THREE.Mesh;
   headOrb: THREE.Mesh;
   haloRing: THREE.Mesh;
   auraSprite: THREE.Sprite;
   groundGlow: THREE.Mesh;
+  ribbons: Array<{
+    mesh: THREE.Mesh;
+    positions: Float32Array;
+    side: number;
+    phase: number;
+  }>;
+  breathDust: THREE.Points;
+  breathDustBase: Float32Array;
   orbitMotes: THREE.Group[];
   orbitMoteCount: number;
   nameSprite: THREE.Sprite;
@@ -1386,98 +1396,215 @@ export interface LightSpiritEntity {
   trailMesh: THREE.Line;
   trailPositions: Float32Array;
   trailHistory: THREE.Vector3[];
+  lastPos: THREE.Vector3;
+  moveSpeedSmooth: number;
   palette: SpiritPalette;
 }
 
 const TRAIL_POINTS = 22;
 const MAX_ORBIT_MOTES = 5;
+const RIBBON_SEGS = 8;
+
+function createSpiritRibbonMesh(
+  colorHex: number,
+  side: number
+): { mesh: THREE.Mesh; positions: Float32Array; side: number; phase: number } {
+  // Strip of RIBBON_SEGS quads (2 vertices per segment)
+  const positions = new Float32Array(RIBBON_SEGS * 2 * 3);
+  const indices: number[] = [];
+  for (let i = 0; i < RIBBON_SEGS - 1; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, b, c, b, d, c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.56,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  return { mesh, positions, side, phase: side > 0 ? 0 : 1.75 };
+}
 
 /**
- * Creates a crisp 3D Light-Spirit avatar with clean contrast, restrained aura, orbiting memory motes, and sharp nametag.
+ * Creates a refined "Mirror Lake Spirit" 3D avatar:
+ * - Translucent pale-indigo / pearl-white core with crisp Fresnel luminous edge rim
+ * - Snug foot-level mirror ripple ring (no oversized white fog blob)
+ * - Dual flowing translucent silk ribbons + subtle breathing head/shoulder stardust
+ * - Distinct neck scarf / glow color temperature per player
  */
 export function createLightSpiritEntity(
   palette: SpiritPalette,
-  radialGlowTex: THREE.Texture
+  radialGlowTex: THREE.Texture,
+  rippleRingTex?: THREE.Texture
 ): LightSpiritEntity {
   const group = new THREE.Group();
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  // Smooth glowing minimalist capsule body (crisp outline against deep dusk indigo)
-  const capsuleGeo = new THREE.CapsuleGeometry(0.23, 0.52, 16, 28);
+  // Translucent pale-indigo / pearl-white inner spirit body
+  const capsuleGeo = new THREE.CapsuleGeometry(0.225, 0.52, 16, 28);
   const capsuleMat = new THREE.MeshPhysicalMaterial({
-    color: palette.coreHex,
+    color: 0xdce8ff,
     emissive: palette.emissiveHex,
-    emissiveIntensity: 0.46,
-    roughness: 0.2,
+    emissiveIntensity: 0.24,
+    roughness: 0.16,
     metalness: 0.06,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.80,
   });
   const capsuleMesh = new THREE.Mesh(capsuleGeo, capsuleMat);
   capsuleMesh.position.y = 0.62;
   bodyGroup.add(capsuleMesh);
 
-  // Subtle dark-indigo silhouette collar ring for extra figure clarity
-  const collarMesh = new THREE.Mesh(
-    new THREE.TorusGeometry(0.24, 0.025, 10, 28),
-    new THREE.MeshBasicMaterial({ color: 0x1e1842, transparent: true, opacity: 0.72 })
-  );
-  collarMesh.rotation.x = Math.PI / 2;
-  collarMesh.position.y = 0.98;
-  bodyGroup.add(collarMesh);
+  // Crisp Fresnel luminous edge-rim shell so the spirit silhouette stands out clearly against indigo lake
+  const rimGeo = new THREE.CapsuleGeometry(0.236, 0.53, 16, 28);
+  const rimMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uRimColor: { value: new THREE.Color(palette.coreHex) },
+      uTintColor: { value: new THREE.Color(palette.emissiveHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uRimColor;
+      uniform vec3 uTintColor;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        float ndotv = clamp(abs(dot(normalize(vNormalW), normalize(vViewDir))), 0.0, 1.0);
+        float rim = pow(1.0 - ndotv, 2.15);
+        vec3 col = mix(uTintColor, uRimColor, rim);
+        gl_FragColor = vec4(col, rim * 0.88);
+      }
+    `,
+  });
+  const rimShellMesh = new THREE.Mesh(rimGeo, rimMat);
+  rimShellMesh.position.y = 0.62;
+  bodyGroup.add(rimShellMesh);
 
-  // Floating luminous pearl head orb (softly tinted so it doesn't blow out bloom)
-  const headGeo = new THREE.SphereGeometry(0.185, 24, 24);
+  // Player-distinct luminous scarf / collar ring around neck
+  const scarfRingMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(0.225, 0.042, 10, 28),
+    new THREE.MeshStandardMaterial({
+      color: palette.coreHex,
+      emissive: palette.emissiveHex,
+      emissiveIntensity: 0.52,
+      roughness: 0.35,
+    })
+  );
+  scarfRingMesh.rotation.x = Math.PI / 2;
+  scarfRingMesh.position.y = 0.99;
+  bodyGroup.add(scarfRingMesh);
+
+  // Floating luminous pearl-indigo head orb with crisp contrast
+  const headGeo = new THREE.SphereGeometry(0.18, 24, 24);
   const headMat = new THREE.MeshStandardMaterial({
-    color: 0xf6f8ff,
+    color: 0xeef4ff,
     emissive: palette.coreHex,
-    emissiveIntensity: 0.48,
-    roughness: 0.22,
+    emissiveIntensity: 0.36,
+    roughness: 0.2,
   });
   const headOrb = new THREE.Mesh(headGeo, headMat);
   headOrb.position.y = 1.24;
   bodyGroup.add(headOrb);
 
   // Delicate tilted orbital halo ring around spirit
-  const haloGeo = new THREE.TorusGeometry(0.35, 0.02, 12, 42);
+  const haloGeo = new THREE.TorusGeometry(0.34, 0.018, 12, 42);
   haloGeo.rotateX(Math.PI * 0.44);
   const haloMat = new THREE.MeshBasicMaterial({
     color: palette.haloHex,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.78,
   });
   const haloRing = new THREE.Mesh(haloGeo, haloMat);
   haloRing.position.y = 1.18;
   bodyGroup.add(haloRing);
 
-  // Restrained outer radial light-halo sprite (keeps silhouette sharp!)
+  // Ultra-subtle tight spirit rim glow (eliminates white fog bloom washout)
   const auraMat = new THREE.SpriteMaterial({
     map: radialGlowTex,
     color: palette.emissiveHex,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.14,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const auraSprite = new THREE.Sprite(auraMat);
-  auraSprite.scale.set(1.55, 1.75, 1);
-  auraSprite.position.y = 0.82;
+  auraSprite.scale.set(1.15, 1.32, 1);
+  auraSprite.position.y = 0.84;
   bodyGroup.add(auraSprite);
 
-  // Mirror-surface light projection disc underneath spirit
-  const groundGeo = new THREE.PlaneGeometry(1.35, 1.35);
+  // Two flowing semi-transparent silk ribbons / cloak tails trailing gently behind shoulders
+  const leftRibbon = createSpiritRibbonMesh(palette.haloHex, -1);
+  const rightRibbon = createSpiritRibbonMesh(palette.coreHex, 1);
+  bodyGroup.add(leftRibbon.mesh, rightRibbon.mesh);
+  const ribbons = [leftRibbon, rightRibbon];
+
+  // Delicate breathing stardust motes floating around the head & shoulders
+  const dustCount = 6;
+  const dustPos = new Float32Array(dustCount * 3);
+  const dustBase = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    const ang = (i / dustCount) * Math.PI * 2;
+    const rad = 0.34 + (i % 2) * 0.14;
+    const y = 1.15 + (i % 3) * 0.18;
+    dustBase[i * 3] = Math.cos(ang) * rad;
+    dustBase[i * 3 + 1] = y;
+    dustBase[i * 3 + 2] = Math.sin(ang) * rad;
+    dustPos[i * 3] = dustBase[i * 3];
+    dustPos[i * 3 + 1] = y;
+    dustPos[i * 3 + 2] = dustBase[i * 3 + 2];
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const breathDust = new THREE.Points(
+    dustGeo,
+    new THREE.PointsMaterial({
+      size: 0.14,
+      map: radialGlowTex,
+      color: palette.coreHex,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  bodyGroup.add(breathDust);
+
+  // Snug foot-level delicate mirror ripple ring (replaces oversized white floor blob!)
+  const groundGeo = new THREE.PlaneGeometry(0.92, 0.92);
   groundGeo.rotateX(-Math.PI / 2);
   const groundMat = new THREE.MeshBasicMaterial({
-    map: radialGlowTex,
+    map: rippleRingTex ?? radialGlowTex,
     color: palette.haloHex,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.38,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const groundGlow = new THREE.Mesh(groundGeo, groundMat);
-  groundGlow.position.y = 0.025;
+  groundGlow.position.y = 0.022;
   group.add(groundGlow);
 
   // Up to 5 orbiting starlight motes unlocked as player collects drift-bottle memory fragments
@@ -1494,12 +1621,12 @@ export function createLightSpiritEntity(
         map: radialGlowTex,
         color: col,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.62,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    glow.scale.set(0.42, 0.42, 1);
+    glow.scale.set(0.38, 0.38, 1);
     mGroup.add(glow);
     mGroup.visible = false;
     group.add(mGroup);
@@ -1542,7 +1669,7 @@ export function createLightSpiritEntity(
   const trailMat = new THREE.LineBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.65,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -1558,10 +1685,15 @@ export function createLightSpiritEntity(
     group,
     bodyGroup,
     capsuleMesh,
+    rimShellMesh,
+    scarfRingMesh,
     headOrb,
     haloRing,
     auraSprite,
     groundGlow,
+    ribbons,
+    breathDust,
+    breathDustBase: dustBase,
     orbitMotes,
     orbitMoteCount: 0,
     nameSprite,
@@ -1571,6 +1703,8 @@ export function createLightSpiritEntity(
     trailMesh,
     trailPositions,
     trailHistory,
+    lastPos: new THREE.Vector3(),
+    moveSpeedSmooth: 0,
     palette,
   };
 }
@@ -1587,12 +1721,24 @@ export function applySpiritPalette(entity: LightSpiritEntity, palette: SpiritPal
   if (entity.palette.id === palette.id) return;
   entity.palette = palette;
   const capMat = entity.capsuleMesh.material as THREE.MeshPhysicalMaterial;
-  capMat.color.setHex(palette.coreHex);
   capMat.emissive.setHex(palette.emissiveHex);
+  const rimMat = entity.rimShellMesh.material as THREE.ShaderMaterial;
+  rimMat.uniforms.uRimColor.value.setHex(palette.coreHex);
+  rimMat.uniforms.uTintColor.value.setHex(palette.emissiveHex);
+  const scarfMat = entity.scarfRingMesh.material as THREE.MeshStandardMaterial;
+  scarfMat.color.setHex(palette.coreHex);
+  scarfMat.emissive.setHex(palette.emissiveHex);
   (entity.headOrb.material as THREE.MeshStandardMaterial).emissive.setHex(palette.coreHex);
   (entity.haloRing.material as THREE.MeshBasicMaterial).color.setHex(palette.haloHex);
   (entity.auraSprite.material as THREE.SpriteMaterial).color.setHex(palette.emissiveHex);
   (entity.groundGlow.material as THREE.MeshBasicMaterial).color.setHex(palette.haloHex);
+  (entity.breathDust.material as THREE.PointsMaterial).color.setHex(palette.coreHex);
+  if (entity.ribbons[0]) {
+    (entity.ribbons[0].mesh.material as THREE.MeshBasicMaterial).color.setHex(palette.haloHex);
+  }
+  if (entity.ribbons[1]) {
+    (entity.ribbons[1].mesh.material as THREE.MeshBasicMaterial).color.setHex(palette.coreHex);
+  }
 
   const baseCol = new THREE.Color(palette.trailHex);
   const colors = entity.trailMesh.geometry.attributes.color as THREE.BufferAttribute;
@@ -1613,21 +1759,72 @@ export function updateSpiritVisuals(
   dt: number,
   surfaceY: number
 ): void {
+  const movedDist = entity.lastPos.distanceTo(pos);
+  const instSpeed = dt > 0.0001 ? Math.min(8, movedDist / dt) : 0;
+  entity.moveSpeedSmooth += (instSpeed - entity.moveSpeedSmooth) * (1 - Math.exp(-8 * dt));
+  entity.lastPos.copy(pos);
+
   entity.group.position.copy(pos);
 
   // Gentle breathing hover bob
-  const hoverBob = Math.sin(timeSec * 2.6 + (entity.palette.id === 'rose' ? 1.4 : 0)) * 0.06;
+  const hoverBob = Math.sin(timeSec * 2.6 + (entity.palette.id === 'rose' ? 1.4 : 0)) * 0.055;
   entity.bodyGroup.position.y = hoverBob;
   entity.bodyGroup.rotation.y = yaw;
   entity.haloRing.rotation.z = timeSec * 0.9;
-  entity.headOrb.position.y = 1.24 + Math.sin(timeSec * 3.4) * 0.025;
+  entity.headOrb.position.y = 1.24 + Math.sin(timeSec * 3.4) * 0.022;
 
-  // Ground reflection glow hugs the surface (mirror lake or island pad) underneath the jumping spirit
+  // Flowing twin silk ribbons trailing behind the spirit's shoulders (sway more when moving!)
+  const moveFactor = Math.min(1.0, entity.moveSpeedSmooth / 4.5);
+  for (const rib of entity.ribbons) {
+    const arr = rib.positions;
+    const baseX = rib.side * 0.14;
+    const baseY = 0.96;
+    const baseZ = -0.17;
+    for (let s = 0; s < RIBBON_SEGS; s++) {
+      const f = s / (RIBBON_SEGS - 1);
+      const halfW = (0.048 - f * 0.028);
+      const waveX = Math.sin(timeSec * (2.8 + moveFactor * 3.2) - f * 3.8 + rib.phase) * (0.05 + f * (0.14 + moveFactor * 0.16));
+      const waveY = Math.cos(timeSec * 2.2 - f * 3.0 + rib.phase) * 0.04 * f;
+      const cx = baseX + rib.side * f * 0.12 + waveX;
+      const cy = baseY - f * (0.72 - moveFactor * 0.22) + waveY;
+      const cz = baseZ - f * (0.28 + moveFactor * 0.56);
+      const idx = s * 6;
+      arr[idx] = cx - halfW;
+      arr[idx + 1] = cy;
+      arr[idx + 2] = cz;
+      arr[idx + 3] = cx + halfW;
+      arr[idx + 4] = cy;
+      arr[idx + 5] = cz;
+    }
+    (rib.mesh.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  // Subtle breathing stardust around head & shoulders
+  const dAttr = entity.breathDust.geometry.attributes.position as THREE.BufferAttribute;
+  const dArr = dAttr.array as Float32Array;
+  const dCount = dArr.length / 3;
+  for (let i = 0; i < dCount; i++) {
+    const ph = timeSec * 1.15 + i * 1.2;
+    const bx = entity.breathDustBase[i * 3];
+    const by = entity.breathDustBase[i * 3 + 1];
+    const bz = entity.breathDustBase[i * 3 + 2];
+    const rot = timeSec * 0.42;
+    const rx = bx * Math.cos(rot) - bz * Math.sin(rot);
+    const rz = bx * Math.sin(rot) + bz * Math.cos(rot);
+    dArr[i * 3] = rx;
+    dArr[i * 3 + 1] = by + Math.sin(ph) * 0.08;
+    dArr[i * 3 + 2] = rz;
+  }
+  dAttr.needsUpdate = true;
+  (entity.breathDust.material as THREE.PointsMaterial).opacity = 0.48 + 0.28 * Math.sin(timeSec * 2.1);
+
+  // Snug foot-level delicate mirror ripple ring hugs surface underneath the spirit
   const heightAboveSurface = Math.max(0, pos.y - surfaceY);
-  entity.groundGlow.position.y = surfaceY - pos.y + 0.025;
-  const glowScale = Math.max(0.35, 1.0 - heightAboveSurface * 0.16);
+  entity.groundGlow.position.y = surfaceY - pos.y + 0.022;
+  const pulseRing = 0.94 + Math.sin(timeSec * 2.4) * 0.07;
+  const glowScale = Math.max(0.32, (1.0 - heightAboveSurface * 0.18) * pulseRing);
   entity.groundGlow.scale.setScalar(glowScale);
-  (entity.groundGlow.material as THREE.MeshBasicMaterial).opacity = 0.34 * glowScale;
+  (entity.groundGlow.material as THREE.MeshBasicMaterial).opacity = 0.36 * Math.max(0.25, 1.0 - heightAboveSurface * 0.22);
 
   // Animate collected orbiting memory motes gently circling the avatar
   if (entity.orbitMoteCount > 0) {

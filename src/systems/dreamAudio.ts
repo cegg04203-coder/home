@@ -47,6 +47,9 @@ const LIBRARY_CHIME_NOTES_HZ = [
 export class DreamAudioSynth {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private lakeBus: GainNode | null = null;
+  private stationBus: GainNode | null = null;
+  private trainTrackGain: GainNode | null = null;
   private delayNode: DelayNode | null = null;
   private delayFeedback: GainNode | null = null;
   private delayWet: GainNode | null = null;
@@ -55,8 +58,11 @@ export class DreamAudioSynth {
   private breezeLfo: OscillatorNode | null = null;
   private padOscs: OscillatorNode[] = [];
   private padLfo: OscillatorNode | null = null;
+  private stationPadOscs: OscillatorNode[] = [];
 
   private chimeTimer: number | null = null;
+  private cricketTimer: number | null = null;
+  private trainBeatTimer: number | null = null;
   private active = false;
   private muted = false;
   private realmMood: DreamRealmId = 'mirror_lake';
@@ -110,6 +116,19 @@ export class DreamAudioSynth {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0;
       this.masterGain.connect(this.ctx.destination);
+
+      // Dual ambient crossfade buses: Mirror Lake vs Firefly Starry Station
+      this.lakeBus = this.ctx.createGain();
+      this.lakeBus.gain.value = this.realmMood === 'mirror_lake' ? 1 : 0.0001;
+      this.lakeBus.connect(this.masterGain);
+
+      this.stationBus = this.ctx.createGain();
+      this.stationBus.gain.value = this.realmMood === 'starry_library' ? 1 : 0.0001;
+      this.stationBus.connect(this.masterGain);
+
+      this.trainTrackGain = this.ctx.createGain();
+      this.trainTrackGain.gain.value = 0.20;
+      this.trainTrackGain.connect(this.stationBus);
 
       // Gentle stereo-like feedback echo for ethereal wind chimes
       this.delayNode = this.ctx.createDelay(1.2);
@@ -204,33 +223,36 @@ export class DreamAudioSynth {
     lfo.connect(lfoDepth);
     lfoDepth.connect(lp.frequency);
 
+    const lakeTarget = this.lakeBus ?? this.masterGain;
+    const stationTarget = this.stationBus ?? this.masterGain;
+
     noiseSrc.connect(lp);
     lp.connect(noiseGain);
-    noiseGain.connect(this.masterGain);
+    noiseGain.connect(lakeTarget);
 
     noiseSrc.connect(airyBp);
     airyBp.connect(airyGain);
-    airyGain.connect(this.masterGain);
+    airyGain.connect(lakeTarget);
 
     noiseSrc.start(now);
     lfo.start(now);
     this.noiseSource = noiseSrc;
     this.breezeLfo = lfo;
 
-    // 2. Ethereal Warm Fmaj9 Dream Pad (F3, C4, E4, G4, A4) at whisper-soft volume
+    // 2. Mirror Lake Warm Fmaj9 Dream Pad (F3, C4, E4, G4, A4) routed into lakeBus
     const padFreqs = [174.61, 261.63, 329.63, 392.0, 440.0];
     const padBus = ctx.createGain();
-    padBus.gain.value = 0.032;
+    padBus.gain.value = 0.030;
 
     const padLp = ctx.createBiquadFilter();
     padLp.type = 'lowpass';
-    padLp.frequency.value = 920;
+    padLp.frequency.value = 900;
 
     const padLfo = ctx.createOscillator();
     padLfo.type = 'sine';
     padLfo.frequency.value = 0.06;
     const padLfoGain = ctx.createGain();
-    padLfoGain.gain.value = 0.012;
+    padLfoGain.gain.value = 0.011;
     padLfo.connect(padLfoGain);
     padLfoGain.connect(padBus.gain);
     padLfo.start(now);
@@ -250,10 +272,44 @@ export class DreamAudioSynth {
     });
 
     padLp.connect(padBus);
-    padBus.connect(this.masterGain);
+    padBus.connect(lakeTarget);
 
-    // 3. Periodic Pentatonic Crystal Wind Chimes
+    // 2b. Firefly Starry Station Hushed Night Pad (warm low Dmaj9 drone) routed into stationBus
+    const stPadFreqs = [146.83, 220.0, 293.66, 369.99];
+    const stPadBus = ctx.createGain();
+    stPadBus.gain.value = 0.026;
+    const stLp = ctx.createBiquadFilter();
+    stLp.type = 'lowpass';
+    stLp.frequency.value = 620;
+    this.stationPadOscs = stPadFreqs.map((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.detune.value = (idx - 1.5) * 4.0;
+      const g = ctx.createGain();
+      g.gain.value = 1 / stPadFreqs.length;
+      osc.connect(g);
+      g.connect(stLp);
+      osc.start(now);
+      return osc;
+    });
+    stLp.connect(stPadBus);
+    stPadBus.connect(stationTarget);
+
+    // Soft nocturnal breeze for stationBus
+    const stBreezeLp = ctx.createBiquadFilter();
+    stBreezeLp.type = 'lowpass';
+    stBreezeLp.frequency.value = 260;
+    const stBreezeGain = ctx.createGain();
+    stBreezeGain.gain.value = 0.11;
+    noiseSrc.connect(stBreezeLp);
+    stBreezeLp.connect(stBreezeGain);
+    stBreezeGain.connect(stationTarget);
+
+    // 3. Periodic Wind Chimes + Night Crickets + Distant Train Track Cadence
     this.scheduleNextChime(1400);
+    this.scheduleNextCricket(1800);
+    this.scheduleNextTrainBeat(900);
   }
 
   private scheduleNextChime(delayMs?: number): void {
@@ -407,20 +463,134 @@ export class DreamAudioSynth {
   }
 
   /**
-   * Shifts harmonic pad subtly between Mirror Lake (Fmaj9) and Starry Floating Library (Dmaj9).
+   * Smoothly crossfades Web Audio ambience between Mirror Lake (water droplets & airy breeze)
+   * and Firefly Starry Station (nocturnal crickets, railway wind chimes & distant track rhythm).
    */
   public setRealmMood(realm: DreamRealmId): void {
     this.realmMood = realm;
-    if (!this.ctx || !this.active || this.padOscs.length === 0) return;
+    if (!this.ctx || !this.active) return;
     const now = this.ctx.currentTime;
-    const targetFreqs =
-      realm === 'starry_library'
-        ? [146.83, 220.0, 293.66, 369.99, 440.0] // Warm Dmaj9 nocturnal pad
-        : [174.61, 261.63, 329.63, 392.0, 440.0]; // Airy Fmaj9 mirror-lake pad
-    this.padOscs.forEach((osc, i) => {
-      const f = targetFreqs[i] ?? targetFreqs[0];
-      osc.frequency.cancelScheduledValues(now);
-      osc.frequency.setTargetAtTime(f, now, 0.85);
+    const isStation = realm === 'starry_library';
+    if (this.lakeBus) {
+      this.lakeBus.gain.cancelScheduledValues(now);
+      this.lakeBus.gain.setTargetAtTime(isStation ? 0.0001 : 1.0, now, 0.52);
+    }
+    if (this.stationBus) {
+      this.stationBus.gain.cancelScheduledValues(now);
+      this.stationBus.gain.setTargetAtTime(isStation ? 1.0 : 0.0001, now, 0.52);
+    }
+  }
+
+  private scheduleNextCricket(delayMs?: number): void {
+    if (!this.active) return;
+    if (this.cricketTimer !== null) window.clearTimeout(this.cricketTimer);
+    const wait = delayMs ?? 2100 + Math.random() * 2900;
+    this.cricketTimer = window.setTimeout(() => {
+      if (!this.active) return;
+      if (!this.muted && this.realmMood === 'starry_library' && this.ctx && this.stationBus) {
+        this.playSoftCricketChirp();
+      }
+      this.scheduleNextCricket();
+    }, wait);
+  }
+
+  private playSoftCricketChirp(): void {
+    if (!this.ctx || !this.stationBus) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+    const pulses = 3 + Math.floor(Math.random() * 2);
+    const baseHz = 3950 + Math.random() * 420;
+
+    for (let p = 0; p < pulses; p++) {
+      const pt = t0 + p * 0.068;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseHz, pt);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, pt);
+      g.gain.linearRampToValueAtTime(0.011, pt + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, pt + 0.052);
+
+      osc.connect(g);
+      g.connect(this.stationBus);
+      osc.start(pt);
+      osc.stop(pt + 0.058);
+    }
+  }
+
+  private scheduleNextTrainBeat(delayMs?: number): void {
+    if (!this.active) return;
+    if (this.trainBeatTimer !== null) window.clearTimeout(this.trainBeatTimer);
+    const wait = delayMs ?? 1180;
+    this.trainBeatTimer = window.setTimeout(() => {
+      if (!this.active) return;
+      if (!this.muted && this.realmMood === 'starry_library' && this.ctx && this.trainTrackGain) {
+        this.playDistantTrackCadence();
+      }
+      this.scheduleNextTrainBeat(1180);
+    }, wait);
+  }
+
+  private playDistantTrackCadence(): void {
+    if (!this.ctx || !this.trainTrackGain) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+    // Soft low-frequency "ka-da ... ka-da" railway joint rhythm
+    const offsets = [0, 0.175];
+    offsets.forEach((off, idx) => {
+      const pt = t0 + off;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const startHz = idx === 0 ? 112 : 98;
+      osc.frequency.setValueAtTime(startHz, pt);
+      osc.frequency.exponentialRampToValueAtTime(52, pt + 0.075);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 240;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, pt);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.12 : 0.085, pt + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, pt + 0.095);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.trainTrackGain!);
+      osc.start(pt);
+      osc.stop(pt + 0.11);
+    });
+  }
+
+  /**
+   * Swells the distant railway track cadence as the luminous Starry Glass Train glides past,
+   * then fades it gently back into the nocturnal quiet.
+   */
+  public boostTrainTrackAudio(durationSec = 14): void {
+    if (!this.ctx || !this.trainTrackGain) return;
+    const now = this.ctx.currentTime;
+    this.trainTrackGain.gain.cancelScheduledValues(now);
+    this.trainTrackGain.gain.setTargetAtTime(0.82, now + 0.4, 1.3);
+    this.trainTrackGain.gain.setTargetAtTime(0.20, now + Math.max(4, durationSec - 3.5), 1.6);
+
+    if (!this.muted) {
+      // Gentle ethereal distant starry train chime chord
+      const chord = [440.0, 659.25, 880.0];
+      chord.forEach((hz, i) => {
+        this.playCrystalChime(hz, 0.042, i * 0.14);
+      });
+    }
+  }
+
+  /**
+   * Crisp railway station glass wind chime when tapping vintage streetlights or wind bells.
+   */
+  public playRailwayChime(bright = true): void {
+    if (this.muted) return;
+    const notes = bright ? [880.0, 1174.66, 1318.51] : [659.25, 880.0];
+    notes.forEach((hz, i) => {
+      this.playCrystalChime(hz, 0.056 - i * 0.008, i * 0.085);
     });
   }
 
@@ -582,6 +752,14 @@ export class DreamAudioSynth {
       window.clearTimeout(this.chimeTimer);
       this.chimeTimer = null;
     }
+    if (this.cricketTimer !== null) {
+      window.clearTimeout(this.cricketTimer);
+      this.cricketTimer = null;
+    }
+    if (this.trainBeatTimer !== null) {
+      window.clearTimeout(this.trainBeatTimer);
+      this.trainBeatTimer = null;
+    }
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
@@ -602,10 +780,12 @@ export class DreamAudioSynth {
       stopNode(this.breezeLfo);
       stopNode(this.padLfo);
       this.padOscs.forEach((o) => stopNode(o));
+      this.stationPadOscs.forEach((o) => stopNode(o));
       this.noiseSource = null;
       this.breezeLfo = null;
       this.padLfo = null;
       this.padOscs = [];
+      this.stationPadOscs = [];
     }, 260);
   }
 }

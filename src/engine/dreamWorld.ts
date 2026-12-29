@@ -36,10 +36,20 @@ import {
   type LightSpiritEntity,
 } from './dreamSceneBuilder';
 import {
-  buildStarryLibraryRealm,
-  updateStarryLibraryRealm,
-  type StarryLibraryRealm,
+  buildFireflyStationRealm,
+  setStationLampBright,
+  triggerStarryTrainPass,
+  updateFireflyStationRealm,
+  type FireflyStationRealm,
 } from './dreamSecondRealm';
+import {
+  applyTravelerPalette,
+  createLanternTravelerEntity,
+  pickDistinctTravelerPalettes,
+  TRAVELER_PALETTES,
+  updateLanternTravelerVisuals,
+  type LanternTravelerEntity,
+} from './dreamLanternTraveler';
 
 export interface DreamWorldCallbacks {
   getLocalProfile: () => { id: string; name: string; outfit: CharacterId };
@@ -148,6 +158,7 @@ export class DreamWorldController {
   private restoreHudBtnEl!: HTMLButtonElement;
   private wakeBtnEl!: HTMLButtonElement;
   private wishBtnEl!: HTMLButtonElement;
+  private stationActionBtnEl!: HTMLButtonElement;
   private bubbleSkillBtnEl!: HTMLButtonElement;
   private jumpBtnEl!: HTMLButtonElement;
   private wishPopoverEl!: HTMLDivElement;
@@ -202,8 +213,18 @@ export class DreamWorldController {
   private riftRippleBoostTimer = 0;
   private lastRiftResonanceAt = 0;
 
-  // Realm 2: Starry Floating Library / Firefly Station
-  private starryLibraryRealm: StarryLibraryRealm | null = null;
+  // Realm 2: Firefly Starry Station (🌌 萤火虫星空站台)
+  private fireflyStationRealm: FireflyStationRealm | null = null;
+  private stationContextAction: 'sit' | 'stand' | 'bell' | null = null;
+
+  // Local & Remote Lantern Traveler avatars (isolated to Firefly Starry Station!)
+  private localTraveler: LanternTravelerEntity | null = null;
+  private remoteTraveler: LanternTravelerEntity | null = null;
+  private localSitting = false;
+  private localSeatIndex = 0;
+  private remoteSitting = false;
+  private remoteSeatIndex = 0;
+  private lastTrainSummonAt = 0;
 
   // Rising micro-bubbles, rainbow bubbles, sparkle bursts & shooting stars
   private microBubblesPoints: THREE.Points | null = null;
@@ -374,6 +395,7 @@ export class DreamWorldController {
         </div>
 
         <div class="dream-bottom-right">
+          <button type="button" class="dream-station-action-btn hidden" id="dream-station-action-btn">🪑 ${tx('坐下歇脚', 'Duduk Santai')}</button>
           <button type="button" class="dream-wish-mini-btn" id="dream-wish-btn" title="${tx('写一句许愿气泡', 'Tulis gelembung harapan')}">✨ ${tx('许愿', 'Harapan')}</button>
           <div class="dream-action-pair">
             <button type="button" class="dream-bubble-skill-btn" id="dream-bubble-skill-btn" title="${tx('释放发光镜面涟漪与彩虹玻璃泡 (E)', 'Lepaskan riak cermin & gelembung pelangi (E)')}">
@@ -387,7 +409,7 @@ export class DreamWorldController {
           </div>
         </div>
 
-        <div class="dream-pc-hint">${tx('WASD 漫步 · 空格轻跃 · E 释放泡泡涟漪 · 点击水母/漂流瓶互动', 'WASD Jalan · Spasi Lompat · E Riak Gelembung · Ketuk Ubur-ubur/Botol')}</div>
+        <div class="dream-pc-hint">${tx('WASD 漫步 · 空格轻跃 · E 气泡/互动 · 点击水母/漂流瓶/长椅/风铃', 'WASD Jalan · Spasi Lompat · E Riak/Interaksi · Ketuk Objek')}</div>
       </div>
 
       <button type="button" class="dream-rift-whisper hidden" id="dream-rift-whisper">……仿佛听见了另一边的风声</button>
@@ -404,7 +426,9 @@ export class DreamWorldController {
         <span class="dream-fragment-hint">${tx('轻触收起 · 已化作身旁星光', 'Ketuk untuk tutup · Menjadi cahaya di sisimu')}</span>
       </div>
 
-      <div class="dream-realm-fade" id="dream-realm-fade"></div>
+      <div class="dream-realm-fade" id="dream-realm-fade">
+        <div class="dream-realm-fade-stars">${starsHtml}</div>
+      </div>
 
       <button type="button" class="dream-restore-hud-btn hidden" id="dream-restore-hud-btn">👁️ 恢复 HUD</button>
 
@@ -436,6 +460,7 @@ export class DreamWorldController {
     this.restoreHudBtnEl = this.rootEl.querySelector('#dream-restore-hud-btn')!;
     this.wakeBtnEl = this.rootEl.querySelector('#dream-wake-btn')!;
     this.wishBtnEl = this.rootEl.querySelector('#dream-wish-btn')!;
+    this.stationActionBtnEl = this.rootEl.querySelector('#dream-station-action-btn')!;
     this.bubbleSkillBtnEl = this.rootEl.querySelector('#dream-bubble-skill-btn')!;
     this.jumpBtnEl = this.rootEl.querySelector('#dream-jump-btn')!;
     this.wishPopoverEl = this.rootEl.querySelector('#dream-wish-popover')!;
@@ -460,6 +485,12 @@ export class DreamWorldController {
 
     this.wakeBtnEl.addEventListener('click', () => {
       this.requestWakeUp(true);
+    });
+
+    this.stationActionBtnEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.handleStationContextAction();
     });
 
     this.bubbleSkillBtnEl.addEventListener('pointerdown', (e) => {
@@ -649,7 +680,14 @@ export class DreamWorldController {
           this.triggerJump();
         } else if (k === 'e' || k === 'f') {
           e.preventDefault();
-          this.triggerBubbleRippleSkill();
+          if (this.currentRealm === 'starry_library' && this.stationContextAction) {
+            this.handleStationContextAction();
+          } else {
+            this.triggerBubbleRippleSkill();
+          }
+        } else if (k === 't' && this.currentRealm === 'starry_library') {
+          e.preventDefault();
+          this.summonStarryTrainViaBell();
         } else if (e.key === 'Enter') {
           e.preventDefault();
           this.openWishPopover();
@@ -861,9 +899,13 @@ export class DreamWorldController {
     this.inviteBannerEl.classList.add('hidden');
     this.remoteLastSeenAt = 0;
     this.remoteRealm = 'mirror_lake';
+    this.remoteSitting = false;
     if (this.remoteSpirit) {
       this.remoteSpirit.group.visible = false;
       this.remoteSpirit.trailMesh.visible = false;
+    }
+    if (this.remoteTraveler) {
+      this.remoteTraveler.group.visible = false;
     }
     if (this.active) {
       this.refreshPartnerBadge();
@@ -990,6 +1032,22 @@ export class DreamWorldController {
         }
         break;
       }
+      case 'station_lamp_toggle': {
+        if (!this.active || this.currentRealm !== 'starry_library' || !this.fireflyStationRealm) return;
+        const lamp = this.fireflyStationRealm.lamps[ev.index];
+        if (lamp) {
+          setStationLampBright(lamp, ev.bright);
+          this.audio.playRailwayChime(ev.bright);
+          this.spawnRipple(lamp.position.x, lamp.position.y + 0.03, lamp.position.z, 0xffd678, 0.3, 3.4, 0.65, 1.3);
+          this.spawnSparkleBurst(new THREE.Vector3(lamp.position.x, lamp.position.y + 2.75, lamp.position.z - 0.5), 0xffe494, 10);
+        }
+        break;
+      }
+      case 'star_train': {
+        if (!this.active || this.currentRealm !== 'starry_library' || !this.fireflyStationRealm) return;
+        this.launchStarryTrain(false, ev.summoned ? ev.fromName : undefined);
+        break;
+      }
     }
   }
 
@@ -1005,6 +1063,8 @@ export class DreamWorldController {
     this.remoteName = st.name;
     this.remoteOutfit = st.outfit;
     this.remoteRealm = st.realm ?? 'mirror_lake';
+    this.remoteSitting = Boolean(st.sitting);
+    this.remoteSeatIndex = st.seatIndex ?? 0;
     this.remoteLastSeenAt = performance.now();
 
     if (prevRealm !== this.remoteRealm && this.active) {
@@ -1218,13 +1278,13 @@ export class DreamWorldController {
     // 7. Rising Stardust & Micro-Light Bubbles (220 soft particles)
     this.buildRisingMicroBubbles(lakeRealmGroup, this.texBank.radialGlowTex);
 
-    // Realm 2 container: Starry Floating Library / Firefly Station (hidden until discovered!)
-    this.starryLibraryRealm = buildStarryLibraryRealm(
+    // Realm 2 container: Firefly Starry Station (🌌 萤火虫星空站台, hidden until discovered!)
+    this.fireflyStationRealm = buildFireflyStationRealm(
       this.texBank.radialGlowTex,
       this.texBank.rippleRingTex
     );
-    this.starryLibraryRealm.group.visible = false;
-    scene.add(this.starryLibraryRealm.group);
+    this.fireflyStationRealm.group.visible = false;
+    scene.add(this.fireflyStationRealm.group);
 
     this.rainbowBubbleGeo = new THREE.SphereGeometry(0.24, 18, 14);
 
@@ -1255,16 +1315,39 @@ export class DreamWorldController {
       });
     }
 
-    // 9. Local & Remote Crisp 3D Light-Spirit Avatars + Trails
-    this.localSpirit = createLightSpiritEntity(SPIRIT_PALETTES.cyan, this.texBank.radialGlowTex);
+    // 9a. Local & Remote Mirror Lake Spirit Avatars (with snug foot mirror-ripple & twin silk ribbons)
+    this.localSpirit = createLightSpiritEntity(
+      SPIRIT_PALETTES.cyan,
+      this.texBank.radialGlowTex,
+      this.texBank.rippleRingTex
+    );
     scene.add(this.localSpirit.group);
     scene.add(this.localSpirit.trailMesh);
 
-    this.remoteSpirit = createLightSpiritEntity(SPIRIT_PALETTES.rose, this.texBank.radialGlowTex);
+    this.remoteSpirit = createLightSpiritEntity(
+      SPIRIT_PALETTES.rose,
+      this.texBank.radialGlowTex,
+      this.texBank.rippleRingTex
+    );
     this.remoteSpirit.group.visible = false;
     this.remoteSpirit.trailMesh.visible = false;
     scene.add(this.remoteSpirit.group);
     scene.add(this.remoteSpirit.trailMesh);
+
+    // 9b. Local & Remote Exclusive Lantern Traveler Avatars (isolated to Firefly Starry Station!)
+    this.localTraveler = createLanternTravelerEntity(
+      TRAVELER_PALETTES.amber,
+      this.texBank.radialGlowTex
+    );
+    this.localTraveler.group.visible = false;
+    scene.add(this.localTraveler.group);
+
+    this.remoteTraveler = createLanternTravelerEntity(
+      TRAVELER_PALETTES.crimson,
+      this.texBank.radialGlowTex
+    );
+    this.remoteTraveler.group.visible = false;
+    scene.add(this.remoteTraveler.group);
   }
 
   private buildRisingMicroBubbles(parent: THREE.Object3D, glowTex: THREE.Texture): void {
@@ -1324,6 +1407,10 @@ export class DreamWorldController {
     this.active = true;
     this.currentRealm = 'mirror_lake';
     this.remoteRealm = 'mirror_lake';
+    this.localSitting = false;
+    this.remoteSitting = false;
+    this.stationContextAction = null;
+    this.stationActionBtnEl.classList.add('hidden');
     this.realmTransitioning = false;
     this.realmEntryCooldown = 1.5;
     this.riftRippleBoostTimer = 0;
@@ -1354,6 +1441,7 @@ export class DreamWorldController {
     const partner = this.cb.getRemoteProfile();
     const onlineWithPartner = this.cb.isOnlineConnected() && Boolean(partner);
     const palettes = pickDistinctSpiritPalettes(me.outfit, partner?.outfit ?? null);
+    const travelerPalettes = pickDistinctTravelerPalettes(me.outfit, partner?.outfit ?? null);
 
     if (this.localSpirit) {
       applySpiritPalette(this.localSpirit, palettes.local);
@@ -1364,6 +1452,14 @@ export class DreamWorldController {
       setSpiritOrbitMoteCount(this.remoteSpirit, 0);
       this.remoteSpirit.group.visible = false;
       this.remoteSpirit.trailMesh.visible = false;
+    }
+    if (this.localTraveler) {
+      applyTravelerPalette(this.localTraveler, travelerPalettes.local);
+      this.localTraveler.group.visible = false;
+    }
+    if (this.remoteTraveler) {
+      applyTravelerPalette(this.remoteTraveler, travelerPalettes.remote);
+      this.remoteTraveler.group.visible = false;
     }
 
     // Apply Mirror Lake realm visuals
@@ -1426,6 +1522,10 @@ export class DreamWorldController {
     }
 
     this.audio.stop();
+    this.localSitting = false;
+    this.remoteSitting = false;
+    this.stationContextAction = null;
+    this.stationActionBtnEl.classList.add('hidden');
     this.hideFragmentCard();
     this.riftWhisperBtnEl.classList.add('hidden');
     this.partnerWhisperEl.classList.add('hidden');
@@ -1497,32 +1597,35 @@ export class DreamWorldController {
 
   private triggerJump(): void {
     if (!this.active || this.wishModalOpen) return;
+    if (this.localSitting) {
+      this.standUpFromBench();
+      return;
+    }
     if (this.localOnGround || this.localPos.y <= this.localSurfaceY + 0.14) {
       this.localVel.y = JUMP_VELOCITY;
       this.localOnGround = false;
       this.audio.playLowGravJump();
-      const col = this.localSpirit?.palette.rippleHex ?? 0x8ef0ff;
+      const col =
+        this.currentRealm === 'starry_library'
+          ? 0xffd67a
+          : this.localSpirit?.palette.rippleHex ?? 0x8ef0ff;
       this.spawnRipple(this.localPos.x, this.localSurfaceY + 0.03, this.localPos.z, col, 0.35, 2.4, 0.65, 1.1);
     }
   }
 
-  private getActivePlatforms(): DreamPlatform[] {
-    if (this.currentRealm === 'starry_library' && this.starryLibraryRealm) {
-      return this.starryLibraryRealm.platforms;
-    }
-    return this.platforms;
-  }
-
   private getActiveMaxRadius(): number {
-    if (this.currentRealm === 'starry_library' && this.starryLibraryRealm) {
-      return this.starryLibraryRealm.maxRadius;
+    if (this.currentRealm === 'starry_library' && this.fireflyStationRealm) {
+      return this.fireflyStationRealm.maxRadius;
     }
     return DREAM_WORLD_MAX_RADIUS;
   }
 
   private getSupportSurfaceY(x: number, z: number, prevY: number): number {
+    if (this.currentRealm === 'starry_library' && this.fireflyStationRealm) {
+      return this.fireflyStationRealm.getSupportY(x, z, prevY);
+    }
     let bestY = 0;
-    for (const p of this.getActivePlatforms()) {
+    for (const p of this.platforms) {
       const dist = Math.hypot(x - p.x, z - p.z);
       if (dist <= p.radius && prevY >= p.topY - 0.24) {
         if (p.topY > bestY) bestY = p.topY;
@@ -1573,155 +1676,209 @@ export class DreamWorldController {
       iy /= inputLen;
     }
 
-    // Camera forward vector on XZ plane (camera sits at +sin(camYaw), +cos(camYaw) relative to target)
-    const fwdX = -Math.sin(this.camYaw);
-    const fwdZ = -Math.cos(this.camYaw);
-    const rightX = Math.cos(this.camYaw);
-    const rightZ = -Math.sin(this.camYaw);
-
-    const targetVx = (ix * rightX - iy * fwdX) * MOVE_MAX_SPEED;
-    const targetVz = (ix * rightZ - iy * fwdZ) * MOVE_MAX_SPEED;
-
-    const accel = this.localOnGround ? 11.5 : 5.8;
-    const blend = 1 - Math.exp(-accel * dt);
-    this.localVel.x += (targetVx - this.localVel.x) * blend;
-    this.localVel.z += (targetVz - this.localVel.z) * blend;
-
-    const prevX = this.localPos.x;
-    const prevY = this.localPos.y;
-    const prevZ = this.localPos.z;
-
-    this.localPos.x += this.localVel.x * dt;
-    this.localPos.z += this.localVel.z * dt;
-
-    // Gentle radial boundary so players never wander lost beyond the active realm
-    const maxRadius = this.getActiveMaxRadius();
-    const rDist = Math.hypot(this.localPos.x, this.localPos.z);
-    if (rDist > maxRadius) {
-      const scale = maxRadius / rDist;
-      this.localPos.x *= scale;
-      this.localPos.z *= scale;
+    // Moving smoothly stands the traveler up from the station bench
+    if (this.localSitting && inputLen > 0.22) {
+      this.standUpFromBench();
     }
 
-    // Low-gravity vertical arc (higher jump, feather-soft slow fall)
-    const supportY = this.getSupportSurfaceY(this.localPos.x, this.localPos.z, prevY);
-    this.localSurfaceY = supportY;
+    if (this.localSitting && this.fireflyStationRealm) {
+      const seat = this.fireflyStationRealm.bench.seats[this.localSeatIndex] ?? this.fireflyStationRealm.bench.seats[0];
+      this.localPos.set(seat.x, seat.y, seat.z);
+      this.localVel.set(0, 0, 0);
+      this.localYaw = seat.yaw;
+      this.localSurfaceY = seat.y - 0.16;
+      this.localOnGround = true;
+    } else {
+      // Camera forward vector on XZ plane (camera sits at +sin(camYaw), +cos(camYaw) relative to target)
+      const fwdX = -Math.sin(this.camYaw);
+      const fwdZ = -Math.cos(this.camYaw);
+      const rightX = Math.cos(this.camYaw);
+      const rightZ = -Math.sin(this.camYaw);
 
-    if (!this.localOnGround || this.localPos.y > supportY + 0.005) {
-      const g = this.localVel.y >= 0 ? LOW_GRAV_UP : LOW_GRAV_DOWN;
-      this.localVel.y = Math.max(-5.2, this.localVel.y + g * dt);
-      this.localPos.y += this.localVel.y * dt;
+      const targetVx = (ix * rightX - iy * fwdX) * MOVE_MAX_SPEED;
+      const targetVz = (ix * rightZ - iy * fwdZ) * MOVE_MAX_SPEED;
 
-      if (this.localPos.y <= supportY) {
-        const impactSpeed = Math.abs(this.localVel.y);
+      const accel = this.localOnGround ? 11.5 : 5.8;
+      const blend = 1 - Math.exp(-accel * dt);
+      this.localVel.x += (targetVx - this.localVel.x) * blend;
+      this.localVel.z += (targetVz - this.localVel.z) * blend;
+
+      const prevX = this.localPos.x;
+      const prevY = this.localPos.y;
+      const prevZ = this.localPos.z;
+
+      this.localPos.x += this.localVel.x * dt;
+      this.localPos.z += this.localVel.z * dt;
+
+      // Gentle radial boundary so players never wander lost beyond the active realm
+      const maxRadius = this.getActiveMaxRadius();
+      const rDist = Math.hypot(this.localPos.x, this.localPos.z);
+      if (rDist > maxRadius) {
+        const scale = maxRadius / rDist;
+        this.localPos.x *= scale;
+        this.localPos.z *= scale;
+      }
+
+      // Low-gravity vertical arc (higher jump, feather-soft slow fall)
+      const supportY = this.getSupportSurfaceY(this.localPos.x, this.localPos.z, prevY);
+      this.localSurfaceY = supportY;
+
+      if (!this.localOnGround || this.localPos.y > supportY + 0.005) {
+        const g = this.localVel.y >= 0 ? LOW_GRAV_UP : LOW_GRAV_DOWN;
+        this.localVel.y = Math.max(-5.2, this.localVel.y + g * dt);
+        this.localPos.y += this.localVel.y * dt;
+
+        if (this.localPos.y <= supportY) {
+          const impactSpeed = Math.abs(this.localVel.y);
+          this.localPos.y = supportY;
+          this.localVel.y = 0;
+          this.localOnGround = true;
+          if (impactSpeed > 0.85) {
+            this.audio.playWaterRipple(true);
+            const col =
+              this.currentRealm === 'starry_library'
+                ? 0xffd67a
+                : this.localSpirit?.palette.rippleHex ?? 0x8ef0ff;
+            this.spawnConcentricLandingRipples(this.localPos.x, supportY + 0.03, this.localPos.z, col);
+          }
+        } else {
+          this.localOnGround = false;
+        }
+      } else {
         this.localPos.y = supportY;
         this.localVel.y = 0;
         this.localOnGround = true;
-        if (impactSpeed > 0.85) {
-          this.audio.playWaterRipple(true);
-          const col = this.localSpirit?.palette.rippleHex ?? 0x8ef0ff;
-          this.spawnConcentricLandingRipples(this.localPos.x, supportY + 0.03, this.localPos.z, col);
-        }
-      } else {
-        this.localOnGround = false;
       }
-    } else {
-      this.localPos.y = supportY;
-      this.localVel.y = 0;
-      this.localOnGround = true;
-    }
 
-    const movedXZ = Math.hypot(this.localPos.x - prevX, this.localPos.z - prevZ);
-    if (movedXZ > 0.003) {
-      const desiredYaw = Math.atan2(this.localPos.x - prevX, this.localPos.z - prevZ);
-      let diff = desiredYaw - this.localYaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.localYaw += diff * (1 - Math.exp(-14 * dt));
+      const movedXZ = Math.hypot(this.localPos.x - prevX, this.localPos.z - prevZ);
+      if (movedXZ > 0.003) {
+        const desiredYaw = Math.atan2(this.localPos.x - prevX, this.localPos.z - prevZ);
+        let diff = desiredYaw - this.localYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.localYaw += diff * (1 - Math.exp(-14 * dt));
 
-      // Spawn gentle glowing water ripples while gliding on the mirror shallow water
-      if (this.localOnGround && supportY <= 0.05) {
-        this.localRippleAccum += movedXZ;
-        if (this.localRippleAccum >= 0.44) {
-          this.localRippleAccum = 0;
-          const col = this.localSpirit?.palette.rippleHex ?? 0x8ef0ff;
-          this.spawnRipple(this.localPos.x, 0.025, this.localPos.z, col, 0.25, 2.1, 0.52, 1.35);
-          if (Math.random() < 0.35) {
-            this.audio.playWaterRipple(false);
+        // Spawn gentle glowing water ripples while gliding on the mirror shallow water
+        if (this.localOnGround && supportY <= 0.05) {
+          this.localRippleAccum += movedXZ;
+          if (this.localRippleAccum >= 0.44) {
+            this.localRippleAccum = 0;
+            const col =
+              this.currentRealm === 'starry_library'
+                ? 0xffd47a
+                : this.localSpirit?.palette.rippleHex ?? 0x8ef0ff;
+            this.spawnRipple(this.localPos.x, 0.025, this.localPos.z, col, 0.25, 2.0, 0.48, 1.3);
+            if (Math.random() < 0.32) {
+              this.audio.playWaterRipple(false);
+            }
           }
         }
       }
     }
 
     const me = this.cb.getLocalProfile();
+    const inStation = this.currentRealm === 'starry_library';
     if (this.localSpirit) {
-      updateSpiritVisuals(
-        this.localSpirit,
-        this.localPos,
-        this.localYaw,
-        me.name,
-        this.elapsedSec,
-        dt,
-        this.localSurfaceY
-      );
-    }
-
-    // 2. Remote Light-Spirit smooth interpolation + water ripples (only visible when in the same dream realm)
-    if (this.remoteSpirit) {
-      const partner = this.cb.getRemoteProfile();
-      const online =
-        this.cb.isOnlineConnected() &&
-        this.remoteLastSeenAt > 0 &&
-        nowMs - this.remoteLastSeenAt < 12000;
-      const visibleInRealm = online && this.remoteRealm === this.currentRealm;
-      this.remoteSpirit.group.visible = visibleInRealm;
-      this.remoteSpirit.trailMesh.visible = visibleInRealm;
-
-      if (visibleInRealm) {
-        const palettes = pickDistinctSpiritPalettes(me.outfit, this.remoteOutfit || partner?.outfit);
-        applySpiritPalette(this.remoteSpirit, palettes.remote);
-
-        const prevRx = this.remoteRenderPos.x;
-        const prevRz = this.remoteRenderPos.z;
-        const k = 1 - Math.exp(-13 * dt);
-        this.remoteRenderPos.lerp(this.remoteTargetPos, k);
-
-        const rMoved = Math.hypot(this.remoteRenderPos.x - prevRx, this.remoteRenderPos.z - prevRz);
-        if (rMoved > 0.002 && this.remoteRenderPos.y <= 0.08) {
-          this.remoteRippleAccum += rMoved;
-          if (this.remoteRippleAccum >= 0.48) {
-            this.remoteRippleAccum = 0;
-            this.spawnRipple(
-              this.remoteRenderPos.x,
-              0.025,
-              this.remoteRenderPos.z,
-              this.remoteSpirit.palette.rippleHex,
-              0.25,
-              2.0,
-              0.48,
-              1.3
-            );
-          }
-        }
-
-        const rSurface = this.getSupportSurfaceY(
-          this.remoteRenderPos.x,
-          this.remoteRenderPos.z,
-          this.remoteRenderPos.y + 0.1
-        );
+      this.localSpirit.group.visible = !inStation;
+      this.localSpirit.trailMesh.visible = !inStation;
+      if (!inStation) {
         updateSpiritVisuals(
-          this.remoteSpirit,
-          this.remoteRenderPos,
-          this.remoteYaw,
-          this.remoteName || partner?.name || '伙伴',
+          this.localSpirit,
+          this.localPos,
+          this.localYaw,
+          me.name,
           this.elapsedSec,
           dt,
-          rSurface
+          this.localSurfaceY
+        );
+      }
+    }
+    if (this.localTraveler) {
+      this.localTraveler.group.visible = inStation;
+      if (inStation) {
+        updateLanternTravelerVisuals(
+          this.localTraveler,
+          this.localPos,
+          this.localYaw,
+          me.name,
+          this.elapsedSec,
+          dt,
+          this.localSurfaceY,
+          this.localSitting
         );
       }
     }
 
-    // 3. Broadcast local 3D dream state (~15Hz QoS 0) over villia-relay (including current dream realm)
+    // 2. Remote Avatar smooth interpolation (Mirror Spirit in Mirror Lake, Lantern Traveler in Firefly Station)
+    const partner = this.cb.getRemoteProfile();
+    const online =
+      this.cb.isOnlineConnected() &&
+      this.remoteLastSeenAt > 0 &&
+      nowMs - this.remoteLastSeenAt < 12000;
+    const visibleInRealm = online && this.remoteRealm === this.currentRealm;
+
+    if (this.remoteSpirit) {
+      this.remoteSpirit.group.visible = visibleInRealm && !inStation;
+      this.remoteSpirit.trailMesh.visible = visibleInRealm && !inStation;
+    }
+    if (this.remoteTraveler) {
+      this.remoteTraveler.group.visible = visibleInRealm && inStation;
+    }
+
+    if (visibleInRealm) {
+      const prevRx = this.remoteRenderPos.x;
+      const prevRz = this.remoteRenderPos.z;
+      const k = 1 - Math.exp(-13 * dt);
+      this.remoteRenderPos.lerp(this.remoteTargetPos, k);
+
+      const rMoved = Math.hypot(this.remoteRenderPos.x - prevRx, this.remoteRenderPos.z - prevRz);
+      if (rMoved > 0.002 && this.remoteRenderPos.y <= 0.08 && !this.remoteSitting) {
+        this.remoteRippleAccum += rMoved;
+        if (this.remoteRippleAccum >= 0.48) {
+          this.remoteRippleAccum = 0;
+          const rCol = inStation
+            ? this.remoteTraveler?.palette.lanternHex ?? 0xffcc70
+            : this.remoteSpirit?.palette.rippleHex ?? 0xffb8ea;
+          this.spawnRipple(this.remoteRenderPos.x, 0.025, this.remoteRenderPos.z, rCol, 0.25, 1.9, 0.44, 1.25);
+        }
+      }
+
+      const rSurface = this.getSupportSurfaceY(
+        this.remoteRenderPos.x,
+        this.remoteRenderPos.z,
+        this.remoteRenderPos.y + 0.12
+      );
+      const rName = this.remoteName || partner?.name || '伙伴';
+
+      if (!inStation && this.remoteSpirit) {
+        const palettes = pickDistinctSpiritPalettes(me.outfit, this.remoteOutfit || partner?.outfit);
+        applySpiritPalette(this.remoteSpirit, palettes.remote);
+        updateSpiritVisuals(
+          this.remoteSpirit,
+          this.remoteRenderPos,
+          this.remoteYaw,
+          rName,
+          this.elapsedSec,
+          dt,
+          rSurface
+        );
+      } else if (inStation && this.remoteTraveler) {
+        const tPalettes = pickDistinctTravelerPalettes(me.outfit, this.remoteOutfit || partner?.outfit);
+        applyTravelerPalette(this.remoteTraveler, tPalettes.remote);
+        updateLanternTravelerVisuals(
+          this.remoteTraveler,
+          this.remoteRenderPos,
+          this.remoteYaw,
+          rName,
+          this.elapsedSec,
+          dt,
+          rSurface,
+          this.remoteSitting
+        );
+      }
+    }
+
+    // 3. Broadcast local 3D dream state (~15Hz QoS 0) over villia-relay (including realm & bench sitting state)
     if (this.cb.isOnlineConnected() && nowMs - this.lastNetSentAt >= 66) {
       this.lastNetSentAt = nowMs;
       this.cb.sendDreamState({
@@ -1734,6 +1891,8 @@ export class DreamWorldController {
         outfit: me.outfit,
         name: me.name,
         realm: this.currentRealm,
+        sitting: this.localSitting,
+        seatIndex: this.localSeatIndex,
         t: Date.now(),
       });
     }
@@ -1779,20 +1938,67 @@ export class DreamWorldController {
         }
         posAttr.needsUpdate = true;
       }
-    } else if (this.currentRealm === 'starry_library' && this.starryLibraryRealm) {
-      const { returnRiftDist } = updateStarryLibraryRealm(
-        this.starryLibraryRealm,
+    } else if (this.currentRealm === 'starry_library' && this.fireflyStationRealm) {
+      const bothSeated =
+        this.localSitting &&
+        this.remoteSitting &&
+        this.remoteRealm === 'starry_library' &&
+        this.cb.isOnlineConnected() &&
+        nowMs - this.remoteLastSeenAt < 12000;
+
+      const { returnRiftDist, returnRiftReveal, nearBench, nearTrainBell } = updateFireflyStationRealm(
+        this.fireflyStationRealm,
         this.localPos,
+        bothSeated,
         t,
-        dt
+        dt,
+        () => {
+          // Auto-triggered Starry Glass Train pass (broadcast if host or solo)
+          this.audio.boostTrainTrackAudio(15.5);
+          this.showPartnerShimmerWhisper(
+            tx(
+              '🌌 远方铁轨传来微响，一列玻璃星空列车正缓缓驶过…',
+              '🌌 Di kejauhan, kereta bintang kaca melintas membawa debu emas…'
+            )
+          );
+          if (this.cb.isOnlineConnected() && this.cb.isHostRole()) {
+            const me = this.cb.getLocalProfile();
+            this.cb.sendDreamEvent({
+              kind: 'star_train',
+              fromId: me.id,
+              fromName: me.name,
+              summoned: false,
+            });
+          }
+        }
       );
-      if (returnRiftDist < 6.4 && !this.realmTransitioning) {
+
+      // Update contextual station action button (Bench sit/stand or Railway Bell summon)
+      if (this.localSitting) {
+        this.stationContextAction = 'stand';
+        this.stationActionBtnEl.textContent = `🚶 ${tx('起身漫步', 'Berdiri')}`;
+        this.stationActionBtnEl.classList.remove('hidden');
+      } else if (nearBench) {
+        this.stationContextAction = 'sit';
+        this.stationActionBtnEl.textContent = `🪑 ${tx('坐下歇脚', 'Duduk di Bangku')}`;
+        this.stationActionBtnEl.classList.remove('hidden');
+      } else if (nearTrainBell) {
+        this.stationContextAction = 'bell';
+        this.stationActionBtnEl.textContent = `🔔 ${tx('摇响风铃 · 唤列车', 'Bunyikan Lonceng Kereta')}`;
+        this.stationActionBtnEl.classList.remove('hidden');
+      } else {
+        this.stationContextAction = null;
+        this.stationActionBtnEl.classList.add('hidden');
+      }
+
+      // Quiet puddle return rift whisper
+      if (returnRiftReveal > 0.45 && !this.realmTransitioning) {
         this.riftWhisperBtnEl.textContent = tx(
-          '……镜湖的微风在轻轻呼唤（轻触或走入返回）',
-          '……angin danau cermin memanggil pelan (ketuk atau melangkah masuk)'
+          '……积水倒影里泛起了镜湖的微光',
+          '……bayangan genangan air memantulkan cahaya Danau Cermin'
         );
         this.riftWhisperBtnEl.classList.remove('hidden');
-        if (returnRiftDist < 1.85 && this.realmEntryCooldown <= 0) {
+        if (returnRiftDist < 1.65 && this.realmEntryCooldown <= 0) {
           this.transitionToRealm('mirror_lake', true);
         }
       } else {
@@ -2133,10 +2339,14 @@ export class DreamWorldController {
       for (const jf of this.jellyfish) {
         targets.push(jf.hitMesh);
       }
-    } else if (this.currentRealm === 'starry_library' && this.starryLibraryRealm) {
-      targets.push(this.starryLibraryRealm.returnRift.hitMesh);
-      for (const bk of this.starryLibraryRealm.floatingBooks) {
-        targets.push(bk.hitMesh);
+    } else if (this.currentRealm === 'starry_library' && this.fireflyStationRealm) {
+      if (this.fireflyStationRealm.returnRift.revealAmount > 0.35) {
+        targets.push(this.fireflyStationRealm.returnRift.hitMesh);
+      }
+      targets.push(this.fireflyStationRealm.bench.hitMesh);
+      targets.push(this.fireflyStationRealm.trainBell.hitMesh);
+      for (const lamp of this.fireflyStationRealm.lamps) {
+        targets.push(lamp.hitMesh);
       }
     }
 
@@ -2158,13 +2368,141 @@ export class DreamWorldController {
       if (jf) {
         this.interactWithJellyfish(jf, true);
       }
-    } else if (data.interactType === 'book' && typeof data.index === 'number' && this.starryLibraryRealm) {
-      const bk = this.starryLibraryRealm.floatingBooks[data.index];
-      if (bk) {
-        bk.flutterTimer = 1.1;
-        this.audio.playJellyfishDroplet(bk.index + 2);
-        this.spawnSparkleBurst(bk.group.position, 0xffe69c, 8);
+    } else if (data.interactType === 'station_bench' && this.currentRealm === 'starry_library') {
+      if (this.localSitting) {
+        this.standUpFromBench();
+      } else {
+        this.sitOnStationBench();
       }
+    } else if (data.interactType === 'train_bell' && this.currentRealm === 'starry_library') {
+      this.summonStarryTrainViaBell();
+    } else if (
+      data.interactType === 'station_lamp' &&
+      typeof data.index === 'number' &&
+      this.fireflyStationRealm
+    ) {
+      const lamp = this.fireflyStationRealm.lamps[data.index];
+      if (lamp) {
+        const nextBright = !lamp.bright;
+        setStationLampBright(lamp, nextBright);
+        this.audio.playRailwayChime(nextBright);
+        this.spawnRipple(lamp.position.x, lamp.position.y + 0.03, lamp.position.z, 0xffd678, 0.3, 3.4, 0.65, 1.3);
+        this.spawnSparkleBurst(
+          new THREE.Vector3(lamp.position.x, lamp.position.y + 2.75, lamp.position.z - 0.5),
+          0xffe494,
+          10
+        );
+        if (this.cb.isOnlineConnected()) {
+          this.cb.sendDreamEvent({
+            kind: 'station_lamp_toggle',
+            index: lamp.index,
+            bright: nextBright,
+            fromId: this.cb.getLocalProfile().id,
+          });
+        }
+      }
+    }
+  }
+
+  private handleStationContextAction(): void {
+    if (this.currentRealm !== 'starry_library') return;
+    if (this.stationContextAction === 'sit') {
+      this.sitOnStationBench();
+    } else if (this.stationContextAction === 'stand') {
+      this.standUpFromBench();
+    } else if (this.stationContextAction === 'bell') {
+      this.summonStarryTrainViaBell();
+    }
+  }
+
+  private sitOnStationBench(): void {
+    if (!this.fireflyStationRealm || this.currentRealm !== 'starry_library') return;
+    const bench = this.fireflyStationRealm.bench;
+    // Automatically pick the open side-by-side seat if partner is already seated!
+    let slot = this.localPos.x < 0 ? 0 : 1;
+    const partnerSeated =
+      this.remoteSitting &&
+      this.remoteRealm === 'starry_library' &&
+      this.cb.isOnlineConnected() &&
+      performance.now() - this.remoteLastSeenAt < 12000;
+    if (partnerSeated) {
+      slot = this.remoteSeatIndex === 0 ? 1 : 0;
+    }
+    const seat = bench.seats[slot] ?? bench.seats[0];
+    this.localSitting = true;
+    this.localSeatIndex = slot;
+    this.localPos.set(seat.x, seat.y, seat.z);
+    this.localVel.set(0, 0, 0);
+    this.localYaw = seat.yaw;
+    this.localOnGround = true;
+    this.audio.playWaterRipple(false);
+    this.spawnSparkleBurst(new THREE.Vector3(seat.x, seat.y + 0.85, seat.z), 0xffe49c, 8);
+  }
+
+  private standUpFromBench(): void {
+    if (!this.localSitting) return;
+    this.localSitting = false;
+    // Gently step forward onto the station deck in front of the bench
+    this.localPos.set(this.localPos.x, 0.28, -1.42);
+    this.localSurfaceY = 0.28;
+    this.localOnGround = true;
+  }
+
+  private summonStarryTrainViaBell(): void {
+    if (!this.fireflyStationRealm || this.currentRealm !== 'starry_library') return;
+    const bell = this.fireflyStationRealm.trainBell;
+    bell.ringTimer = 2.4;
+    this.audio.playRailwayChime(true);
+    this.spawnSparkleBurst(
+      new THREE.Vector3(bell.position.x - 0.68, bell.position.y + 1.95, bell.position.z),
+      0xffe496,
+      12
+    );
+    this.spawnRipple(bell.position.x - 0.4, bell.position.y + 0.03, bell.position.z, 0xffe08a, 0.3, 4.2, 0.7, 1.4);
+
+    const nowMs = performance.now();
+    if (nowMs - this.lastTrainSummonAt < 4000) return;
+    this.lastTrainSummonAt = nowMs;
+
+    if (this.fireflyStationRealm.starryTrain.active) {
+      this.showPartnerShimmerWhisper(
+        tx('✨ 星空列车已在远方星轨上缓缓驶过…', '✨ Kereta bintang sedang melintas di cakrawala…')
+      );
+      return;
+    }
+    this.launchStarryTrain(true, this.cb.getLocalProfile().name);
+  }
+
+  private launchStarryTrain(broadcast: boolean, summonedByName?: string): void {
+    if (!this.fireflyStationRealm) return;
+    if (!triggerStarryTrainPass(this.fireflyStationRealm)) return;
+    this.fireflyStationRealm.trainBell.ringTimer = 2.4;
+    this.audio.boostTrainTrackAudio(this.fireflyStationRealm.starryTrain.durationSec);
+
+    if (summonedByName) {
+      this.showPartnerShimmerWhisper(
+        tx(
+          `🌌 ${summonedByName} 摇响了风铃，玻璃星空列车带着金色星屑缓缓驶来…`,
+          `🌌 ${summonedByName} membunyikan lonceng, kereta bintang kaca melintas dengan debu emas…`
+        )
+      );
+    } else {
+      this.showPartnerShimmerWhisper(
+        tx(
+          '🌌 远方铁轨传来轻响，一列玻璃星空列车缓缓驶过天际…',
+          '🌌 Di kejauhan, kereta bintang kaca melintas perlahan di cakrawala…'
+        )
+      );
+    }
+
+    if (broadcast && this.cb.isOnlineConnected()) {
+      const me = this.cb.getLocalProfile();
+      this.cb.sendDreamEvent({
+        kind: 'star_train',
+        fromId: me.id,
+        fromName: me.name,
+        summoned: Boolean(summonedByName),
+      });
     }
   }
 
@@ -2424,14 +2762,14 @@ export class DreamWorldController {
     if (!onlineWithPartner || !partner) {
       this.partnerBadgeEl.textContent =
         this.currentRealm === 'starry_library'
-          ? `🌌 ${tx('星阁独游中', 'Menjelajah Perpustakaan Bintang')}`
+          ? `🌌 ${tx('萤火虫站台漫步中', 'Menjelajah Stasiun Kunang-kunang')}`
           : `🌙 ${tx('独梦漫游中', 'Menjelajah Mimpi')}`;
       return;
     }
     if (this.remoteRealm === this.currentRealm) {
       this.partnerBadgeEl.textContent = `✨ ${tx(`与 ${partner.name} 共梦中`, `Bermimpi bersama ${partner.name}`)}`;
     } else if (this.remoteRealm === 'starry_library') {
-      this.partnerBadgeEl.textContent = `🌌 ${tx(`${partner.name} 在星空书阁`, `${partner.name} di Perpustakaan Bintang`)}`;
+      this.partnerBadgeEl.textContent = `🌌 ${tx(`${partner.name} 在萤火虫站台`, `${partner.name} di Stasiun Kunang-kunang`)}`;
     } else {
       this.partnerBadgeEl.textContent = `🌙 ${tx(`${partner.name} 在云端镜湖`, `${partner.name} di Danau Cermin`)}`;
     }
@@ -2439,19 +2777,30 @@ export class DreamWorldController {
 
   private applyRealmSceneState(realm: DreamRealmId): void {
     this.currentRealm = realm;
+    this.localSitting = false;
+    this.stationContextAction = null;
+    this.stationActionBtnEl.classList.add('hidden');
+
     if (this.mirrorLakeGroup) {
       this.mirrorLakeGroup.visible = realm === 'mirror_lake';
     }
-    if (this.starryLibraryRealm) {
-      this.starryLibraryRealm.group.visible = realm === 'starry_library';
+    if (this.fireflyStationRealm) {
+      this.fireflyStationRealm.group.visible = realm === 'starry_library';
+    }
+    if (this.localSpirit) {
+      this.localSpirit.group.visible = realm === 'mirror_lake';
+      this.localSpirit.trailMesh.visible = realm === 'mirror_lake';
+    }
+    if (this.localTraveler) {
+      this.localTraveler.group.visible = realm === 'starry_library';
     }
 
     if (this.scene) {
-      if (realm === 'starry_library' && this.starryLibraryRealm) {
-        this.scene.background = new THREE.Color(this.starryLibraryRealm.backgroundHex);
+      if (realm === 'starry_library' && this.fireflyStationRealm) {
+        this.scene.background = new THREE.Color(this.fireflyStationRealm.backgroundHex);
         this.scene.fog = new THREE.FogExp2(
-          this.starryLibraryRealm.fogHex,
-          this.starryLibraryRealm.fogDensity
+          this.fireflyStationRealm.fogHex,
+          this.fireflyStationRealm.fogDensity
         );
       } else {
         this.scene.background = new THREE.Color(0x221a3e);
@@ -2461,7 +2810,7 @@ export class DreamWorldController {
 
     if (realm === 'starry_library') {
       this.realmMoonEl.textContent = '🌌';
-      this.realmTitleEl.textContent = tx('星空悬浮书阁 / 萤火虫站台', 'Perpustakaan Bintang & Stasiun Kunang-kunang');
+      this.realmTitleEl.textContent = tx('萤火虫星空站台', 'Stasiun Bintang Kunang-kunang');
       this.fragmentPillEl.classList.add('hidden');
     } else {
       this.realmMoonEl.textContent = '🌙';
@@ -2476,10 +2825,12 @@ export class DreamWorldController {
   private transitionToRealm(targetRealm: DreamRealmId, broadcast: boolean): void {
     if (!this.active || this.realmTransitioning || this.currentRealm === targetRealm) return;
     this.realmTransitioning = true;
+    this.localSitting = false;
     this.keys.clear();
     this.joyVec.x = 0;
     this.joyVec.y = 0;
     this.riftWhisperBtnEl.classList.add('hidden');
+    this.stationActionBtnEl.classList.add('hidden');
     this.hideFragmentCard();
 
     const firstDiscovery = targetRealm === 'starry_library' && !this.hasDiscoveredSecondRealm;
@@ -2487,6 +2838,8 @@ export class DreamWorldController {
       this.hasDiscoveredSecondRealm = true;
     }
 
+    // Begin smooth Web Audio crossfade immediately alongside the ~0.8s deep-indigo star-curtain fade
+    this.audio.setRealmMood(targetRealm);
     this.audio.playRealmTransition();
     this.realmFadeEl.classList.add('visible');
 
@@ -2495,9 +2848,9 @@ export class DreamWorldController {
       this.clearTransientDreamEntities();
       this.applyRealmSceneState(targetRealm);
 
-      if (targetRealm === 'starry_library' && this.starryLibraryRealm) {
-        this.localPos.copy(this.starryLibraryRealm.spawnPos);
-        this.localSurfaceY = this.starryLibraryRealm.spawnPos.y;
+      if (targetRealm === 'starry_library' && this.fireflyStationRealm) {
+        this.localPos.copy(this.fireflyStationRealm.spawnPos);
+        this.localSurfaceY = this.fireflyStationRealm.spawnPos.y;
         this.localYaw = Math.PI;
         this.camYaw = 0;
       } else {
@@ -2530,8 +2883,8 @@ export class DreamWorldController {
       window.setTimeout(() => {
         this.realmFadeEl.classList.remove('visible');
         this.realmTransitioning = false;
-      }, 140);
-    }, 460);
+      }, 60);
+    }, 390);
   }
 
   private spawnWishBubbleMesh(
