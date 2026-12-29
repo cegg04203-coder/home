@@ -2084,7 +2084,7 @@ export class DreamWorldController {
       this.localVel.set(0, 0, 0);
       this.localMoveSpeed = 0;
       this.localYaw = seat.yaw;
-      this.localSurfaceY = seat.y - 0.16;
+      this.localSurfaceY = this.fireflyStationRealm.bench.position.y;
       this.localOnGround = true;
     } else {
       // Camera forward vector on XZ plane (camera sits at +sin(camYaw), +cos(camYaw) relative to target)
@@ -3226,6 +3226,7 @@ export class DreamWorldController {
     this.localPos.set(seat.x, seat.y, seat.z);
     this.localVel.set(0, 0, 0);
     this.localYaw = seat.yaw;
+    this.localSurfaceY = bench.position.y;
     this.localOnGround = true;
     this.audio.playWaterRipple(false);
     this.spawnSparkleBurst(new THREE.Vector3(seat.x, seat.y + 0.85, seat.z), 0xffe49c, 8);

@@ -541,16 +541,22 @@ export function updateLanternTravelerVisuals(
   // Walking step bob vs calm seated posture
   const moveFactor = Math.min(1, entity.moveSpeedSmooth / 4.2) * (1 - sb);
   const walkBob = Math.abs(Math.sin(timeSec * 8.2)) * 0.055 * moveFactor;
-  const breathe = Math.sin(timeSec * 2.1) * 0.015;
-  entity.bodyGroup.position.y = walkBob + breathe - sb * 0.16;
-  entity.modelHolder.scale.set(1 + sb * 0.07, 1 - sb * 0.16, 1 + sb * 0.08);
-  entity.modelHolder.rotation.x = moveFactor * 0.06;
+  const breathe = Math.sin(timeSec * 2.1) * 0.015 * (1 - sb * 0.45);
+  // Cloak hem sits at local y = 0.03; when seated (pos.y === benchSeatTopY),
+  // align body cleanly onto the bench top with gentle seated compression.
+  const bodyY = walkBob + breathe - sb * 0.025;
+  entity.bodyGroup.position.y = bodyY;
+  entity.modelHolder.scale.set(1 + sb * 0.04, 1 - sb * 0.12, 1 + sb * 0.04);
+  entity.modelHolder.rotation.x = moveFactor * 0.06 + sb * 0.03;
 
-  // Lantern gently swings while walking, and sets itself down beside the traveler when sitting on the bench!
+  // Lantern gently swings while walking, and rests flush on top of the bench seat beside the traveler when sitting.
+  // Lantern base bottom sits at local y = -0.11 in lanternHolder, so seatedLanternY = 0.11 - bodyY -> lampBottomY === benchSeatTopY.
   const lanternSwing = Math.sin(timeSec * 4.4) * 0.06 * (0.3 + moveFactor);
-  const lx = THREE.MathUtils.lerp(0.35, 0.56, sb);
-  const ly = THREE.MathUtils.lerp(0.64 + Math.sin(timeSec * 2.6) * 0.02, 0.28, sb);
-  const lz = THREE.MathUtils.lerp(0.16, 0.05, sb);
+  const lx = THREE.MathUtils.lerp(0.35, 0.47, sb);
+  const standLanternY = 0.64 + Math.sin(timeSec * 2.6) * 0.02;
+  const seatedLanternY = 0.11 - bodyY;
+  const ly = THREE.MathUtils.lerp(standLanternY, seatedLanternY, sb);
+  const lz = THREE.MathUtils.lerp(0.16, 0.06, sb);
   entity.lanternHolder.position.set(lx, ly, lz);
   entity.lanternHolder.rotation.z = lanternSwing * (1 - sb);
 
@@ -564,8 +570,8 @@ export function updateLanternTravelerVisuals(
   for (const tail of entity.scarfTails) {
     const arr = tail.positions;
     const baseX = tail.side * 0.09;
-    const baseY = 0.92 - sb * 0.12;
-    const baseZ = -0.18;
+    const baseY = 0.92 - sb * 0.10;
+    const baseZ = THREE.MathUtils.lerp(-0.18, -0.14, sb);
     for (let s = 0; s < TAIL_SEGS; s++) {
       const f = s / (TAIL_SEGS - 1);
       const hw = 0.048 - f * 0.014;
@@ -574,8 +580,8 @@ export function updateLanternTravelerVisuals(
         (0.035 + f * (0.08 + moveFactor * 0.19)) *
         (1 - sb * 0.65);
       const cx = baseX + tail.side * f * 0.08 + sway;
-      const cy = baseY - f * (0.58 - moveFactor * 0.22);
-      const cz = baseZ - f * (0.18 + moveFactor * 0.48);
+      const cy = baseY - f * (0.58 - moveFactor * 0.22 - sb * 0.08);
+      const cz = baseZ - f * (0.18 * (1 - sb * 0.6) + moveFactor * 0.48);
       const idx = s * 6;
       arr[idx] = cx - hw;
       arr[idx + 1] = cy;
@@ -602,11 +608,11 @@ export function updateLanternTravelerVisuals(
   if (entity.sitBubbleSprite.visible) {
     const bubbleAlpha = Math.max(0, (sb - 0.2) / 0.8) * (0.52 + 0.2 * Math.sin(timeSec * 1.9));
     (entity.sitBubbleSprite.material as THREE.SpriteMaterial).opacity = bubbleAlpha;
-    entity.sitBubbleSprite.position.y = 1.96 - sb * 0.12 + Math.sin(timeSec * 1.8) * 0.05;
+    entity.sitBubbleSprite.position.y = 1.96 - sb * 0.10 + Math.sin(timeSec * 1.8) * 0.05;
   }
 
   // Crisp nameplate
-  entity.nameSprite.position.y = 1.72 - sb * 0.18;
+  entity.nameSprite.position.y = 1.72 - sb * 0.14;
   const cleanName = (name || '旅人').slice(0, 14);
   if (cleanName !== entity.lastRenderedName) {
     entity.lastRenderedName = cleanName;

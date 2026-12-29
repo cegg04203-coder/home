@@ -39,6 +39,9 @@ export interface StarryTrainEntity {
   nextAutoInSec: number;
   dustPoints: THREE.Points;
   dustOffsets: Float32Array;
+  dustUniforms: { uTime: { value: number } };
+  headLight: THREE.PointLight;
+  cabinLight: THREE.PointLight;
 }
 
 export interface ReturnRiftEntity {
@@ -78,7 +81,12 @@ export interface FireflyStationRealm {
   platforms: DreamPlatform[];
   getSupportY: (x: number, z: number, prevY: number) => number;
   skyUniforms: { uTime: { value: number } };
-  waterUniforms: { uTime: { value: number } };
+  starUniforms: { uTime: { value: number } };
+  waterUniforms: {
+    uTime: { value: number };
+    uTrainX: { value: number };
+    uTrainGlow: { value: number };
+  };
   fireflies: Array<{
     sprite: THREE.Sprite;
     base: THREE.Vector3;
@@ -216,15 +224,29 @@ export function buildFireflyStationRealm(
         col += vec3(0.95, 0.84, 0.62) * pow(mAmt, 16.0) * 0.16;
         col += vec3(1.0, 0.95, 0.84) * smoothstep(0.9968, 0.9993, mAmt) * 0.38;
 
-        // Crisp twinkling stars
+        // Soft circular micro-stars dusted through the night sky (no blocky square cells)
         if (h > -0.04) {
-          vec2 sg = floor(vec2(atan(d.z, d.x) * 120.0, asin(clamp(h, -0.99, 0.99)) * 120.0));
-          float r = hash21(sg);
-          if (r > 0.975) {
-            float tw = 0.48 + 0.52 * sin(uTime * (1.4 + r * 3.0) + r * 58.0);
-            float warm = step(0.988, r);
-            vec3 starCol = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.90, 0.68), warm);
-            col += starCol * tw * smoothstep(-0.02, 0.20, h) * 0.72;
+          float lat = asin(clamp(h, -0.995, 0.995));
+          float lon = atan(d.z, d.x);
+          float bandIdx = floor(lat * 52.0);
+          float bandLat = (bandIdx + 0.5) / 52.0;
+          float lonScale = max(6.0, floor(104.0 * cos(bandLat)));
+          vec2 cellUv = vec2((lon / 6.2831853 + 0.5) * lonScale, lat * 52.0);
+          vec2 cellId = floor(cellUv);
+          vec2 local = fract(cellUv);
+          float r1 = hash21(cellId);
+          if (r1 > 0.84) {
+            vec2 center = vec2(
+              0.24 + 0.52 * hash21(cellId + vec2(17.3, 9.1)),
+              0.24 + 0.52 * hash21(cellId + vec2(5.7, 23.4))
+            );
+            float dist = length(local - center);
+            float core = exp(-dist * dist * 165.0);
+            float halo = exp(-dist * dist * 24.0) * 0.36;
+            float breath = 0.52 + 0.48 * sin(uTime * (0.9 + r1 * 1.9) + r1 * 62.83);
+            float warm = smoothstep(0.90, 0.98, r1);
+            vec3 starCol = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.91, 0.72), warm);
+            col += starCol * (core + halo) * breath * smoothstep(-0.02, 0.22, h) * 0.58;
           }
         }
 
@@ -236,8 +258,89 @@ export function buildFireflyStationRealm(
   skyMesh.renderOrder = -10;
   group.add(skyMesh);
 
+  // 1b. Softly glowing, breathing circular starlight particles across the upper sky dome
+  const starUniforms = { uTime: { value: 0 } };
+  const starCount = 280;
+  const starPositions = new Float32Array(starCount * 3);
+  const starSizes = new Float32Array(starCount);
+  const starPhases = new Float32Array(starCount);
+  const starColors = new Float32Array(starCount * 3);
+  const starPalette = [
+    new THREE.Color(0xfff1cc), // warm champagne gold (harmonizes with fireflies)
+    new THREE.Color(0xffe4a8), // soft honey starlight
+    new THREE.Color(0xeef4ff), // pearl starlight white
+    new THREE.Color(0xcce2ff), // gentle moonlit ice blue
+  ];
+  for (let i = 0; i < starCount; i++) {
+    // Distribute uniformly on upper hemisphere (elevations 5° to 86°)
+    const u = Math.random();
+    const sinElev = 0.08 + Math.pow(u, 0.78) * 0.91;
+    const cosElev = Math.sqrt(Math.max(0.001, 1 - sinElev * sinElev));
+    const az = Math.random() * Math.PI * 2;
+    const radius = 128 + Math.random() * 14;
+    starPositions[i * 3] = Math.cos(az) * cosElev * radius;
+    starPositions[i * 3 + 1] = sinElev * radius;
+    starPositions[i * 3 + 2] = Math.sin(az) * cosElev * radius;
+
+    starSizes[i] = 1.7 + Math.pow(Math.random(), 2.2) * 3.1;
+    starPhases[i] = Math.random() * Math.PI * 2;
+    const c = starPalette[i % starPalette.length];
+    starColors[i * 3] = c.r;
+    starColors[i * 3 + 1] = c.g;
+    starColors[i * 3 + 2] = c.b;
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+  starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
+  starGeo.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3));
+  const starMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: starUniforms,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      attribute float aSize;
+      attribute float aPhase;
+      attribute vec3 aColor;
+      varying vec3 vColor;
+      varying float vBreath;
+      void main() {
+        vColor = aColor;
+        float speed = 0.85 + fract(aPhase * 1.37) * 1.15;
+        vBreath = 0.42 + 0.58 * pow(0.5 + 0.5 * sin(uTime * speed + aPhase), 1.5);
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPos;
+        gl_PointSize = clamp(aSize * (0.85 + 0.25 * vBreath) * (240.0 / max(1.0, -mvPos.z)), 2.0, 14.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      varying float vBreath;
+      void main() {
+        vec2 p = gl_PointCoord - vec2(0.5);
+        float d = length(p);
+        if (d > 0.5) discard;
+        float core = exp(-d * d * 42.0);
+        float halo = exp(-d * d * 9.5) * 0.55;
+        float edgeFade = smoothstep(0.5, 0.16, d);
+        float alpha = (core + halo) * edgeFade * vBreath * 0.92;
+        gl_FragColor = vec4(vColor, alpha);
+      }
+    `,
+  });
+  const starPoints = new THREE.Points(starGeo, starMat);
+  starPoints.renderOrder = -9;
+  group.add(starPoints);
+
   // 2. Reflective Shallow Mirror-Water Floor (underneath the railway tracks & surrounding the station)
-  const waterUniforms = { uTime: { value: 0 } };
+  const waterUniforms = {
+    uTime: { value: 0 },
+    uTrainX: { value: -999 },
+    uTrainGlow: { value: 0 },
+  };
   const waterGeo = new THREE.PlaneGeometry(230, 230, 1, 1);
   waterGeo.rotateX(-Math.PI / 2);
   const waterMat = new THREE.ShaderMaterial({
@@ -254,6 +357,8 @@ export function buildFireflyStationRealm(
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uTrainX;
+      uniform float uTrainGlow;
       varying vec3 vWorldPos;
 
       float hash21(vec2 p) {
@@ -277,17 +382,39 @@ export function buildFireflyStationRealm(
         vec3 skyRefl   = vec3(0.12, 0.16, 0.34);
         vec3 col = mix(deepWater, skyRefl, clamp(0.28 + fresnel * 0.58, 0.0, 0.92));
 
-        // Subtle star glints mirrored on the dark shallow water
-        vec2 cell = floor(vWorldPos.xz * 0.72);
+        // Soft circular star glints mirrored on the dark shallow water
+        vec2 wUv = vWorldPos.xz * 0.62;
+        vec2 cell = floor(wUv);
+        vec2 local = fract(wUv);
         float rnd = hash21(cell);
-        if (rnd > 0.946) {
-          float tw = 0.45 + 0.55 * sin(uTime * (1.5 + rnd * 2.5) + rnd * 42.0);
-          col += vec3(0.95, 0.86, 0.64) * tw * 0.28 * (1.0 - smoothstep(12.0, 62.0, dist));
+        if (rnd > 0.89) {
+          vec2 center = vec2(
+            0.25 + 0.5 * hash21(cell + vec2(11.3, 3.7)),
+            0.25 + 0.5 * hash21(cell + vec2(7.1, 19.9))
+          );
+          float dStar = length(local - center);
+          float glint = exp(-dStar * dStar * 42.0);
+          float tw = 0.42 + 0.58 * sin(uTime * (1.2 + rnd * 2.0) + rnd * 42.0);
+          col += vec3(0.96, 0.88, 0.68) * glint * tw * 0.34 * (1.0 - smoothstep(14.0, 66.0, dist));
         }
 
         // Soft warm amber water reflection near the station platform streetlights
         float nearDeck = exp(-pow((vWorldPos.z + 4.4) * 0.32, 2.0)) * exp(-pow(vWorldPos.x * 0.095, 2.0));
         col += vec3(0.95, 0.68, 0.32) * nearDeck * (0.14 + 0.04 * w1);
+
+        // Sweeping warm-gold & cyan-blue reflection wash as the Glass Starlight Train glides past
+        if (uTrainGlow > 0.005) {
+          float dxTrain = (vWorldPos.x - (uTrainX - 9.5)) / 14.5;
+          float dzTrack = (vWorldPos.z + 15.2) / 7.5;
+          float trainBand = exp(-dxTrain * dxTrain * 0.85) * exp(-dzTrack * dzTrack * 0.65);
+          // Secondary softer warm sweep reaching the foreground rails & platform edge
+          float dzEdge = (vWorldPos.z + 6.2) / 5.2;
+          float edgeSweep = exp(-dxTrain * dxTrain * 0.72) * exp(-dzEdge * dzEdge * 0.9);
+          float rippleShimmer = 0.82 + 0.18 * sin(vWorldPos.x * 1.4 - uTime * 2.2 + w1 * 2.0);
+          vec3 trainCol = mix(vec3(0.45, 0.76, 1.0), vec3(1.0, 0.80, 0.44), 0.62);
+          col += trainCol * trainBand * rippleShimmer * 0.32 * uTrainGlow;
+          col += vec3(1.0, 0.78, 0.42) * edgeSweep * rippleShimmer * 0.16 * uTrainGlow;
+        }
 
         float fogF = 1.0 - exp(-0.00022 * dist * dist);
         vec3 fogCol = vec3(0.09, 0.12, 0.25);
@@ -559,12 +686,15 @@ export function buildFireflyStationRealm(
   benchGroup.add(benchHit);
   group.add(benchGroup);
 
+  // Exact top surface of bench seat plank: DECK_TOP_Y + 0.44 (center) + 0.055 (half height) = 0.775.
+  // Z = -0.70 sits slightly forward of center (-0.55) so cloak drapes naturally in front without touching backrest (-0.32).
+  const BENCH_SEAT_TOP_Y = DECK_TOP_Y + 0.44 + 0.055;
   const bench: StationBenchEntity = {
     group: benchGroup,
     position: benchPos,
     seats: [
-      { x: -0.62, y: DECK_TOP_Y + 0.16, z: -0.62, yaw: Math.PI },
-      { x: 0.62, y: DECK_TOP_Y + 0.16, z: -0.62, yaw: Math.PI },
+      { x: -0.62, y: BENCH_SEAT_TOP_Y, z: -0.70, yaw: Math.PI },
+      { x: 0.62, y: BENCH_SEAT_TOP_Y, z: -0.70, yaw: Math.PI },
     ],
     hitMesh: benchHit,
     twinGlowSprite,
@@ -699,6 +829,7 @@ export function buildFireflyStationRealm(
     platforms,
     getSupportY,
     skyUniforms,
+    starUniforms,
     waterUniforms,
     fireflies,
     lamps,
@@ -716,116 +847,467 @@ export function buildFireflyStationRealm(
   };
 }
 
+function createTrainGlassGradientTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  // Vertical cyan-blue (top) -> soft opal sky (mid) -> warm honey-gold (bottom)
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, '#6bb8ff');
+  grad.addColorStop(0.32, '#8ed6ff');
+  grad.addColorStop(0.62, '#d8e9ff');
+  grad.addColorStop(0.84, '#ffe19e');
+  grad.addColorStop(1.0, '#ffc466');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 256);
+
+  // Subtle horizontal frost/starlight reflection sheen
+  ctx.fillStyle = 'rgba(255, 252, 236, 0.16)';
+  ctx.fillRect(0, 56, 64, 18);
+  ctx.fillRect(0, 148, 64, 10);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildStarryGlassTrain(radialGlowTex: THREE.Texture): StarryTrainEntity {
   const group = new THREE.Group();
   group.visible = false;
-  group.position.set(-84, 0.15, -15.2);
+  group.position.set(-84, 0.08, -15.2);
 
+  const glassGradTex = createTrainGlassGradientTexture();
+
+  // Translucent cyan-blue to warm-gold gradient glass for carriages & cab
   const glassBodyMat = new THREE.MeshPhysicalMaterial({
-    color: 0x8cc8ff,
-    emissive: 0x3b68c8,
-    emissiveIntensity: 0.55,
-    roughness: 0.12,
-    metalness: 0.15,
+    color: 0xffffff,
+    map: glassGradTex,
+    emissive: 0xffffff,
+    emissiveMap: glassGradTex,
+    emissiveIntensity: 0.44,
+    roughness: 0.14,
+    metalness: 0.16,
     transparent: true,
-    opacity: 0.64,
-  });
-  const roofMat = new THREE.MeshBasicMaterial({
-    color: 0xdbeeff,
-    transparent: true,
-    opacity: 0.85,
-  });
-  const windowMat = new THREE.MeshBasicMaterial({
-    color: 0xffe49c,
-  });
-  const trimGoldMat = new THREE.MeshBasicMaterial({
-    color: 0xffd478,
-    transparent: true,
-    opacity: 0.85,
+    opacity: 0.72,
   });
 
-  // Locomotive (front at +X) + 4 translucent starry passenger carriages trailing toward -X
-  const carCount = 5;
-  for (let c = 0; c < carCount; c++) {
+  // Slightly deeper moonlit blue-cyan glass for the vintage locomotive boiler & arched canopies
+  const locoGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x7bc2ff,
+    emissive: 0x3866b8,
+    emissiveIntensity: 0.46,
+    roughness: 0.16,
+    metalness: 0.24,
+    transparent: true,
+    opacity: 0.78,
+  });
+
+  const archedRoofMat = new THREE.MeshPhysicalMaterial({
+    color: 0xbce2ff,
+    emissive: 0x4b74b8,
+    emissiveIntensity: 0.36,
+    roughness: 0.2,
+    metalness: 0.18,
+    transparent: true,
+    opacity: 0.84,
+  });
+
+  const woodFrameMat = new THREE.MeshStandardMaterial({
+    color: 0x4a3026,
+    emissive: 0x26150e,
+    emissiveIntensity: 0.25,
+    roughness: 0.68,
+    metalness: 0.14,
+  });
+
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xe6be72,
+    emissive: 0x8a5d1c,
+    emissiveIntensity: 0.42,
+    roughness: 0.32,
+    metalness: 0.74,
+  });
+
+  const bogieIronMat = new THREE.MeshStandardMaterial({
+    color: 0x202235,
+    emissive: 0x101426,
+    emissiveIntensity: 0.22,
+    roughness: 0.52,
+    metalness: 0.68,
+  });
+
+  const windowGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf90,
+    transparent: true,
+    opacity: 0.94,
+  });
+
+  const warmInnerCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xffca68,
+    transparent: true,
+    opacity: 0.34,
+  });
+
+  // Shared geometries for bogies, wheels & arched roofs
+  const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 16);
+  wheelGeo.rotateX(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.10, 10);
+  hubGeo.rotateX(Math.PI / 2);
+  const axleGeo = new THREE.CylinderGeometry(0.036, 0.036, 1.48, 8);
+  axleGeo.rotateX(Math.PI / 2);
+  const bogieFrameGeo = new THREE.BoxGeometry(1.42, 0.13, 0.08);
+  const bogieBolsterGeo = new THREE.BoxGeometry(0.42, 0.12, 1.46);
+
+  const addBogie = (parent: THREE.Group, xCenter: number) => {
+    const bogie = new THREE.Group();
+    bogie.position.set(xCenter, 0, 0);
+    for (const dx of [-0.46, 0.46]) {
+      const axle = new THREE.Mesh(axleGeo, bogieIronMat);
+      axle.position.set(dx, 0.24, 0);
+      bogie.add(axle);
+      for (const side of [-0.68, 0.68]) {
+        const wheel = new THREE.Mesh(wheelGeo, bogieIronMat);
+        wheel.position.set(dx, 0.24, side);
+        const hub = new THREE.Mesh(hubGeo, brassMat);
+        hub.position.set(dx, 0.24, side);
+        bogie.add(wheel, hub);
+      }
+    }
+    for (const side of [-0.76, 0.76]) {
+      const frame = new THREE.Mesh(bogieFrameGeo, bogieIronMat);
+      frame.position.set(0, 0.29, side);
+      bogie.add(frame);
+    }
+    const bolster = new THREE.Mesh(bogieBolsterGeo, bogieIronMat);
+    bolster.position.set(0, 0.36, 0);
+    bogie.add(bolster);
+    parent.add(bogie);
+  };
+
+  // --- 1. Rounded Vintage Starlight Locomotive (front at +X) ---
+  const loco = new THREE.Group();
+  loco.position.set(0, 0, 0);
+
+  // Underframe chassis & bogies
+  const locoChassis = new THREE.Mesh(new THREE.BoxGeometry(5.95, 0.15, 1.72), bogieIronMat);
+  locoChassis.position.set(0.18, 0.52, 0);
+  const locoBrassSkirt = new THREE.Mesh(new THREE.BoxGeometry(6.02, 0.06, 1.78), brassMat);
+  locoBrassSkirt.position.set(0.18, 0.61, 0);
+  loco.add(locoChassis, locoBrassSkirt);
+  addBogie(loco, -1.65);
+  addBogie(loco, 1.55);
+
+  // Rear Engineer's Cab (x in [-2.65, -0.35])
+  const cabLen = 2.35;
+  const cabX = -1.5;
+  const cabLower = new THREE.Mesh(new THREE.BoxGeometry(cabLen, 0.44, 1.74), woodFrameMat);
+  cabLower.position.set(cabX, 0.84, 0);
+  const cabBody = new THREE.Mesh(new THREE.BoxGeometry(cabLen - 0.06, 1.12, 1.68), glassBodyMat);
+  cabBody.position.set(cabX, 1.62, 0);
+  const cabInner = new THREE.Mesh(new THREE.BoxGeometry(cabLen - 0.32, 0.92, 1.24), warmInnerCoreMat);
+  cabInner.position.set(cabX, 1.58, 0);
+  loco.add(cabLower, cabBody, cabInner);
+
+  // Fine walnut/brass cab window frames & warm glowing windows
+  for (const wx of [cabX - 0.52, cabX + 0.52]) {
+    const cWin = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 1.72), windowGlowMat);
+    cWin.position.set(wx, 1.64, 0);
+    loco.add(cWin);
+  }
+  for (const px of [cabX - 1.12, cabX, cabX + 1.12]) {
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.14, 1.76), woodFrameMat);
+    mullion.position.set(px, 1.62, 0);
+    loco.add(mullion);
+  }
+  const cabBrassRail = new THREE.Mesh(new THREE.BoxGeometry(cabLen + 0.08, 0.055, 1.78), brassMat);
+  cabBrassRail.position.set(cabX, 1.07, 0);
+  loco.add(cabBrassRail);
+
+  // Curved arched cab roof canopy
+  const cabRoofGeo = new THREE.CylinderGeometry(0.92, 0.92, cabLen + 0.42, 18, 1, false, 0, Math.PI);
+  cabRoofGeo.rotateZ(Math.PI / 2);
+  cabRoofGeo.scale(1, 0.42, 1);
+  const cabRoof = new THREE.Mesh(cabRoofGeo, archedRoofMat);
+  cabRoof.position.set(cabX - 0.04, 2.16, 0);
+  loco.add(cabRoof);
+  for (const side of [-0.90, 0.90]) {
+    const eave = new THREE.Mesh(new THREE.BoxGeometry(cabLen + 0.44, 0.055, 0.07), brassMat);
+    eave.position.set(cabX - 0.04, 2.16, side);
+    loco.add(eave);
+  }
+
+  // Rounded vintage boiler nose (cylindrical body + domed front nose cap)
+  const boilerGeo = new THREE.CylinderGeometry(0.74, 0.78, 3.05, 20);
+  boilerGeo.rotateZ(Math.PI / 2);
+  const boiler = new THREE.Mesh(boilerGeo, locoGlassMat);
+  boiler.position.set(1.18, 1.38, 0);
+  loco.add(boiler);
+
+  const boilerCoreGeo = new THREE.CylinderGeometry(0.46, 0.50, 2.7, 14);
+  boilerCoreGeo.rotateZ(Math.PI / 2);
+  const boilerCore = new THREE.Mesh(boilerCoreGeo, warmInnerCoreMat);
+  boilerCore.position.set(1.12, 1.36, 0);
+  loco.add(boilerCore);
+
+  const noseCapGeo = new THREE.SphereGeometry(0.74, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  noseCapGeo.rotateZ(-Math.PI / 2);
+  noseCapGeo.scale(0.68, 1, 1);
+  const noseCap = new THREE.Mesh(noseCapGeo, locoGlassMat);
+  noseCap.position.set(2.70, 1.38, 0);
+  loco.add(noseCap);
+
+  // Decorative brass boiler bands
+  const bandGeo = new THREE.TorusGeometry(0.77, 0.032, 8, 22);
+  bandGeo.rotateY(Math.PI / 2);
+  for (const bx of [0.15, 1.15, 2.15, 2.68]) {
+    const band = new THREE.Mesh(bandGeo, brassMat);
+    band.position.set(bx, 1.38, 0);
+    loco.add(band);
+  }
+
+  // Vintage flared chimney stack & rounded steam dome
+  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 0.68, 14), bogieIronMat);
+  chimney.position.set(2.15, 2.34, 0);
+  const chimneyRim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.036, 8, 16), brassMat);
+  chimneyRim.rotation.x = Math.PI / 2;
+  chimneyRim.position.set(2.15, 2.68, 0);
+  const steamDome = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), brassMat);
+  steamDome.position.set(0.78, 2.04, 0);
+  loco.add(chimney, chimneyRim, steamDome);
+
+  // Gently sloped vintage brass cowcatcher at front
+  const cowcatcher = new THREE.Mesh(new THREE.ConeGeometry(0.84, 0.72, 4), brassMat);
+  cowcatcher.rotation.z = -Math.PI / 2;
+  cowcatcher.rotation.x = Math.PI / 4;
+  cowcatcher.scale.set(0.55, 1, 1.05);
+  cowcatcher.position.set(3.26, 0.46, 0);
+  loco.add(cowcatcher);
+
+  // Soft warm vintage headlight (housing + glowing lens + volumetric light cone + glow sprite + PointLight)
+  const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.22, 0.28, 14), brassMat);
+  lampHousing.rotation.z = Math.PI / 2;
+  lampHousing.position.set(3.16, 1.48, 0);
+  const lampLens = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), windowGlowMat);
+  lampLens.position.set(3.29, 1.48, 0);
+  loco.add(lampHousing, lampLens);
+
+  const beamConeGeo = new THREE.ConeGeometry(1.65, 7.6, 20, 1, true);
+  beamConeGeo.rotateZ(Math.PI / 2);
+  const beamCone = new THREE.Mesh(
+    beamConeGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0xffe4a0,
+      transparent: true,
+      opacity: 0.13,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  beamCone.position.set(7.05, 1.38, 0);
+  loco.add(beamCone);
+
+  const headGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: radialGlowTex,
+      color: 0xffe8a6,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  headGlow.scale.set(3.6, 3.6, 1);
+  headGlow.position.set(3.48, 1.48, 0);
+  loco.add(headGlow);
+
+  // Dynamic warm lights sweeping across the tracks, water, and station platform edge as the train glides past
+  const headLight = new THREE.PointLight(0xffd682, 3.2, 24, 1.45);
+  headLight.position.set(4.6, 1.45, 1.6);
+  loco.add(headLight);
+
+  const cabinLight = new THREE.PointLight(0xffc872, 2.8, 28, 1.35);
+  cabinLight.position.set(-9.5, 1.85, 3.6);
+  group.add(cabinLight);
+
+  group.add(loco);
+
+  // --- 2. Three Translucent Glass Passenger Carriages with Fine Wood/Brass Frames & Arched Roofs ---
+  const carLen = 6.0;
+  const carSpacing = 6.65;
+  const carRoofGeo = new THREE.CylinderGeometry(0.88, 0.88, carLen + 0.22, 18, 1, false, 0, Math.PI);
+  carRoofGeo.rotateZ(Math.PI / 2);
+  carRoofGeo.scale(1, 0.40, 1);
+
+  const clerestoryGeo = new THREE.BoxGeometry(carLen - 0.8, 0.18, 0.72);
+  const clerestoryGlowGeo = new THREE.BoxGeometry(carLen - 1.1, 0.08, 0.76);
+  const bellowsGeo = new THREE.BoxGeometry(0.72, 1.46, 1.18);
+
+  const carriageCount = 3;
+  for (let c = 1; c <= carriageCount; c++) {
     const car = new THREE.Group();
-    const xOff = -c * 6.4;
+    const xOff = -c * carSpacing;
     car.position.set(xOff, 0, 0);
 
-    const isLoco = c === 0;
-    const len = isLoco ? 5.6 : 5.8;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(len, 1.85, 1.68), glassBodyMat);
-    body.position.y = 1.15;
-    car.add(body);
+    // Connecting flexible gangway bellows between this carriage and the car ahead
+    const bellows = new THREE.Mesh(bellowsGeo, bogieIronMat);
+    bellows.position.set(carLen * 0.5 + 0.32, 1.34, 0);
+    car.add(bellows);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(len + 0.12, 0.18, 1.76), roofMat);
-    roof.position.y = 2.12;
-    car.add(roof);
+    // Dark iron underframe & dual bogies with wheels
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(carLen + 0.16, 0.14, 1.66), bogieIronMat);
+    chassis.position.set(0, 0.52, 0);
+    car.add(chassis);
+    addBogie(car, -1.92);
+    addBogie(car, 1.92);
 
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(len + 0.06, 0.1, 1.72), trimGoldMat);
-    stripe.position.y = 0.56;
-    car.add(stripe);
+    // Lower walnut wainscot skirt & brass waist molding
+    const wainscot = new THREE.Mesh(new THREE.BoxGeometry(carLen, 0.42, 1.72), woodFrameMat);
+    wainscot.position.set(0, 0.79, 0);
+    const waistBrass = new THREE.Mesh(new THREE.BoxGeometry(carLen + 0.08, 0.055, 1.78), brassMat);
+    waistBrass.position.set(0, 1.01, 0);
+    const lowerBrass = new THREE.Mesh(new THREE.BoxGeometry(carLen + 0.06, 0.045, 1.76), brassMat);
+    lowerBrass.position.set(0, 0.60, 0);
+    car.add(wainscot, waistBrass, lowerBrass);
 
-    // Warm glowing cabin windows along both sides
-    const winCount = isLoco ? 3 : 4;
+    // Translucent cyan-blue / warm-gold gradient glass cabin hull + warm interior amber core
+    const glassHull = new THREE.Mesh(new THREE.BoxGeometry(carLen - 0.06, 1.06, 1.68), glassBodyMat);
+    glassHull.position.set(0, 1.54, 0);
+    const innerGlow = new THREE.Mesh(new THREE.BoxGeometry(carLen - 0.36, 0.88, 1.22), warmInnerCoreMat);
+    innerGlow.position.set(0, 1.52, 0);
+    car.add(glassHull, innerGlow);
+
+    // 5 Panoramic Warm Amber Windows framed with fine wood & brass mullions
+    const winCount = 5;
+    const winSpan = carLen - 1.1;
     for (let w = 0; w < winCount; w++) {
-      const wx = -len * 0.34 + (w / Math.max(1, winCount - 1)) * (len * 0.68);
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.64, 1.73), windowMat);
-      win.position.set(wx, 1.32, 0);
-      car.add(win);
+      const wx = -winSpan * 0.5 + (w / (winCount - 1)) * winSpan;
+      const winPane = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 1.72), windowGlowMat);
+      winPane.position.set(wx, 1.56, 0);
+      car.add(winPane);
+
+      // Fine brass upper transom bar & bottom sill over each window
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.04, 1.77), brassMat);
+      sill.position.set(wx, 1.18, 0);
+      const transom = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.04, 1.77), brassMat);
+      transom.position.set(wx, 1.94, 0);
+      car.add(sill, transom);
     }
 
-    if (isLoco) {
-      // Headlight beam & soft warm headlight flare at front nose
-      const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.82, 0.9, 12), glassBodyMat);
-      nose.rotation.z = Math.PI / 2;
-      nose.position.set(len * 0.5 + 0.3, 1.08, 0);
-      car.add(nose);
+    // Fine vertical walnut window pillars separating the 5 bays + end vestibule posts
+    const pillarCount = winCount + 1;
+    for (let p = 0; p < pillarCount; p++) {
+      const px = -carLen * 0.48 + (p / (pillarCount - 1)) * (carLen * 0.96);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.085, 1.08, 1.76), woodFrameMat);
+      pillar.position.set(px, 1.54, 0);
+      car.add(pillar);
+    }
 
-      const headGlow = new THREE.Sprite(
+    // Arched vaulted glass roof + raised clerestory skylight + brass eaves
+    const roof = new THREE.Mesh(carRoofGeo, archedRoofMat);
+    roof.position.set(0, 2.06, 0);
+    const clerestory = new THREE.Mesh(clerestoryGeo, woodFrameMat);
+    clerestory.position.set(0, 2.42, 0);
+    const clerestoryGlow = new THREE.Mesh(clerestoryGlowGeo, windowGlowMat);
+    clerestoryGlow.position.set(0, 2.42, 0);
+    car.add(roof, clerestory, clerestoryGlow);
+
+    for (const side of [-0.88, 0.88]) {
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(carLen + 0.24, 0.05, 0.065), brassMat);
+      eave.position.set(0, 2.07, side);
+      car.add(eave);
+    }
+
+    // Last carriage gets a delicate vintage brass tail balcony & warm amber tail lantern
+    if (c === carriageCount) {
+      const tailDeck = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 1.56), woodFrameMat);
+      tailDeck.position.set(-carLen * 0.5 - 0.26, 0.58, 0);
+      const tailRail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.52, 1.48), brassMat);
+      tailRail.position.set(-carLen * 0.5 - 0.50, 0.88, 0);
+      const tailLamp = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: radialGlowTex,
-          color: 0xffe8a6,
+          color: 0xffc670,
           transparent: true,
-          opacity: 0.9,
+          opacity: 0.82,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
       );
-      headGlow.scale.set(3.8, 3.8, 1);
-      headGlow.position.set(len * 0.5 + 0.85, 1.12, 0);
-      car.add(headGlow);
+      tailLamp.scale.set(1.2, 1.2, 1);
+      tailLamp.position.set(-carLen * 0.5 - 0.58, 1.16, 0);
+      car.add(tailDeck, tailRail, tailLamp);
     }
 
     group.add(car);
   }
 
-  // Golden stardust particle ribbon trailing behind the Starry Glass Train
-  const dustCount = 90;
+  // --- 3. Fine Golden Stardust Tail Ribbon trailing behind the rear carriage ---
+  const dustCount = 160;
   const dustPos = new Float32Array(dustCount * 3);
   const dustOffsets = new Float32Array(dustCount * 3);
+  const dustSizes = new Float32Array(dustCount);
+  const dustPhases = new Float32Array(dustCount);
+  const dustUniforms = { uTime: { value: 0 } };
+  const tailStartX = -(carriageCount * carSpacing + carLen * 0.5 + 0.4);
+
   for (let i = 0; i < dustCount; i++) {
-    const ox = -Math.random() * 44;
-    const oy = 0.4 + Math.random() * 2.8;
-    const oz = (Math.random() - 0.5) * 2.6;
+    const t = Math.random(); // 0 near tail -> 1 far behind
+    const ox = tailStartX - t * 34;
+    const spreadY = 0.55 + t * 1.45;
+    const spreadZ = 0.65 + t * 1.35;
+    const oy = 0.95 + (Math.random() - 0.35) * spreadY;
+    const oz = (Math.random() - 0.5) * spreadZ;
     dustOffsets[i * 3] = ox;
     dustOffsets[i * 3 + 1] = oy;
     dustOffsets[i * 3 + 2] = oz;
     dustPos[i * 3] = ox;
     dustPos[i * 3 + 1] = oy;
     dustPos[i * 3 + 2] = oz;
+    dustSizes[i] = (0.9 + Math.random() * 1.9) * (1.0 - t * 0.42);
+    dustPhases[i] = Math.random() * Math.PI * 2;
   }
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dustSizes, 1));
+  dustGeo.setAttribute('aPhase', new THREE.BufferAttribute(dustPhases, 1));
   const dustPoints = new THREE.Points(
     dustGeo,
-    new THREE.PointsMaterial({
-      size: 0.48,
-      map: radialGlowTex,
-      color: 0xffe494,
+    new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: dustUniforms,
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        attribute float aSize;
+        attribute float aPhase;
+        varying float vAlpha;
+        varying float vWarm;
+        void main() {
+          float tw = 0.45 + 0.55 * sin(uTime * (2.6 + fract(aPhase) * 2.4) + aPhase);
+          vAlpha = tw;
+          vWarm = fract(aPhase * 3.17);
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPos;
+          gl_PointSize = clamp(aSize * (155.0 / max(1.0, -mvPos.z)), 1.5, 11.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vAlpha;
+        varying float vWarm;
+        void main() {
+          vec2 p = gl_PointCoord - vec2(0.5);
+          float d = length(p);
+          if (d > 0.5) discard;
+          float core = exp(-d * d * 36.0);
+          float halo = exp(-d * d * 9.0) * 0.55;
+          float fade = smoothstep(0.5, 0.14, d);
+          vec3 col = mix(vec3(1.0, 0.88, 0.52), vec3(0.86, 0.94, 1.0), smoothstep(0.68, 0.98, vWarm));
+          gl_FragColor = vec4(col, (core + halo) * fade * vAlpha * 0.88);
+        }
+      `,
     })
   );
   group.add(dustPoints);
@@ -834,10 +1316,13 @@ function buildStarryGlassTrain(radialGlowTex: THREE.Texture): StarryTrainEntity 
     group,
     active: false,
     progress: 0,
-    durationSec: 15.5,
+    durationSec: 16.5,
     nextAutoInSec: 26 + Math.random() * 14, // first poetic pass soon after arrival, then 60-90s
     dustPoints,
     dustOffsets,
+    dustUniforms,
+    headLight,
+    cabinLight,
   };
 }
 
@@ -1319,7 +1804,7 @@ export function triggerStarryTrainPass(realm: FireflyStationRealm): boolean {
   tr.progress = 0;
   tr.nextAutoInSec = 62 + Math.random() * 28; // next automatic pass in 62~90s
   tr.group.visible = true;
-  tr.group.position.set(-86, 0.16, -15.2);
+  tr.group.position.set(-86, 0.08, -15.2);
   return true;
 }
 
@@ -1345,6 +1830,7 @@ export function updateFireflyStationRealm(
   nearTrainBell: boolean;
 } {
   realm.skyUniforms.uTime.value = timeSec;
+  realm.starUniforms.uTime.value = timeSec;
   realm.waterUniforms.uTime.value = timeSec;
 
   // 1. Breathing warm-yellow fireflies
@@ -1401,9 +1887,23 @@ export function updateFireflyStationRealm(
     if (tr.progress >= 1) {
       tr.active = false;
       tr.group.visible = false;
+      realm.waterUniforms.uTrainGlow.value = 0;
+      tr.headLight.intensity = 0;
+      tr.cabinLight.intensity = 0;
     } else {
       const tx = THREE.MathUtils.lerp(-88, 108, tr.progress);
-      tr.group.position.set(tx, 0.16 + Math.sin(timeSec * 3.5) * 0.025, -15.2);
+      tr.group.position.set(tx, 0.08 + Math.sin(timeSec * 3.5) * 0.014, -15.2);
+      tr.dustUniforms.uTime.value = timeSec;
+
+      // Soft warm light sweep intensity peaking smoothly while passing near the station
+      const fadeInOut =
+        THREE.MathUtils.smoothstep(tr.progress, 0.0, 0.12) *
+        (1 - THREE.MathUtils.smoothstep(tr.progress, 0.88, 1.0));
+      const pulse = 0.94 + 0.06 * Math.sin(timeSec * 4.2);
+      tr.headLight.intensity = 3.2 * fadeInOut * pulse;
+      tr.cabinLight.intensity = 2.8 * fadeInOut * pulse;
+      realm.waterUniforms.uTrainX.value = tx;
+      realm.waterUniforms.uTrainGlow.value = fadeInOut;
 
       const dAttr = tr.dustPoints.geometry.attributes.position as THREE.BufferAttribute;
       const dArr = dAttr.array as Float32Array;
@@ -1412,13 +1912,17 @@ export function updateFireflyStationRealm(
         const ox = tr.dustOffsets[i * 3];
         const oy = tr.dustOffsets[i * 3 + 1];
         const oz = tr.dustOffsets[i * 3 + 2];
-        dArr[i * 3] = ox - ((timeSec * 6 + i * 0.7) % 14);
-        dArr[i * 3 + 1] = oy + Math.sin(timeSec * 2.8 + i) * 0.22;
-        dArr[i * 3 + 2] = oz + Math.cos(timeSec * 2.2 + i) * 0.18;
+        const drift = (timeSec * 5.2 + i * 0.55) % 12;
+        dArr[i * 3] = ox - drift;
+        dArr[i * 3 + 1] = oy + drift * 0.045 + Math.sin(timeSec * 2.4 + i) * 0.18;
+        dArr[i * 3 + 2] = oz + Math.cos(timeSec * 1.9 + i) * 0.16;
       }
       dAttr.needsUpdate = true;
     }
   } else {
+    realm.waterUniforms.uTrainGlow.value = 0;
+    tr.headLight.intensity = 0;
+    tr.cabinLight.intensity = 0;
     tr.nextAutoInSec -= dt;
     if (tr.nextAutoInSec <= 0) {
       if (triggerStarryTrainPass(realm)) {
