@@ -17,10 +17,12 @@ export interface DreamTextureBank {
 }
 
 export interface JellyfishEntity {
+  index: number;
   group: THREE.Group;
   bellMesh: THREE.Mesh;
   coreMesh: THREE.Mesh;
   frillMesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
   tentacles: Array<{
     line: THREE.Line;
     positions: Float32Array;
@@ -38,6 +40,94 @@ export interface JellyfishEntity {
   pulseSpeed: number;
   phase: number;
   baseScale: number;
+  glowHex: number;
+  bounceAge: number;
+  bounceActive: boolean;
+  lastTriggeredAt: number;
+  pushOffset: THREE.Vector3;
+  pushVel: THREE.Vector3;
+}
+
+export interface DreamMemoryFragment {
+  id: string;
+  zh: string;
+  idText: string;
+  tagZh: string;
+  tagId: string;
+}
+
+export const DREAM_MEMORY_FRAGMENTS: DreamMemoryFragment[] = [
+  {
+    id: 'frag-1',
+    tagZh: '晚风微记 · Ⅰ',
+    tagId: 'Catatan Angin Senja · I',
+    zh: '湖面记得每一阵温柔吹过的晚风，也记得你轻轻落下的脚步。',
+    idText: 'Permukaan danau mengingat setiap hembusan angin senja yang lembut, juga langkah pelanmu.',
+  },
+  {
+    id: 'frag-2',
+    tagZh: '星光慢步 · Ⅱ',
+    tagId: 'Langkah Bintang · II',
+    zh: '在梦里，慢慢走也不会错过星光；云朵会替你接住所有匆忙。',
+    idText: 'Di dalam mimpi, berjalan pelan pun takkan melewatkan cahaya bintang; awan menampung segala tergesa.',
+  },
+  {
+    id: 'frag-3',
+    tagZh: '水母心事 · Ⅲ',
+    tagId: 'Rahasia Ubur-ubur · III',
+    zh: '玻璃水母把今天的小小疲惫，都折成了轻轻飘起的透明泡泡。',
+    idText: 'Ubur-ubur kaca melipat rasa lelah hari ini menjadi gelembung bening yang melayang tenang.',
+  },
+  {
+    id: 'frag-4',
+    tagZh: '同频月色 · Ⅳ',
+    tagId: 'Cahaya Bulan yang Sama · IV',
+    zh: '听见风铃响起的时候，说明有人也在同一片暮紫月色下微笑。',
+    idText: 'Saat lonceng angin berbunyi, artinya seseorang juga tersenyum di bawah bulan ungu yang sama.',
+  },
+  {
+    id: 'frag-5',
+    tagZh: '雾端微光 · Ⅴ',
+    tagId: 'Cahaya di Ujung Kabut · V',
+    zh: '星屑落进湖心，在西北雾气深处，悄悄藏着通往另一场梦的风声。',
+    idText: 'Debu bintang jatuh ke danau; di balik kabut barat laut, tersimpan hembusan angin menuju mimpi lain.',
+  },
+];
+
+export interface DriftBottleEntity {
+  index: number;
+  fragment: DreamMemoryFragment;
+  group: THREE.Group;
+  bodyMesh: THREE.Mesh;
+  glowSprite: THREE.Sprite;
+  haloMesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
+  homeX: number;
+  homeZ: number;
+  posX: number;
+  posZ: number;
+  velX: number;
+  velZ: number;
+  phase: number;
+  collected: boolean;
+  collectFade: number;
+}
+
+export interface HiddenRiftEntity {
+  group: THREE.Group;
+  position: THREE.Vector3;
+  quietRippleMesh: THREE.Mesh;
+  oddJellyGroup: THREE.Group;
+  oddJellyBell: THREE.Mesh;
+  archGroup: THREE.Group;
+  archOuterMat: THREE.MeshBasicMaterial;
+  archInnerMat: THREE.MeshBasicMaterial;
+  veilMat: THREE.ShaderMaterial;
+  dustPoints: THREE.Points;
+  dustBase: Float32Array;
+  dustMat: THREE.PointsMaterial;
+  hitMesh: THREE.Mesh;
+  revealAmount: number;
 }
 
 export interface SpiritPalette {
@@ -290,36 +380,36 @@ export function createDreamSkyDome(cloudVeilTex: THREE.Texture): {
         vec3 d = normalize(vWorldDir);
         float h = clamp(d.y, -0.2, 1.0);
 
-        // Dreamcore pastel twilight gradient: ice-blue horizon -> sakura rose -> orchid violet -> periwinkle zenith
-        vec3 cHorizon = vec3(0.77, 0.93, 1.00); // pale ice cyan-blue
-        vec3 cLowPink = vec3(0.97, 0.75, 0.88); // soft sakura cotton-candy pink
-        vec3 cMidLav  = vec3(0.74, 0.62, 0.93); // dreamy lavender purple
-        vec3 cZenith  = vec3(0.42, 0.40, 0.80); // deep calm twilight periwinkle
+        // Layered Dusk Violet -> Deep Indigo twilight gradient (rich contrast, zero white-out glare)
+        vec3 cHorizon = vec3(0.35, 0.25, 0.50); // misty dusk mauve-violet horizon
+        vec3 cLowPink = vec3(0.44, 0.24, 0.49); // muted twilight plum-rose band
+        vec3 cMidLav  = vec3(0.19, 0.16, 0.39); // deep twilight amethyst
+        vec3 cZenith  = vec3(0.07, 0.08, 0.22); // tranquil deep indigo zenith
 
-        vec3 sky = mix(cHorizon, cLowPink, smoothstep(-0.04, 0.16, h));
-        sky = mix(sky, cMidLav, smoothstep(0.14, 0.46, h));
-        sky = mix(sky, cZenith, smoothstep(0.42, 0.92, h));
+        vec3 sky = mix(cHorizon, cLowPink, smoothstep(-0.04, 0.14, h));
+        sky = mix(sky, cMidLav, smoothstep(0.13, 0.44, h));
+        sky = mix(sky, cZenith, smoothstep(0.40, 0.90, h));
 
-        // Subtle warm pearl-peach twilight sun/moon glow on the horizon (-Z / +X quadrant)
+        // Restrained warm dusk twilight glow near the horizon (never overexposed)
         vec3 sunDir = normalize(vec3(0.38, 0.14, -0.91));
         float sunAmt = max(0.0, dot(d, sunDir));
-        sky += vec3(1.0, 0.86, 0.74) * pow(sunAmt, 7.0) * 0.34;
-        sky += vec3(1.0, 0.95, 0.88) * smoothstep(0.992, 0.9992, sunAmt) * 0.55;
+        sky += vec3(0.92, 0.62, 0.72) * pow(sunAmt, 8.0) * 0.22;
+        sky += vec3(1.0, 0.88, 0.78) * smoothstep(0.993, 0.9992, sunAmt) * 0.28;
 
-        // Nano Banana / procedural cloud-veil mist scrolling softly across mid-sky
+        // Subtle cloud-veil mist scrolling across mid-sky (toned down for atmospheric depth)
         vec2 veilUv = vec2(atan(d.z, d.x) * 0.3183 + uTime * 0.004, h * 1.35 - uTime * 0.002);
         vec3 veil = texture2D(uCloudTex, veilUv).rgb;
-        float veilMask = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.55, 0.95, h));
-        sky = mix(sky, sky * 0.75 + veil * 0.42, veilMask * 0.32);
+        float veilMask = smoothstep(0.0, 0.24, h) * (1.0 - smoothstep(0.52, 0.92, h));
+        sky = mix(sky, sky * 0.86 + veil * 0.18, veilMask * 0.22);
 
-        // Twinkling upper-dome starlight
-        if (h > 0.15) {
+        // Crisp twinkling stars against the deep indigo sky
+        if (h > 0.12) {
           vec2 starGrid = floor(vec2(atan(d.z, d.x) * 95.0, asin(clamp(h, 0.0, 0.999)) * 95.0));
           float rnd = hash21(starGrid);
-          if (rnd > 0.986) {
-            float twinkle = 0.55 + 0.45 * sin(uTime * (2.2 + rnd * 4.0) + rnd * 40.0);
-            float starAlpha = smoothstep(0.18, 0.55, h) * twinkle;
-            sky += vec3(0.98, 0.96, 1.0) * starAlpha * 0.65;
+          if (rnd > 0.982) {
+            float twinkle = 0.50 + 0.50 * sin(uTime * (2.0 + rnd * 4.2) + rnd * 40.0);
+            float starAlpha = smoothstep(0.14, 0.48, h) * twinkle;
+            sky += vec3(0.92, 0.94, 1.0) * starAlpha * 0.72;
           }
         }
 
@@ -347,15 +437,15 @@ export function createMirrorLakeFloor(waterTex: THREE.Texture): {
 } {
   const group = new THREE.Group();
 
-  // Subtle luminous seabed underneath ankle-deep crystal water
+  // Deep indigo seabed underneath crystal mirror water for high-contrast reflections
   const bedGeo = new THREE.PlaneGeometry(250, 250, 1, 1);
   bedGeo.rotateX(-Math.PI / 2);
   const bedMat = new THREE.MeshStandardMaterial({
-    color: 0xd8cff5,
-    emissive: 0x5c4f8a,
-    emissiveIntensity: 0.25,
-    roughness: 0.65,
-    metalness: 0.05,
+    color: 0x1a1736,
+    emissive: 0x221a48,
+    emissiveIntensity: 0.18,
+    roughness: 0.72,
+    metalness: 0.06,
   });
   const bedMesh = new THREE.Mesh(bedGeo, bedMat);
   bedMesh.position.y = -0.32;
@@ -365,8 +455,8 @@ export function createMirrorLakeFloor(waterTex: THREE.Texture): {
   const uniforms = {
     uTime: { value: 0 },
     uWaterTex: { value: waterTex },
-    uFogColor: { value: new THREE.Color(0xdcc9f2) },
-    uFogDensity: { value: 0.0105 },
+    uFogColor: { value: new THREE.Color(0x2b2049) },
+    uFogDensity: { value: 0.0082 },
   };
 
   const waterGeo = new THREE.PlaneGeometry(250, 250, 1, 1);
@@ -410,33 +500,33 @@ export function createMirrorLakeFloor(waterTex: THREE.Texture): {
         vec2 rippleOffset = (rippleMix.rg - 0.72) * 0.09;
         vec3 N = normalize(vec3(rippleOffset.x, 1.0, rippleOffset.y));
 
-        // Reflect view ray into the pastel twilight sky gradient!
+        // Reflect view ray into the dusk violet -> deep indigo sky gradient (crisp mirror contrast!)
         vec3 R = reflect(-V, N);
         float rh = clamp(R.y, 0.0, 1.0);
-        vec3 cHorizon = vec3(0.76, 0.93, 1.00);
-        vec3 cPink    = vec3(0.96, 0.74, 0.89);
-        vec3 cViolet  = vec3(0.68, 0.58, 0.92);
-        vec3 reflCol  = mix(cHorizon, cPink, smoothstep(0.0, 0.24, rh));
-        reflCol = mix(reflCol, cViolet, smoothstep(0.22, 0.72, rh));
+        vec3 cHorizon = vec3(0.36, 0.25, 0.50);
+        vec3 cPink    = vec3(0.42, 0.24, 0.49);
+        vec3 cViolet  = vec3(0.11, 0.11, 0.30);
+        vec3 reflCol  = mix(cHorizon, cPink, smoothstep(0.0, 0.22, rh));
+        reflCol = mix(reflCol, cViolet, smoothstep(0.20, 0.68, rh));
 
-        // Moon/dusk shimmer path across the mirror water
+        // Subtle moon/dusk shimmer path across the dark mirror water
         vec3 sunDir = normalize(vec3(0.38, 0.16, -0.91));
-        float spec = pow(max(0.0, dot(R, sunDir)), 36.0);
-        reflCol += vec3(1.0, 0.91, 0.82) * spec * 0.52;
+        float spec = pow(max(0.0, dot(R, sunDir)), 44.0);
+        reflCol += vec3(0.95, 0.78, 0.88) * spec * 0.34;
 
-        // Shallow turquoise-lavender crystal tint + caustic highlights
-        vec3 shallowTint = vec3(0.66, 0.86, 0.97) * 0.82 + rippleMix * 0.24;
-        float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.35);
-        vec3 waterCol = mix(shallowTint, reflCol, clamp(0.46 + fresnel * 0.52, 0.0, 0.98));
+        // Deep indigo-teal crystal shallow tint + fine caustic glints
+        vec3 shallowTint = vec3(0.11, 0.14, 0.30) + rippleMix * 0.10;
+        float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.15);
+        vec3 waterCol = mix(shallowTint, reflCol, clamp(0.42 + fresnel * 0.56, 0.0, 0.96));
 
-        // Soft sparkle caustics
-        float causticHighlight = smoothstep(0.84, 0.98, (t1.b + t2.r) * 0.5);
-        waterCol += vec3(0.86, 0.95, 1.0) * causticHighlight * 0.16;
+        // Delicate sparkle caustics without white-out
+        float causticHighlight = smoothstep(0.86, 0.98, (t1.b + t2.r) * 0.5);
+        waterCol += vec3(0.68, 0.84, 1.0) * causticHighlight * 0.11;
 
-        // Exponential dream fog blending seamlessly into sky horizon
+        // Restrained exponential dusk fog blending cleanly into violet-indigo horizon
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
-        vec3 finalCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
-        float alpha = mix(0.80, 0.98, clamp(fresnel + fogFactor * 0.5, 0.0, 1.0));
+        vec3 finalCol = mix(waterCol, uFogColor, clamp(fogFactor * 0.88, 0.0, 0.94));
+        float alpha = mix(0.84, 0.98, clamp(fresnel + fogFactor * 0.45, 0.0, 1.0));
 
         gl_FragColor = vec4(finalCol, alpha);
       }
@@ -465,27 +555,27 @@ export function buildCloudIslandsAndHorizon(): {
   const platforms: DreamPlatform[] = [];
 
   const cloudPuffMat = new THREE.MeshStandardMaterial({
-    color: 0xfff6fb,
-    emissive: 0x9b82c8,
+    color: 0xc8bde6,
+    emissive: 0x3b2c66,
     emissiveIntensity: 0.16,
-    roughness: 0.52,
+    roughness: 0.62,
     metalness: 0.02,
   });
 
   const terraceGlassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe6f8ff,
-    emissive: 0x8cc8f8,
+    color: 0x8eaad8,
+    emissive: 0x3a528a,
     emissiveIntensity: 0.22,
-    roughness: 0.14,
-    metalness: 0.08,
+    roughness: 0.18,
+    metalness: 0.12,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.86,
   });
 
   const rimRingMat = new THREE.MeshBasicMaterial({
-    color: 0xbff2ff,
+    color: 0x9ce2ff,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.46,
   });
 
   const puffSphereGeo = new THREE.SphereGeometry(1, 28, 22);
@@ -550,19 +640,19 @@ export function buildCloudIslandsAndHorizon(): {
     });
   }
 
-  // Giant majestic horizon Cumulonimbus cloud towers ringing the distant lake
+  // Giant majestic horizon Cumulonimbus cloud towers ringing the distant lake (muted dusk violet)
   const horizonCrownMat = new THREE.MeshStandardMaterial({
-    color: 0xfff5fa,
-    emissive: 0xf4b6d8,
-    emissiveIntensity: 0.24,
-    roughness: 0.68,
+    color: 0x9882bf,
+    emissive: 0x523676,
+    emissiveIntensity: 0.18,
+    roughness: 0.78,
     metalness: 0.0,
   });
   const horizonBaseMat = new THREE.MeshStandardMaterial({
-    color: 0xd9c7f2,
-    emissive: 0x7d6bb8,
-    emissiveIntensity: 0.18,
-    roughness: 0.75,
+    color: 0x564482,
+    emissive: 0x2c2052,
+    emissiveIntensity: 0.16,
+    roughness: 0.84,
     metalness: 0.0,
   });
 
@@ -637,6 +727,13 @@ export function buildGlassJellyfishPod(): {
     { bell: 0xc9b4ff, emissive: 0x9678ff, core: 0xefe6ff, tentacle: 0xbba2ff }, // Periwinkle Violet
   ];
 
+  const hitSphereGeo = new THREE.SphereGeometry(1.25, 12, 10);
+  const hitSphereMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+
   const count = 16;
   const TENTACLE_NODES = 12;
 
@@ -647,11 +744,11 @@ export function buildGlassJellyfishPod(): {
     const bellMat = new THREE.MeshPhysicalMaterial({
       color: pal.bell,
       emissive: pal.emissive,
-      emissiveIntensity: 0.36,
-      roughness: 0.08,
+      emissiveIntensity: 0.34,
+      roughness: 0.1,
       metalness: 0.04,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.56,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -661,7 +758,7 @@ export function buildGlassJellyfishPod(): {
     const coreMat = new THREE.MeshBasicMaterial({
       color: pal.core,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.82,
     });
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
     coreMesh.position.y = 0.36;
@@ -670,15 +767,21 @@ export function buildGlassJellyfishPod(): {
     const frillMat = new THREE.MeshBasicMaterial({
       color: pal.tentacle,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.48,
     });
     const frillMesh = new THREE.Mesh(frillGeo, frillMat);
     frillMesh.position.y = 0.04;
     jGroup.add(frillMesh);
 
-    // Add soft local point light to a few hero jellyfish for gentle lighting on nearby clouds
+    // Forgiving invisible tap/click hit volume
+    const hitMesh = new THREE.Mesh(hitSphereGeo, hitSphereMat);
+    hitMesh.position.y = 0.25;
+    hitMesh.userData = { interactType: 'jellyfish', index: i };
+    jGroup.add(hitMesh);
+
+    // Add soft local point light to a few hero jellyfish for gentle reflection on the indigo lake
     if (i < 4) {
-      const pLight = new THREE.PointLight(pal.bell, 1.1, 14, 1.6);
+      const pLight = new THREE.PointLight(pal.bell, 0.9, 13, 1.6);
       pLight.position.set(0, 0.2, 0);
       jGroup.add(pLight);
     }
@@ -688,7 +791,7 @@ export function buildGlassJellyfishPod(): {
     const tentacleMat = new THREE.LineBasicMaterial({
       color: pal.tentacle,
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.62,
       blending: THREE.AdditiveBlending,
     });
 
@@ -697,7 +800,7 @@ export function buildGlassJellyfishPod(): {
       const isCenterOral = t === 0;
       const ang = ((t - 1) / (tCount - 1)) * Math.PI * 2;
       const rOff = isCenterOral ? 0.0 : 0.52;
-      const len = isCenterOral ? 2.45 : 1.85 + (t % 3) * 0.38;
+      const len = isCenterOral ? 2.25 : 1.75 + (t % 3) * 0.34;
       const positions = new Float32Array(TENTACLE_NODES * 3);
       for (let n = 0; n < TENTACLE_NODES; n++) {
         const frac = n / (TENTACLE_NODES - 1);
@@ -720,32 +823,41 @@ export function buildGlassJellyfishPod(): {
       });
     }
 
-    const ringBand = i < 6 ? 10 + i * 2.1 : 17 + (i - 6) * 2.6;
-    const theta = (i / count) * Math.PI * 2 + (i % 3) * 0.4;
+    // Keep first 6 jellyfish close & low enough to touch by walking/lightly jumping; rest float majestically higher
+    const ringBand = i < 6 ? 6.2 + i * 2.0 : 15 + (i - 6) * 2.5;
+    const theta = (i / count) * Math.PI * 2 + (i % 3) * 0.42;
     const baseX = Math.cos(theta) * ringBand;
-    const baseZ = Math.sin(theta) * ringBand - 2;
-    const baseY = 2.8 + (i % 5) * 2.1;
-    const baseScale = 0.72 + ((i * 3) % 5) * 0.26;
+    const baseZ = Math.sin(theta) * ringBand - 1.5;
+    const baseY = i < 6 ? 1.45 + (i % 3) * 0.62 : 3.4 + (i % 5) * 1.9;
+    const baseScale = i < 6 ? 0.78 + (i % 3) * 0.14 : 0.74 + ((i * 3) % 5) * 0.25;
 
     jGroup.position.set(baseX, baseY, baseZ);
     jGroup.scale.setScalar(baseScale);
     group.add(jGroup);
 
     jellyfish.push({
+      index: i,
       group: jGroup,
       bellMesh,
       coreMesh,
       frillMesh,
+      hitMesh,
       tentacles,
       baseX,
       baseY,
       baseZ,
-      orbitRadius: 1.4 + (i % 4) * 0.8,
-      orbitSpeed: 0.12 + (i % 3) * 0.05,
-      bobAmp: 0.55 + (i % 3) * 0.28,
+      orbitRadius: i < 6 ? 0.95 + (i % 3) * 0.45 : 1.5 + (i % 4) * 0.8,
+      orbitSpeed: 0.11 + (i % 3) * 0.045,
+      bobAmp: i < 6 ? 0.26 + (i % 2) * 0.14 : 0.55 + (i % 3) * 0.26,
       pulseSpeed: 1.35 + (i % 4) * 0.22,
       phase: i * 1.17,
       baseScale,
+      glowHex: pal.bell,
+      bounceAge: 0,
+      bounceActive: false,
+      lastTriggeredAt: 0,
+      pushOffset: new THREE.Vector3(),
+      pushVel: new THREE.Vector3(),
     });
   }
 
@@ -753,31 +865,73 @@ export function buildGlassJellyfishPod(): {
 }
 
 /**
- * Updates pulsing bells, swimming bobbing, and flowing sine-wave tentacle physics for all 3D Glass Jellyfish.
+ * Triggers a squishy spring bounce on a glass jellyfish.
  */
-export function updateGlassJellyfishPod(jellyfish: JellyfishEntity[], timeSec: number): void {
+export function triggerJellyfishBounce(jf: JellyfishEntity, nowMs: number): void {
+  jf.bounceActive = true;
+  jf.bounceAge = 0;
+  jf.lastTriggeredAt = nowMs;
+  jf.pushVel.y = Math.min(2.4, jf.pushVel.y + 1.45);
+}
+
+/**
+ * Updates pulsing bells, squishy bounce animation, gentle ripple push physics, and flowing tentacles.
+ */
+export function updateGlassJellyfishPod(
+  jellyfish: JellyfishEntity[],
+  timeSec: number,
+  dt = 0.016
+): void {
   const TENTACLE_NODES = 12;
+  const springK = 3.2;
+  const damp = Math.exp(-3.4 * dt);
+
   for (const jf of jellyfish) {
+    // Soft spring-back for gentle ripple push or upward bounce lift
+    jf.pushVel.x -= jf.pushOffset.x * springK * dt;
+    jf.pushVel.y -= jf.pushOffset.y * (springK * 1.3) * dt;
+    jf.pushVel.z -= jf.pushOffset.z * springK * dt;
+    jf.pushVel.multiplyScalar(damp);
+    jf.pushOffset.addScaledVector(jf.pushVel, dt);
+
+    let bounceRadial = 1;
+    let bounceVert = 1;
+    let bounceEmissiveBoost = 0;
+    if (jf.bounceActive) {
+      jf.bounceAge += dt;
+      if (jf.bounceAge >= 1.15) {
+        jf.bounceActive = false;
+        jf.bounceAge = 0;
+      } else {
+        const decay = Math.exp(-jf.bounceAge * 4.2);
+        const osc = Math.sin(jf.bounceAge * 21.0);
+        bounceRadial = 1 + osc * 0.34 * decay;
+        bounceVert = 1 - osc * 0.28 * decay;
+        bounceEmissiveBoost = 0.55 * decay;
+      }
+    }
+
     const pPhase = timeSec * jf.pulseSpeed + jf.phase;
     const pulse = Math.sin(pPhase);
-    // Rhythmic bell contraction & propulsion
-    const radialScale = 1.0 + pulse * 0.13;
-    const verticalScale = 1.0 - pulse * 0.11;
+    // Rhythmic bell contraction + squishy Q-bounce
+    const radialScale = (1.0 + pulse * 0.13) * bounceRadial;
+    const verticalScale = (1.0 - pulse * 0.11) * bounceVert;
     jf.bellMesh.scale.set(radialScale, verticalScale, radialScale);
     jf.frillMesh.scale.set(radialScale * 0.96, 1, radialScale * 0.96);
-    jf.coreMesh.scale.setScalar(0.92 + 0.14 * Math.sin(pPhase * 1.5));
+    jf.coreMesh.scale.setScalar((0.92 + 0.14 * Math.sin(pPhase * 1.5)) * (1 + bounceEmissiveBoost * 0.45));
+    (jf.bellMesh.material as THREE.MeshPhysicalMaterial).emissiveIntensity = 0.34 + bounceEmissiveBoost;
 
-    // Gentle orbital glide & vertical swim bob
+    // Gentle orbital glide & vertical swim bob + ripple/bounce displacement
     const orbitAng = timeSec * jf.orbitSpeed + jf.phase;
     const swimThrust = Math.cos(pPhase) * 0.16;
     jf.group.position.set(
-      jf.baseX + Math.cos(orbitAng) * jf.orbitRadius,
-      jf.baseY + Math.sin(timeSec * 0.45 + jf.phase) * jf.bobAmp + swimThrust,
-      jf.baseZ + Math.sin(orbitAng) * jf.orbitRadius
+      jf.baseX + Math.cos(orbitAng) * jf.orbitRadius + jf.pushOffset.x,
+      Math.max(0.85, jf.baseY + Math.sin(timeSec * 0.45 + jf.phase) * jf.bobAmp + swimThrust + jf.pushOffset.y),
+      jf.baseZ + Math.sin(orbitAng) * jf.orbitRadius + jf.pushOffset.z
     );
     // Subtle graceful tilt into drift
-    jf.group.rotation.z = Math.sin(orbitAng) * 0.11;
-    jf.group.rotation.x = Math.cos(orbitAng * 0.8) * 0.09;
+    jf.group.rotation.z = Math.sin(orbitAng) * 0.11 - jf.pushVel.x * 0.08;
+    jf.group.rotation.x = Math.cos(orbitAng * 0.8) * 0.09 + jf.pushVel.z * 0.08;
 
     // Travelling wave down each tentacle
     for (const tent of jf.tentacles) {
@@ -786,7 +940,7 @@ export function updateGlassJellyfishPod(jellyfish: JellyfishEntity[], timeSec: n
       const pos = tent.positions;
       for (let n = 0; n < TENTACLE_NODES; n++) {
         const frac = n / (TENTACLE_NODES - 1);
-        const swayAmp = frac * frac * 0.42;
+        const swayAmp = frac * frac * (0.42 + bounceEmissiveBoost * 0.35);
         const wave = pPhase * 1.35 - frac * 3.6 + tent.phaseOffset;
         pos[n * 3] = baseRx + Math.sin(wave) * swayAmp;
         pos[n * 3 + 1] = 0.04 - frac * tent.length * (0.94 + 0.08 * pulse);
@@ -794,6 +948,424 @@ export function updateGlassJellyfishPod(jellyfish: JellyfishEntity[], timeSec: n
       }
       (tent.line.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     }
+  }
+}
+
+/**
+ * Builds 5 softly glowing Drift Bottles / Starlight Origami Boats floating across the Mirror Lake.
+ */
+export function buildDriftBottles(
+  radialGlowTex: THREE.Texture,
+  rippleRingTex: THREE.Texture
+): {
+  group: THREE.Group;
+  bottles: DriftBottleEntity[];
+} {
+  const group = new THREE.Group();
+  const bottles: DriftBottleEntity[] = [];
+
+  // Scenic coordinates around the mirror lake (reachable by walking on water)
+  const spots: Array<{ x: number; z: number; tint: number }> = [
+    { x: 5.4, z: 3.6, tint: 0xffe4a8 },
+    { x: -6.8, z: 5.2, tint: 0x9cf0ff },
+    { x: 11.4, z: -6.2, tint: 0xffbfe8 },
+    { x: -12.6, z: -6.8, tint: 0xc9bcff },
+    { x: -3.6, z: 13.4, tint: 0xffe09c },
+  ];
+
+  // Glass bottle silhouette via LatheGeometry (sleek curved bottle)
+  const bottlePts = [
+    new THREE.Vector2(0.01, -0.24),
+    new THREE.Vector2(0.16, -0.22),
+    new THREE.Vector2(0.18, -0.02),
+    new THREE.Vector2(0.14, 0.14),
+    new THREE.Vector2(0.07, 0.24),
+    new THREE.Vector2(0.075, 0.34),
+    new THREE.Vector2(0.09, 0.36),
+  ];
+  const bottleGeo = new THREE.LatheGeometry(bottlePts, 20);
+  const corkGeo = new THREE.CylinderGeometry(0.055, 0.05, 0.09, 12);
+  const scrollGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.22, 10);
+  const haloGeo = new THREE.PlaneGeometry(1.55, 1.55);
+  haloGeo.rotateX(-Math.PI / 2);
+  const hitGeo = new THREE.SphereGeometry(0.95, 10, 8);
+  const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+
+  spots.forEach((spot, i) => {
+    const fragment = DREAM_MEMORY_FRAGMENTS[i % DREAM_MEMORY_FRAGMENTS.length];
+    const bGroup = new THREE.Group();
+    bGroup.position.set(spot.x, 0.1, spot.z);
+
+    // Tilted floating bottle container
+    const tiltPivot = new THREE.Group();
+    tiltPivot.rotation.z = 0.62;
+    tiltPivot.rotation.y = i * 1.15;
+    bGroup.add(tiltPivot);
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd8f4ff,
+      emissive: spot.tint,
+      emissiveIntensity: 0.32,
+      roughness: 0.1,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.62,
+    });
+    const bodyMesh = new THREE.Mesh(bottleGeo, glassMat);
+    tiltPivot.add(bodyMesh);
+
+    const scrollMat = new THREE.MeshBasicMaterial({
+      color: spot.tint,
+    });
+    const scrollMesh = new THREE.Mesh(scrollGeo, scrollMat);
+    scrollMesh.position.y = -0.03;
+    tiltPivot.add(scrollMesh);
+
+    const corkMat = new THREE.MeshStandardMaterial({
+      color: 0xc99c72,
+      roughness: 0.82,
+    });
+    const corkMesh = new THREE.Mesh(corkGeo, corkMat);
+    corkMesh.position.y = 0.38;
+    tiltPivot.add(corkMesh);
+
+    // Subtle glowing starlight orb above bottle
+    const glowMat = new THREE.SpriteMaterial({
+      map: radialGlowTex,
+      color: spot.tint,
+      transparent: true,
+      opacity: 0.52,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glowSprite = new THREE.Sprite(glowMat);
+    glowSprite.scale.set(1.25, 1.25, 1);
+    glowSprite.position.y = 0.24;
+    bGroup.add(glowSprite);
+
+    // Soft concentric water ring under the floating bottle
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: rippleRingTex,
+      color: spot.tint,
+      transparent: true,
+      opacity: 0.36,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    haloMesh.position.y = -0.07;
+    bGroup.add(haloMesh);
+
+    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+    hitMesh.position.y = 0.2;
+    hitMesh.userData = { interactType: 'bottle', index: i };
+    bGroup.add(hitMesh);
+
+    group.add(bGroup);
+    bottles.push({
+      index: i,
+      fragment,
+      group: bGroup,
+      bodyMesh,
+      glowSprite,
+      haloMesh,
+      hitMesh,
+      homeX: spot.x,
+      homeZ: spot.z,
+      posX: spot.x,
+      posZ: spot.z,
+      velX: 0,
+      velZ: 0,
+      phase: i * 1.45,
+      collected: false,
+      collectFade: 1,
+    });
+  });
+
+  return { group, bottles };
+}
+
+export function updateDriftBottles(bottles: DriftBottleEntity[], timeSec: number, dt: number): void {
+  const damp = Math.exp(-2.2 * dt);
+  for (const b of bottles) {
+    if (b.collected) {
+      if (b.collectFade > 0) {
+        b.collectFade = Math.max(0, b.collectFade - dt * 1.4);
+        b.group.position.y += dt * 0.9;
+        b.group.scale.setScalar(Math.max(0.01, b.collectFade));
+        (b.glowSprite.material as THREE.SpriteMaterial).opacity = 0.52 * b.collectFade;
+        (b.haloMesh.material as THREE.MeshBasicMaterial).opacity = 0.36 * b.collectFade;
+        if (b.collectFade <= 0.001) {
+          b.group.visible = false;
+        }
+      }
+      continue;
+    }
+
+    // Gentle restoring drift toward home coordinate after ripple push
+    b.velX += (b.homeX - b.posX) * 0.32 * dt;
+    b.velZ += (b.homeZ - b.posZ) * 0.32 * dt;
+    b.velX *= damp;
+    b.velZ *= damp;
+    b.posX += b.velX * dt;
+    b.posZ += b.velZ * dt;
+
+    const bob = Math.sin(timeSec * 1.85 + b.phase) * 0.065;
+    b.group.position.set(b.posX, 0.1 + bob, b.posZ);
+    b.group.rotation.y = timeSec * 0.25 + b.phase;
+    b.group.rotation.x = Math.sin(timeSec * 1.3 + b.phase) * 0.08;
+
+    const pulse = 0.92 + 0.14 * Math.sin(timeSec * 2.4 + b.phase);
+    b.haloMesh.scale.setScalar(pulse);
+    (b.glowSprite.material as THREE.SpriteMaterial).opacity = 0.4 + 0.14 * Math.sin(timeSec * 2.8 + b.phase);
+  }
+}
+
+/**
+ * Builds the tucked-away, understated Hidden Reflection Arch Rift in the misty NW corner of Mirror Lake.
+ * At rest (revealAmount = 0): only a quiet dark-luminous water ripple & one tiny warm-amber odd jellyfish.
+ * On proximity or bubble-ripple sweep: softly unveils a translucent reflection arch fissure + rising stardust.
+ */
+export function buildHiddenMirrorRift(
+  radialGlowTex: THREE.Texture,
+  rippleRingTex: THREE.Texture,
+  position = new THREE.Vector3(-23.5, 0, -20.5)
+): HiddenRiftEntity {
+  const group = new THREE.Group();
+  group.position.copy(position);
+  // Face gently toward the center of the lake
+  group.lookAt(0, 0, 0);
+
+  // 1. Always-present understated quiet dark-luminous ripple patch (blends naturally into the indigo lake)
+  const quietGeo = new THREE.PlaneGeometry(3.2, 3.2);
+  quietGeo.rotateX(-Math.PI / 2);
+  const quietMat = new THREE.MeshBasicMaterial({
+    map: rippleRingTex,
+    color: 0x6a64b8,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+  });
+  const quietRippleMesh = new THREE.Mesh(quietGeo, quietMat);
+  quietRippleMesh.position.y = 0.025;
+  group.add(quietRippleMesh);
+
+  // 2. Always-present tiny odd-colored amber-firefly jellyfish drifting peacefully above the spot
+  const oddJellyGroup = new THREE.Group();
+  oddJellyGroup.position.set(0.35, 1.35, 0.2);
+  const jPts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const a = t * Math.PI * 0.56;
+    jPts.push(new THREE.Vector2(Math.max(0.001, Math.sin(a) * 0.34), Math.cos(a) * 0.28));
+  }
+  const oddBellMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffd27a,
+    emissive: 0xd88c3a,
+    emissiveIntensity: 0.38,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.58,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const oddJellyBell = new THREE.Mesh(new THREE.LatheGeometry(jPts, 20), oddBellMat);
+  oddJellyGroup.add(oddJellyBell);
+  const oddCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff0b8, transparent: true, opacity: 0.8 })
+  );
+  oddCore.position.y = 0.11;
+  oddJellyGroup.add(oddCore);
+  for (let t = 0; t < 4; t++) {
+    const ang = (t / 4) * Math.PI * 2;
+    const pts = [
+      new THREE.Vector3(Math.cos(ang) * 0.16, 0.02, Math.sin(ang) * 0.16),
+      new THREE.Vector3(Math.cos(ang) * 0.18, -0.32, Math.sin(ang) * 0.18),
+      new THREE.Vector3(Math.cos(ang) * 0.12, -0.68, Math.sin(ang) * 0.12),
+    ];
+    const lGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    oddJellyGroup.add(
+      new THREE.Line(
+        lGeo,
+        new THREE.LineBasicMaterial({ color: 0xffd482, transparent: true, opacity: 0.52 })
+      )
+    );
+  }
+  group.add(oddJellyGroup);
+
+  // 3. Proximity-revealed translucent Reflection Arch Fissure (opacity = 0 until player approaches / ripples)
+  const archGroup = new THREE.Group();
+  group.add(archGroup);
+
+  const archCurve = new THREE.EllipseCurve(0, 0, 1.32, 2.55, 0, Math.PI, false, 0);
+  const curvePts = archCurve.getPoints(36).map((p) => new THREE.Vector3(p.x, p.y, 0));
+  const path3 = new THREE.CatmullRomCurve3(curvePts);
+
+  const archOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xaad4ff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const archOuter = new THREE.Mesh(new THREE.TubeGeometry(path3, 36, 0.045, 10, false), archOuterMat);
+  archGroup.add(archOuter);
+
+  const archInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xffe4a0,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const archInner = new THREE.Mesh(new THREE.TubeGeometry(path3, 32, 0.02, 8, false), archInnerMat);
+  archInner.scale.set(0.92, 0.94, 1);
+  archGroup.add(archInner);
+
+  // Soft half-ellipse translucent starlight veil inside the reflection arch
+  const veilShape = new THREE.Shape();
+  veilShape.absellipse(0, 0, 1.24, 2.45, 0, Math.PI, false, 0);
+  veilShape.lineTo(-1.24, 0);
+  const veilGeo = new THREE.ShapeGeometry(veilShape, 32);
+
+  const veilMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uReveal: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vPos;
+      void main() {
+        vPos = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uReveal;
+      varying vec2 vPos;
+      void main() {
+        vec2 n = vec2(vPos.x / 1.24, vPos.y / 2.45);
+        float r = length(n);
+        float edge = smoothstep(1.0, 0.35, r);
+        float shimmer = 0.55 + 0.45 * sin(vPos.y * 4.5 - uTime * 2.0 + sin(vPos.x * 3.0));
+        vec3 colNight = vec3(0.16, 0.25, 0.52);
+        vec3 colGold  = vec3(0.98, 0.84, 0.52);
+        vec3 col = mix(colNight, colGold, smoothstep(0.0, 0.9, n.y) * 0.45 + shimmer * 0.22);
+        float alpha = edge * (0.28 + 0.22 * shimmer) * uReveal;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const veilMesh = new THREE.Mesh(veilGeo, veilMat);
+  archGroup.add(veilMesh);
+
+  // Rising stardust motes inside the revealed fissure
+  const dustCount = 28;
+  const dustPos = new Float32Array(dustCount * 3);
+  const dustBase = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    const x = (Math.random() - 0.5) * 2.1;
+    const y = Math.random() * 2.6;
+    const z = (Math.random() - 0.5) * 0.65;
+    dustBase[i * 3] = x;
+    dustBase[i * 3 + 1] = y;
+    dustBase[i * 3 + 2] = z;
+    dustPos[i * 3] = x;
+    dustPos[i * 3 + 1] = y;
+    dustPos[i * 3 + 2] = z;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({
+    size: 0.24,
+    map: radialGlowTex,
+    color: 0xffe6a6,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  archGroup.add(dustPoints);
+
+  // Invisible tap/click hit plane for entering the revealed fissure
+  const hitMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 2.8, 1.2),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitMesh.position.y = 1.3;
+  hitMesh.userData = { interactType: 'rift' };
+  group.add(hitMesh);
+
+  return {
+    group,
+    position: position.clone(),
+    quietRippleMesh,
+    oddJellyGroup,
+    oddJellyBell,
+    archGroup,
+    archOuterMat,
+    archInnerMat,
+    veilMat,
+    dustPoints,
+    dustBase,
+    dustMat,
+    hitMesh,
+    revealAmount: 0,
+  };
+}
+
+export function updateHiddenMirrorRift(
+  rift: HiddenRiftEntity,
+  targetReveal: number,
+  timeSec: number,
+  dt: number
+): void {
+  const blend = 1 - Math.exp(-3.0 * dt);
+  rift.revealAmount += (THREE.MathUtils.clamp(targetReveal, 0, 1) - rift.revealAmount) * blend;
+  const rv = rift.revealAmount;
+
+  // Quiet ripple always breathes gently; grows slightly brighter when revealed
+  const rScale = 0.94 + Math.sin(timeSec * 1.4) * 0.08 + rv * 0.22;
+  rift.quietRippleMesh.scale.setScalar(rScale);
+  (rift.quietRippleMesh.material as THREE.MeshBasicMaterial).opacity = 0.20 + rv * 0.28;
+
+  // Tiny odd amber jellyfish bobs gracefully above the quiet ripple
+  const jPulse = Math.sin(timeSec * 2.1);
+  rift.oddJellyBell.scale.set(1 + jPulse * 0.12, 1 - jPulse * 0.1, 1 + jPulse * 0.12);
+  rift.oddJellyGroup.position.set(
+    Math.sin(timeSec * 0.55) * 0.45,
+    1.28 + Math.sin(timeSec * 1.1) * 0.18 + rv * 0.55,
+    Math.cos(timeSec * 0.48) * 0.35
+  );
+
+  // Proximity-revealed arch fissure
+  rift.archGroup.visible = rv > 0.015;
+  if (rift.archGroup.visible) {
+    rift.archGroup.scale.set(0.88 + rv * 0.12, 0.72 + rv * 0.28, 1);
+    rift.archOuterMat.opacity = rv * 0.56;
+    rift.archInnerMat.opacity = rv * 0.74;
+    rift.veilMat.uniforms.uTime.value = timeSec;
+    rift.veilMat.uniforms.uReveal.value = rv;
+    rift.dustMat.opacity = rv * 0.82;
+
+    const posAttr = rift.dustPoints.geometry.attributes.position as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    const count = arr.length / 3;
+    for (let i = 0; i < count; i++) {
+      let y = arr[i * 3 + 1] + (0.42 + (i % 4) * 0.14) * dt;
+      if (y > 2.7) y = 0.06;
+      arr[i * 3] = rift.dustBase[i * 3] + Math.sin(timeSec * 1.2 + i) * 0.14;
+      arr[i * 3 + 1] = y;
+      arr[i * 3 + 2] = rift.dustBase[i * 3 + 2] + Math.cos(timeSec * 1.1 + i) * 0.12;
+    }
+    posAttr.needsUpdate = true;
   }
 }
 
@@ -805,6 +1377,8 @@ export interface LightSpiritEntity {
   haloRing: THREE.Mesh;
   auraSprite: THREE.Sprite;
   groundGlow: THREE.Mesh;
+  orbitMotes: THREE.Group[];
+  orbitMoteCount: number;
   nameSprite: THREE.Sprite;
   nameCanvas: HTMLCanvasElement;
   nameTex: THREE.CanvasTexture;
@@ -816,9 +1390,10 @@ export interface LightSpiritEntity {
 }
 
 const TRAIL_POINTS = 22;
+const MAX_ORBIT_MOTES = 5;
 
 /**
- * Creates a minimalist 3D Light-Spirit / glowing capsule avatar with soft aura & fading micro-trail.
+ * Creates a crisp 3D Light-Spirit avatar with clean contrast, restrained aura, orbiting memory motes, and sharp nametag.
  */
 export function createLightSpiritEntity(
   palette: SpiritPalette,
@@ -828,64 +1403,76 @@ export function createLightSpiritEntity(
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  // Smooth glowing minimalist capsule body
+  // Smooth glowing minimalist capsule body (crisp outline against deep dusk indigo)
   const capsuleGeo = new THREE.CapsuleGeometry(0.23, 0.52, 16, 28);
   const capsuleMat = new THREE.MeshPhysicalMaterial({
     color: palette.coreHex,
     emissive: palette.emissiveHex,
-    emissiveIntensity: 0.68,
-    roughness: 0.15,
-    metalness: 0.05,
+    emissiveIntensity: 0.46,
+    roughness: 0.2,
+    metalness: 0.06,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.96,
   });
   const capsuleMesh = new THREE.Mesh(capsuleGeo, capsuleMat);
   capsuleMesh.position.y = 0.62;
   bodyGroup.add(capsuleMesh);
 
-  // Floating luminous pearl head orb
+  // Subtle dark-indigo silhouette collar ring for extra figure clarity
+  const collarMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(0.24, 0.025, 10, 28),
+    new THREE.MeshBasicMaterial({ color: 0x1e1842, transparent: true, opacity: 0.72 })
+  );
+  collarMesh.rotation.x = Math.PI / 2;
+  collarMesh.position.y = 0.98;
+  bodyGroup.add(collarMesh);
+
+  // Floating luminous pearl head orb (softly tinted so it doesn't blow out bloom)
   const headGeo = new THREE.SphereGeometry(0.185, 24, 24);
-  const headMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xf6f8ff,
+    emissive: palette.coreHex,
+    emissiveIntensity: 0.48,
+    roughness: 0.22,
   });
   const headOrb = new THREE.Mesh(headGeo, headMat);
   headOrb.position.y = 1.24;
   bodyGroup.add(headOrb);
 
   // Delicate tilted orbital halo ring around spirit
-  const haloGeo = new THREE.TorusGeometry(0.36, 0.022, 12, 42);
+  const haloGeo = new THREE.TorusGeometry(0.35, 0.02, 12, 42);
   haloGeo.rotateX(Math.PI * 0.44);
   const haloMat = new THREE.MeshBasicMaterial({
     color: palette.haloHex,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.82,
   });
   const haloRing = new THREE.Mesh(haloGeo, haloMat);
   haloRing.position.y = 1.18;
   bodyGroup.add(haloRing);
 
-  // Soft outer radial light-halo sprite
+  // Restrained outer radial light-halo sprite (keeps silhouette sharp!)
   const auraMat = new THREE.SpriteMaterial({
     map: radialGlowTex,
     color: palette.emissiveHex,
     transparent: true,
-    opacity: 0.58,
+    opacity: 0.24,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const auraSprite = new THREE.Sprite(auraMat);
-  auraSprite.scale.set(2.35, 2.55, 1);
+  auraSprite.scale.set(1.55, 1.75, 1);
   auraSprite.position.y = 0.82;
   bodyGroup.add(auraSprite);
 
   // Mirror-surface light projection disc underneath spirit
-  const groundGeo = new THREE.PlaneGeometry(1.45, 1.45);
+  const groundGeo = new THREE.PlaneGeometry(1.35, 1.35);
   groundGeo.rotateX(-Math.PI / 2);
   const groundMat = new THREE.MeshBasicMaterial({
     map: radialGlowTex,
     color: palette.haloHex,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.34,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -893,10 +1480,36 @@ export function createLightSpiritEntity(
   groundGlow.position.y = 0.025;
   group.add(groundGlow);
 
-  // Clean smooth glassmorphism nametag sprite
+  // Up to 5 orbiting starlight motes unlocked as player collects drift-bottle memory fragments
+  const orbitMotes: THREE.Group[] = [];
+  const moteColors = [0xffe49c, 0x9cf0ff, 0xffbfe8, 0xc8b8ff, 0xfff0b8];
+  const moteCoreGeo = new THREE.SphereGeometry(0.052, 10, 10);
+  for (let i = 0; i < MAX_ORBIT_MOTES; i++) {
+    const mGroup = new THREE.Group();
+    const col = moteColors[i % moteColors.length];
+    const core = new THREE.Mesh(moteCoreGeo, new THREE.MeshBasicMaterial({ color: col }));
+    mGroup.add(core);
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: radialGlowTex,
+        color: col,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    glow.scale.set(0.42, 0.42, 1);
+    mGroup.add(glow);
+    mGroup.visible = false;
+    group.add(mGroup);
+    orbitMotes.push(mGroup);
+  }
+
+  // Crisp high-contrast glassmorphism nametag sprite
   const nameCanvas = document.createElement('canvas');
-  nameCanvas.width = 256;
-  nameCanvas.height = 56;
+  nameCanvas.width = 320;
+  nameCanvas.height = 68;
   const nameTex = new THREE.CanvasTexture(nameCanvas);
   nameTex.minFilter = THREE.LinearFilter;
   nameTex.magFilter = THREE.LinearFilter;
@@ -908,8 +1521,8 @@ export function createLightSpiritEntity(
       depthTest: false,
     })
   );
-  nameSprite.scale.set(1.85, 0.41, 1);
-  nameSprite.position.y = 1.76;
+  nameSprite.scale.set(2.05, 0.44, 1);
+  nameSprite.position.y = 1.78;
   nameSprite.renderOrder = 15;
   group.add(nameSprite);
 
@@ -929,7 +1542,7 @@ export function createLightSpiritEntity(
   const trailMat = new THREE.LineBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.72,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -949,6 +1562,8 @@ export function createLightSpiritEntity(
     haloRing,
     auraSprite,
     groundGlow,
+    orbitMotes,
+    orbitMoteCount: 0,
     nameSprite,
     nameCanvas,
     nameTex,
@@ -960,12 +1575,21 @@ export function createLightSpiritEntity(
   };
 }
 
+export function setSpiritOrbitMoteCount(entity: LightSpiritEntity, count: number): void {
+  const clamped = Math.max(0, Math.min(entity.orbitMotes.length, count));
+  entity.orbitMoteCount = clamped;
+  for (let i = 0; i < entity.orbitMotes.length; i++) {
+    entity.orbitMotes[i].visible = i < clamped;
+  }
+}
+
 export function applySpiritPalette(entity: LightSpiritEntity, palette: SpiritPalette): void {
   if (entity.palette.id === palette.id) return;
   entity.palette = palette;
   const capMat = entity.capsuleMesh.material as THREE.MeshPhysicalMaterial;
   capMat.color.setHex(palette.coreHex);
   capMat.emissive.setHex(palette.emissiveHex);
+  (entity.headOrb.material as THREE.MeshStandardMaterial).emissive.setHex(palette.coreHex);
   (entity.haloRing.material as THREE.MeshBasicMaterial).color.setHex(palette.haloHex);
   (entity.auraSprite.material as THREE.SpriteMaterial).color.setHex(palette.emissiveHex);
   (entity.groundGlow.material as THREE.MeshBasicMaterial).color.setHex(palette.haloHex);
@@ -1003,33 +1627,48 @@ export function updateSpiritVisuals(
   entity.groundGlow.position.y = surfaceY - pos.y + 0.025;
   const glowScale = Math.max(0.35, 1.0 - heightAboveSurface * 0.16);
   entity.groundGlow.scale.setScalar(glowScale);
-  (entity.groundGlow.material as THREE.MeshBasicMaterial).opacity = 0.55 * glowScale;
+  (entity.groundGlow.material as THREE.MeshBasicMaterial).opacity = 0.34 * glowScale;
 
-  // Update smooth glassmorphism nametag if changed
+  // Animate collected orbiting memory motes gently circling the avatar
+  if (entity.orbitMoteCount > 0) {
+    for (let i = 0; i < entity.orbitMoteCount; i++) {
+      const m = entity.orbitMotes[i];
+      const ang = timeSec * 1.15 + (i / entity.orbitMoteCount) * Math.PI * 2;
+      const rad = 0.68 + (i % 2) * 0.12;
+      const yOff = 0.86 + Math.sin(ang * 1.5 + i) * 0.18 + hoverBob;
+      m.position.set(Math.cos(ang) * rad, yOff, Math.sin(ang) * rad);
+    }
+  }
+
+  // Update crisp high-contrast glassmorphism nametag if changed
   const cleanName = (name || '光灵').slice(0, 14);
   if (cleanName !== entity.lastRenderedName) {
     entity.lastRenderedName = cleanName;
     const ctx = entity.nameCanvas.getContext('2d')!;
-    ctx.clearRect(0, 0, 256, 56);
-    ctx.font = '600 22px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-    const tw = Math.min(210, ctx.measureText(cleanName).width);
-    const pw = tw + 34;
-    const ph = 38;
-    const px = (256 - pw) * 0.5;
-    const py = 9;
+    ctx.clearRect(0, 0, 320, 68);
+    ctx.font = '700 26px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    const tw = Math.min(264, ctx.measureText(cleanName).width);
+    const pw = tw + 42;
+    const ph = 46;
+    const px = (320 - pw) * 0.5;
+    const py = 11;
 
-    ctx.fillStyle = 'rgba(26, 20, 48, 0.46)';
+    ctx.fillStyle = 'rgba(13, 11, 30, 0.80)';
     ctx.strokeStyle = entity.palette.auraCss;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.roundRect(px, py, pw, ph, 19);
+    ctx.roundRect(px, py, pw, ph, 23);
     ctx.fill();
     ctx.stroke();
 
+    ctx.save();
+    ctx.shadowColor = 'rgba(4, 3, 14, 0.9)';
+    ctx.shadowBlur = 4;
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cleanName, 128, py + ph * 0.52);
+    ctx.fillText(cleanName, 160, py + ph * 0.52);
+    ctx.restore();
     entity.nameTex.needsUpdate = true;
   }
 

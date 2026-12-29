@@ -4,6 +4,8 @@
  * crystal wind chimes with one-click mute and complete zero-CPU teardown when waking up.
  */
 
+import type { DreamRealmId } from './dreamTypes';
+
 const DREAM_MUTE_STORAGE_KEY = 'villa_150_dream_audio_muted';
 
 // Ethereal high-octave Lydian/Pentatonic crystal chime frequencies (Hz)
@@ -17,6 +19,29 @@ const CHIME_NOTES_HZ = [
   1174.66, // D6
   1318.51, // E6
   1567.98, // G6
+];
+
+// Pentatonic water-drop notes for glass jellyfish interaction (C5 major pentatonic)
+const JELLY_PENTATONIC_HZ = [
+  523.25, // C5
+  587.33, // D5
+  659.25, // E5
+  783.99, // G5
+  880.0,  // A5
+  1046.5, // C6
+  1174.66, // D6
+  1318.51, // E6
+];
+
+// Warm starry library celesta notes (D major pentatonic / dreamy nocturnal)
+const LIBRARY_CHIME_NOTES_HZ = [
+  440.0,  // A4
+  493.88, // B4
+  587.33, // D5
+  659.25, // E5
+  739.99, // F#5
+  880.0,  // A5
+  1174.66, // D6
 ];
 
 export class DreamAudioSynth {
@@ -34,6 +59,8 @@ export class DreamAudioSynth {
   private chimeTimer: number | null = null;
   private active = false;
   private muted = false;
+  private realmMood: DreamRealmId = 'mirror_lake';
+  private jellyNoteCursor = 0;
 
   constructor() {
     try {
@@ -238,14 +265,15 @@ export class DreamAudioSynth {
     this.chimeTimer = window.setTimeout(() => {
       if (!this.active) return;
       if (!this.muted) {
-        const f1 = CHIME_NOTES_HZ[Math.floor(Math.random() * CHIME_NOTES_HZ.length)];
-        this.playCrystalChime(f1, 0.055 + Math.random() * 0.025);
+        const pool = this.realmMood === 'starry_library' ? LIBRARY_CHIME_NOTES_HZ : CHIME_NOTES_HZ;
+        const f1 = pool[Math.floor(Math.random() * pool.length)];
+        this.playCrystalChime(f1, 0.052 + Math.random() * 0.022);
         // 35% chance of a gentle companion harmonic chime 220ms later
         if (Math.random() < 0.38) {
-          const f2 = CHIME_NOTES_HZ[Math.floor(Math.random() * CHIME_NOTES_HZ.length)];
+          const f2 = pool[Math.floor(Math.random() * pool.length)];
           window.setTimeout(() => {
             if (this.active && !this.muted) {
-              this.playCrystalChime(f2, 0.042);
+              this.playCrystalChime(f2, 0.038);
             }
           }, 210 + Math.random() * 140);
         }
@@ -376,6 +404,162 @@ export class DreamAudioSynth {
     if (isLanding && this.delayNode) g.connect(this.delayNode);
     osc.start(t0);
     osc.stop(t0 + 0.6);
+  }
+
+  /**
+   * Shifts harmonic pad subtly between Mirror Lake (Fmaj9) and Starry Floating Library (Dmaj9).
+   */
+  public setRealmMood(realm: DreamRealmId): void {
+    this.realmMood = realm;
+    if (!this.ctx || !this.active || this.padOscs.length === 0) return;
+    const now = this.ctx.currentTime;
+    const targetFreqs =
+      realm === 'starry_library'
+        ? [146.83, 220.0, 293.66, 369.99, 440.0] // Warm Dmaj9 nocturnal pad
+        : [174.61, 261.63, 329.63, 392.0, 440.0]; // Airy Fmaj9 mirror-lake pad
+    this.padOscs.forEach((osc, i) => {
+      const f = targetFreqs[i] ?? targetFreqs[0];
+      osc.frequency.cancelScheduledValues(now);
+      osc.frequency.setTargetAtTime(f, now, 0.85);
+    });
+  }
+
+  /**
+   * Ethereal pentatonic water-drop note when touching or tapping a glass jellyfish.
+   */
+  public playJellyfishDroplet(preferredIndex?: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const idx =
+      preferredIndex !== undefined
+        ? Math.abs(preferredIndex) % JELLY_PENTATONIC_HZ.length
+        : this.jellyNoteCursor++ % JELLY_PENTATONIC_HZ.length;
+    const freq = JELLY_PENTATONIC_HZ[idx];
+    const t0 = ctx.currentTime;
+
+    // Liquid upward pitch-scoop droplet body
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * 0.84, t0);
+    osc.frequency.exponentialRampToValueAtTime(freq, t0 + 0.048);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.015, t0 + 0.36);
+
+    // Delicate glassy octave overtone
+    const overtone = ctx.createOscillator();
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(freq * 2.0, t0);
+
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, t0);
+    g1.gain.linearRampToValueAtTime(0.085, t0 + 0.014);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.45);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, t0);
+    g2.gain.linearRampToValueAtTime(0.024, t0 + 0.012);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.52);
+
+    osc.connect(g1);
+    overtone.connect(g2);
+    g1.connect(this.masterGain);
+    g2.connect(this.masterGain);
+    if (this.delayNode) {
+      g1.connect(this.delayNode);
+    }
+
+    osc.start(t0);
+    overtone.start(t0);
+    osc.stop(t0 + 1.55);
+    overtone.stop(t0 + 0.58);
+  }
+
+  /**
+   * Warm 3-note celestial chime when collecting a drift bottle / memory fragment.
+   */
+  public playFragmentCollect(): void {
+    if (this.muted) return;
+    const chord = [587.33, 880.0, 1174.66];
+    chord.forEach((hz, i) => {
+      this.playCrystalChime(hz, 0.062 - i * 0.008, i * 0.095);
+    });
+  }
+
+  /**
+   * Shimmering mirror-ripple & rainbow bubble cast sound.
+   */
+  public playBubbleRippleSkill(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const t0 = ctx.currentTime;
+
+    // Soft resonant water-ring swell
+    const swell = ctx.createOscillator();
+    swell.type = 'sine';
+    swell.frequency.setValueAtTime(293.66, t0);
+    swell.frequency.exponentialRampToValueAtTime(587.33, t0 + 0.42);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, t0);
+    sg.gain.linearRampToValueAtTime(0.068, t0 + 0.04);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.85);
+    swell.connect(sg);
+    sg.connect(this.masterGain);
+    if (this.delayNode) sg.connect(this.delayNode);
+    swell.start(t0);
+    swell.stop(t0 + 0.9);
+
+    // 3 quick playful iridescent bubble pops
+    const pops = [659.25, 880.0, 1046.5];
+    pops.forEach((hz, idx) => {
+      const pt = t0 + 0.07 + idx * 0.085;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(hz * 0.78, pt);
+      o.frequency.exponentialRampToValueAtTime(hz * 1.28, pt + 0.065);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, pt);
+      g.gain.linearRampToValueAtTime(0.042, pt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, pt + 0.24);
+      o.connect(g);
+      g.connect(this.masterGain!);
+      if (this.delayNode) g.connect(this.delayNode);
+      o.start(pt);
+      o.stop(pt + 0.28);
+    });
+  }
+
+  /**
+   * Soft ethereal resonance chord when the hidden reflection arch rift reveals itself.
+   */
+  public playRiftResonance(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted) return;
+    const t0 = ctx.currentTime;
+    const freqs = [220.0, 329.63, 493.88, 659.25];
+    freqs.forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = i < 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(hz, t0 + i * 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0 + i * 0.08);
+      g.gain.linearRampToValueAtTime(0.036, t0 + i * 0.08 + 0.24);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.08 + 2.4);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      if (this.delayNode) g.connect(this.delayNode);
+      osc.start(t0 + i * 0.08);
+      osc.stop(t0 + i * 0.08 + 2.5);
+    });
+  }
+
+  /**
+   * Dreamy cross-realm shimmer when stepping through the reflection fissure into another dream.
+   */
+  public playRealmTransition(): void {
+    if (this.muted) return;
+    const notes = [440.0, 587.33, 739.99, 880.0, 1174.66];
+    notes.forEach((hz, i) => {
+      this.playCrystalChime(hz, 0.048 - i * 0.004, i * 0.12);
+    });
   }
 
   /**

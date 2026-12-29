@@ -1,5 +1,7 @@
 import type { CharacterId } from '../types';
 
+export type DreamRealmId = 'mirror_lake' | 'starry_library';
+
 export type DreamEventPacket =
   | {
       kind: 'invite';
@@ -36,6 +38,30 @@ export type DreamEventPacket =
       x: number;
       y: number;
       z: number;
+      realm?: DreamRealmId;
+    }
+  | {
+      kind: 'ripple_pulse';
+      id: string;
+      fromId: string;
+      fromName: string;
+      x: number;
+      y: number;
+      z: number;
+      tintHex: number;
+      realm?: DreamRealmId;
+    }
+  | {
+      kind: 'jellyfish_bounce';
+      index: number;
+      fromId: string;
+    }
+  | {
+      kind: 'realm_shift';
+      fromId: string;
+      fromName: string;
+      toRealm: DreamRealmId;
+      discovered: boolean;
     };
 
 export interface DreamStatePacket {
@@ -47,5 +73,6 @@ export interface DreamStatePacket {
   jumping: boolean;
   outfit: CharacterId;
   name: string;
+  realm?: DreamRealmId;
   t: number;
 }

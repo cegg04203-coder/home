@@ -16258,9 +16258,10 @@ body.dream-mode-active #villa-3d-container {
   z-index: 60;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   user-select: none;
-  background: #dcc9f2;
+  background: #1b1636;
 }
 
 .dream-world-root.hidden {
@@ -16339,6 +16340,30 @@ body.dream-mode-active #villa-3d-container {
   color: rgba(236, 228, 255, 0.9);
 }
 
+.dream-title-subrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dream-fragment-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 224, 152, 0.18);
+  border: 1px solid rgba(255, 228, 162, 0.52);
+  color: #fff2c4 !important;
+  font-size: 10.5px !important;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.dream-fragment-pill.hidden {
+  display: none !important;
+}
+
 .dream-top-actions {
   pointer-events: auto;
   display: flex;
@@ -16407,20 +16432,20 @@ body.dream-mode-active #villa-3d-container {
   display: none !important;
 }
 
-/* 梦境左下角半透明虚拟摇杆 */
+/* 梦境左下角半透明虚拟摇杆（抬高底部安全边距，避免被手机浏览器底栏遮挡） */
 .dream-joy-zone {
   pointer-events: auto;
   position: absolute;
   left: 24px;
-  bottom: max(26px, env(safe-area-inset-bottom));
+  bottom: calc(max(28px, env(safe-area-inset-bottom, 0px)) + 20px);
   width: 112px;
   height: 112px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.22), rgba(176, 152, 236, 0.16));
-  border: 1.5px solid rgba(255, 255, 255, 0.48);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18), rgba(132, 114, 212, 0.22));
+  border: 1.5px solid rgba(226, 218, 255, 0.48);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 8px 26px rgba(48, 28, 92, 0.18), inset 0 0 18px rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 26px rgba(14, 8, 36, 0.38), inset 0 0 18px rgba(206, 224, 255, 0.18);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -16431,54 +16456,62 @@ body.dream-mode-active #villa-3d-container {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #ffffff, rgba(210, 236, 255, 0.88));
+  background: radial-gradient(circle at 35% 35%, #ffffff, rgba(196, 226, 255, 0.88));
   border: 1.5px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 4px 14px rgba(62, 40, 114, 0.28), 0 0 16px rgba(176, 236, 255, 0.7);
+  box-shadow: 0 4px 14px rgba(18, 12, 48, 0.42), 0 0 14px rgba(164, 228, 255, 0.6);
   pointer-events: none;
 }
 
-/* 梦境右下角：放飞气泡 & 大尺寸低重力跳跃按钮 */
+/* 梦境右下角：许愿小胶囊 + 泡泡涟漪技能按钮 + 低重力轻跃按钮（抬高底部安全距） */
 .dream-bottom-right {
   pointer-events: auto;
   position: absolute;
   right: 24px;
-  bottom: max(26px, env(safe-area-inset-bottom));
+  bottom: calc(max(28px, env(safe-area-inset-bottom, 0px)) + 20px);
   display: flex;
+  flex-direction: column;
   align-items: flex-end;
-  gap: 14px;
+  gap: 10px;
 }
 
-.dream-wish-trigger-btn {
-  padding: 11px 18px;
+.dream-action-pair {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.dream-wish-mini-btn {
+  padding: 7px 14px;
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 255, 255, 0.72);
-  background: linear-gradient(135deg, rgba(162, 132, 246, 0.72), rgba(242, 156, 214, 0.72));
-  color: #ffffff;
+  border: 1px solid rgba(232, 216, 255, 0.56);
+  background: rgba(34, 24, 72, 0.52);
+  color: #f6eeff;
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(84, 52, 148, 0.32), 0 0 18px rgba(242, 174, 232, 0.45);
-  transition: transform 0.16s ease;
+  box-shadow: 0 6px 18px rgba(14, 8, 36, 0.34);
+  transition: transform 0.15s ease, background 0.2s ease;
 }
 
-.dream-wish-trigger-btn:hover {
-  transform: translateY(-2px) scale(1.03);
+.dream-wish-mini-btn:hover {
+  background: rgba(58, 42, 114, 0.68);
+  transform: translateY(-1px);
 }
 
-.dream-wish-trigger-btn:active {
-  transform: scale(0.96);
+.dream-wish-mini-btn:active {
+  transform: scale(0.95);
 }
 
-.dream-jump-btn {
+.dream-bubble-skill-btn {
   width: 78px;
   height: 78px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  background: radial-gradient(circle at 35% 30%, rgba(196, 246, 255, 0.88), rgba(142, 174, 255, 0.72));
-  color: #282054;
+  border: 2px solid rgba(232, 244, 255, 0.85);
+  background: radial-gradient(circle at 32% 28%, rgba(168, 232, 255, 0.88), rgba(164, 128, 244, 0.78) 62%, rgba(236, 152, 218, 0.78));
+  color: #1c1540;
   font-family: inherit;
   display: flex;
   flex-direction: column;
@@ -16489,9 +16522,47 @@ body.dream-mode-active #villa-3d-container {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow:
-    0 10px 28px rgba(56, 42, 118, 0.32),
-    0 0 24px rgba(154, 236, 255, 0.65),
-    inset 0 2px 4px rgba(255, 255, 255, 0.8);
+    0 10px 26px rgba(18, 12, 48, 0.44),
+    0 0 22px rgba(166, 224, 255, 0.52),
+    inset 0 2px 5px rgba(255, 255, 255, 0.82);
+  touch-action: manipulation;
+  transition: transform 0.14s ease, box-shadow 0.2s ease;
+}
+
+.dream-bubble-skill-btn:active {
+  transform: scale(0.91);
+}
+
+.dream-skill-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.dream-skill-text {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.dream-jump-btn {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 2px solid rgba(238, 244, 255, 0.78);
+  background: radial-gradient(circle at 35% 30%, rgba(196, 236, 255, 0.84), rgba(112, 146, 232, 0.72));
+  color: #1c1642;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 10px 26px rgba(18, 12, 48, 0.42),
+    0 0 18px rgba(140, 212, 255, 0.48),
+    inset 0 2px 4px rgba(255, 255, 255, 0.76);
   touch-action: manipulation;
   transition: transform 0.14s ease;
 }
@@ -16501,28 +16572,186 @@ body.dream-mode-active #villa-3d-container {
 }
 
 .dream-jump-icon {
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1;
 }
 
 .dream-jump-text {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
 }
 
 .dream-pc-hint {
   position: absolute;
-  bottom: 14px;
+  bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 14px;
   border-radius: 999px;
-  background: rgba(32, 22, 64, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  color: rgba(255, 255, 255, 0.9);
+  background: rgba(18, 14, 42, 0.46);
+  border: 1px solid rgba(220, 212, 255, 0.28);
+  color: rgba(242, 238, 255, 0.88);
   font-size: 11.5px;
   backdrop-filter: blur(8px);
   white-space: nowrap;
+}
+
+/* 隐蔽缝隙渐进显现时的极淡诗意提示 */
+.dream-rift-whisper {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(96px, env(safe-area-inset-bottom, 0px)) + 54px);
+  transform: translateX(-50%);
+  z-index: 16;
+  padding: 8px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 232, 176, 0.36);
+  background: rgba(18, 16, 44, 0.46);
+  color: rgba(255, 245, 218, 0.92);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 24px rgba(10, 8, 28, 0.36), 0 0 18px rgba(255, 224, 152, 0.2);
+  animation: dreamWhisperBreath 3.2s ease-in-out infinite;
+  white-space: nowrap;
+  max-width: 88vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dream-rift-whisper.hidden {
+  display: none !important;
+}
+
+@keyframes dreamWhisperBreath {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translateX(-50%) translateY(0px);
+  }
+  50% {
+    opacity: 0.98;
+    transform: translateX(-50%) translateY(-3px);
+  }
+}
+
+/* 伙伴发现隐藏光缝时的极轻轻柔微光提示 */
+.dream-partner-whisper {
+  position: absolute;
+  top: calc(max(72px, env(safe-area-inset-top, 0px)) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 234, 178, 0.42);
+  background: linear-gradient(135deg, rgba(24, 20, 56, 0.68), rgba(44, 34, 86, 0.64));
+  color: #fff6dc;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 26px rgba(10, 8, 28, 0.42), 0 0 22px rgba(255, 224, 152, 0.26);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 90vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dream-partner-whisper.hidden {
+  display: none !important;
+}
+
+/* 漂流瓶双语治愈梦境碎片卡片 */
+.dream-fragment-card {
+  position: absolute;
+  top: calc(max(76px, env(safe-area-inset-top, 0px)) + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(88vw, 390px);
+  padding: 15px 18px 13px;
+  border-radius: 20px;
+  background: linear-gradient(155deg, rgba(24, 20, 56, 0.84), rgba(48, 36, 92, 0.8));
+  border: 1px solid rgba(255, 232, 184, 0.52);
+  color: #fff9f2;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 14px 36px rgba(10, 6, 30, 0.5), 0 0 24px rgba(186, 168, 255, 0.24);
+}
+
+.dream-fragment-card.hidden {
+  display: none !important;
+}
+
+.dream-fragment-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dream-fragment-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffe8b0;
+  letter-spacing: 0.4px;
+}
+
+.dream-fragment-count {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 228, 162, 0.2);
+  border: 1px solid rgba(255, 228, 162, 0.46);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff2c4;
+}
+
+.dream-fragment-zh {
+  margin: 0 0 6px 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.dream-fragment-id {
+  margin: 0 0 8px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(226, 224, 255, 0.86);
+  font-style: italic;
+}
+
+.dream-fragment-hint {
+  display: block;
+  text-align: right;
+  font-size: 10.5px;
+  color: rgba(224, 214, 255, 0.68);
+}
+
+/* 跨梦境平滑星夜淡入淡出转场 */
+.dream-realm-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(44, 36, 88, 0.94), rgba(10, 12, 32, 0.99));
+  transition: opacity 0.44s ease;
+}
+
+.dream-realm-fade.visible {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* 5. 许愿气泡输入毛玻璃浮层 */
@@ -16653,7 +16882,7 @@ body.dream-mode-active #villa-3d-container {
   }
   .dream-joy-zone {
     left: 16px;
-    bottom: max(18px, env(safe-area-inset-bottom));
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 56px);
     width: 98px;
     height: 98px;
   }
@@ -16663,12 +16892,23 @@ body.dream-mode-active #villa-3d-container {
   }
   .dream-bottom-right {
     right: 16px;
-    bottom: max(18px, env(safe-area-inset-bottom));
-    gap: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 56px);
+    gap: 8px;
+  }
+  .dream-action-pair {
+    gap: 9px;
+  }
+  .dream-bubble-skill-btn {
+    width: 68px;
+    height: 68px;
   }
   .dream-jump-btn {
-    width: 70px;
-    height: 70px;
+    width: 64px;
+    height: 64px;
+  }
+  .dream-rift-whisper {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 174px);
+    font-size: 12px;
   }
   .dream-pc-hint {
     display: none;
