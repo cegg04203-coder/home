@@ -74,7 +74,9 @@ export interface FireflyStationRealm {
   trainBell: TrainBellEntity;
   starryTrain: StarryTrainEntity;
   returnRift: ReturnRiftEntity;
+  meadowRift: ReturnRiftEntity;
   spawnPos: THREE.Vector3;
+  returnFromMeadowPos: THREE.Vector3;
   maxRadius: number;
   backgroundHex: number;
   fogHex: number;
@@ -650,6 +652,17 @@ export function buildFireflyStationRealm(
   const returnRift = buildQuietPuddleReturnRift(radialGlowTex, rippleRingTex, returnPos, walnutMat, ironMat);
   group.add(returnRift.group);
 
+  // 11. Hidden Forward Meadow Rift tucked behind a weathered trackside sign beside the distant eastern rails
+  const meadowPos = new THREE.Vector3(13.8, 0, -6.45);
+  const meadowRift = buildTracksideMeadowRift(
+    radialGlowTex,
+    rippleRingTex,
+    meadowPos,
+    walnutMat,
+    ironMat
+  );
+  group.add(meadowRift.group);
+
   // Clean rectangular platform height resolver
   const getSupportY = (x: number, z: number, prevY: number): number => {
     if (
@@ -676,7 +689,9 @@ export function buildFireflyStationRealm(
     trainBell,
     starryTrain,
     returnRift,
+    meadowRift,
     spawnPos: new THREE.Vector3(0, DECK_TOP_Y, 1.35),
+    returnFromMeadowPos: new THREE.Vector3(9.6, DECK_TOP_Y, -1.15),
     maxRadius: 24,
     backgroundHex: 0x0a1024,
     fogHex: 0x0e1530,
@@ -971,6 +986,172 @@ function buildQuietPuddleReturnRift(
   };
 }
 
+function buildTracksideMeadowRift(
+  radialGlowTex: THREE.Texture,
+  rippleRingTex: THREE.Texture,
+  position: THREE.Vector3,
+  walnutMat: THREE.Material,
+  ironMat: THREE.Material
+): ReturnRiftEntity {
+  const group = new THREE.Group();
+  group.position.copy(position);
+  // Face gently back toward the eastern station platform & foreground rails
+  group.lookAt(5.5, 0.28, -2.2);
+
+  // Weathered old wooden railway milepost/station sign shielding the subtle rift from afar
+  const signPost = new THREE.Group();
+  signPost.position.set(-0.22, 0, 0.72);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.054, 1.88, 8), ironMat);
+  post.position.y = 0.94;
+  const oldBoard = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.48, 0.06), walnutMat);
+  oldBoard.position.y = 1.62;
+  oldBoard.rotation.z = 0.07;
+  oldBoard.rotation.y = 0.14;
+  signPost.add(post, oldBoard);
+  group.add(signPost);
+
+  // Subtle warm spring-gold water reflection pool behind the weathered sign
+  const puddleGeo = new THREE.CircleGeometry(1.25, 26);
+  puddleGeo.rotateX(-Math.PI / 2);
+  const puddleMat = new THREE.MeshBasicMaterial({
+    color: 0x4b6a64,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+  });
+  const puddleMesh = new THREE.Mesh(puddleGeo, puddleMat);
+  puddleMesh.position.y = 0.016;
+  group.add(puddleMesh);
+
+  const ringGeo = new THREE.PlaneGeometry(2.5, 2.5);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMesh = new THREE.Mesh(
+    ringGeo,
+    new THREE.MeshBasicMaterial({
+      map: rippleRingTex,
+      color: 0xffe48e,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  ringMesh.position.y = 0.025;
+  group.add(ringMesh);
+
+  // Proximity-revealed gossamer spring-lake hairline fissure (completely invisible at rest!)
+  const archCurve = new THREE.EllipseCurve(0, 0, 0.98, 2.12, 0, Math.PI, false, 0);
+  const pts = archCurve.getPoints(30).map((p) => new THREE.Vector3(p.x, p.y, 0));
+  const path3 = new THREE.CatmullRomCurve3(pts);
+
+  const archOuterMat = new THREE.MeshBasicMaterial({
+    color: 0x8ec8f6,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(path3, 30, 0.032, 8, false), archOuterMat));
+
+  const archInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xffe27a,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const inner = new THREE.Mesh(new THREE.TubeGeometry(path3, 26, 0.016, 8, false), archInnerMat);
+  inner.scale.set(0.92, 0.94, 1);
+  group.add(inner);
+
+  const veilShape = new THREE.Shape();
+  veilShape.absellipse(0, 0, 0.92, 2.04, 0, Math.PI, false, 0);
+  veilShape.lineTo(-0.92, 0);
+  const veilMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uReveal: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vPos;
+      void main() {
+        vPos = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uReveal;
+      varying vec2 vPos;
+      void main() {
+        vec2 n = vec2(vPos.x / 0.92, vPos.y / 2.04);
+        float edge = smoothstep(1.0, 0.30, length(n));
+        float wave = 0.55 + 0.45 * sin(vPos.y * 4.5 - uTime * 2.1);
+        vec3 lakeSky = vec3(0.36, 0.72, 0.88);
+        vec3 daffGold = vec3(1.0, 0.88, 0.44);
+        vec3 col = mix(lakeSky, daffGold, wave * 0.52);
+        gl_FragColor = vec4(col, edge * (0.22 + 0.20 * wave) * uReveal);
+      }
+    `,
+  });
+  group.add(new THREE.Mesh(new THREE.ShapeGeometry(veilShape, 26), veilMat));
+
+  const dustCount = 22;
+  const dustPos = new Float32Array(dustCount * 3);
+  const dustBase = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    const x = (Math.random() - 0.5) * 1.55;
+    const y = Math.random() * 2.0;
+    const z = (Math.random() - 0.5) * 0.45;
+    dustBase[i * 3] = x;
+    dustBase[i * 3 + 1] = y;
+    dustBase[i * 3 + 2] = z;
+    dustPos[i * 3] = x;
+    dustPos[i * 3 + 1] = y;
+    dustPos[i * 3 + 2] = z;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({
+    size: 0.19,
+    map: radialGlowTex,
+    color: 0xffe88c,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  group.add(dustPoints);
+
+  const hitMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 2.4, 1.4),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitMesh.position.y = 1.15;
+  hitMesh.userData = { interactType: 'meadow_rift' };
+  group.add(hitMesh);
+
+  return {
+    group,
+    position: position.clone(),
+    archOuterMat,
+    archInnerMat,
+    veilMat,
+    puddleMat,
+    ringMesh,
+    dustPoints,
+    dustBase,
+    dustMat,
+    hitMesh,
+    revealAmount: 0,
+  };
+}
+
 export function triggerStarryTrainPass(realm: FireflyStationRealm): boolean {
   const tr = realm.starryTrain;
   if (tr.active) return false;
@@ -995,7 +1176,14 @@ export function updateFireflyStationRealm(
   timeSec: number,
   dt: number,
   onAutoTrainLaunch: () => void
-): { returnRiftDist: number; returnRiftReveal: number; nearBench: boolean; nearTrainBell: boolean } {
+): {
+  returnRiftDist: number;
+  returnRiftReveal: number;
+  meadowRiftDist: number;
+  meadowRiftReveal: number;
+  nearBench: boolean;
+  nearTrainBell: boolean;
+} {
   realm.skyUniforms.uTime.value = timeSec;
   realm.waterUniforms.uTime.value = timeSec;
 
@@ -1109,6 +1297,37 @@ export function updateFireflyStationRealm(
     dAttr.needsUpdate = true;
   }
 
+  // 6b. Trackside forward meadow rift proximity reveal (behind old eastern track sign)
+  const mr = realm.meadowRift;
+  const meadowDist = Math.hypot(playerPos.x - mr.position.x, playerPos.z - mr.position.z);
+  const targetMeadowReveal =
+    meadowDist < 7.0 ? THREE.MathUtils.clamp((7.0 - meadowDist) / 3.6, 0, 1) : 0;
+  mr.revealAmount += (targetMeadowReveal - mr.revealAmount) * (1 - Math.exp(-3.4 * dt));
+  const mrv = mr.revealAmount;
+
+  mr.puddleMat.opacity = 0.16 + mrv * 0.30;
+  mr.ringMesh.scale.setScalar(0.90 + Math.sin(timeSec * 1.45 + 1.2) * 0.06 + mrv * 0.20);
+  (mr.ringMesh.material as THREE.MeshBasicMaterial).opacity = 0.13 + mrv * 0.34;
+  mr.archOuterMat.opacity = mrv * 0.56;
+  mr.archInnerMat.opacity = mrv * 0.76;
+  mr.veilMat.uniforms.uTime.value = timeSec;
+  mr.veilMat.uniforms.uReveal.value = mrv;
+  mr.dustMat.opacity = mrv * 0.80;
+
+  if (mrv > 0.02) {
+    const mdAttr = mr.dustPoints.geometry.attributes.position as THREE.BufferAttribute;
+    const mdArr = mdAttr.array as Float32Array;
+    const mdCount = mdArr.length / 3;
+    for (let i = 0; i < mdCount; i++) {
+      let y = mdArr[i * 3 + 1] + (0.34 + (i % 3) * 0.13) * dt;
+      if (y > 2.05) y = 0.05;
+      mdArr[i * 3] = mr.dustBase[i * 3] + Math.sin(timeSec * 1.15 + i) * 0.1;
+      mdArr[i * 3 + 1] = y;
+      mdArr[i * 3 + 2] = mr.dustBase[i * 3 + 2] + Math.cos(timeSec * 1.05 + i) * 0.09;
+    }
+    mdAttr.needsUpdate = true;
+  }
+
   const benchDist = Math.hypot(
     playerPos.x - realm.bench.position.x,
     playerPos.z - realm.bench.position.z
@@ -1121,6 +1340,8 @@ export function updateFireflyStationRealm(
   return {
     returnRiftDist: returnDist,
     returnRiftReveal: rv,
+    meadowRiftDist: meadowDist,
+    meadowRiftReveal: mrv,
     nearBench: benchDist < 2.65,
     nearTrainBell: bellDist < 2.55,
   };

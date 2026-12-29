@@ -16410,6 +16410,63 @@ body.dream-mode-active #villa-3d-container {
   box-shadow: 0 6px 20px rgba(255, 184, 172, 0.42);
 }
 
+/* 第三梦境（湖湾水仙花海）轻巧天时与视角胶囊组 */
+.dream-bay-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 18px 0 18px;
+  pointer-events: none;
+}
+
+.dream-bay-controls.hidden {
+  display: none !important;
+}
+
+.dream-bay-seg {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(18, 28, 40, 0.46);
+  border: 1px solid rgba(250, 242, 212, 0.36);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 20px rgba(10, 20, 32, 0.24);
+}
+
+.dream-bay-seg-btn {
+  appearance: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(250, 247, 238, 0.88);
+  font-family: inherit;
+  font-size: 11.8px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dream-bay-seg-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.dream-bay-seg-btn.active {
+  border-color: rgba(248, 216, 112, 0.88);
+  background: linear-gradient(135deg, rgba(196, 146, 36, 0.86), rgba(120, 96, 30, 0.88));
+  color: #fffef6;
+  box-shadow: 0 0 14px rgba(246, 208, 92, 0.34);
+}
+
 .dream-restore-hud-btn {
   position: absolute;
   top: max(14px, env(safe-area-inset-top));
@@ -16787,6 +16844,15 @@ body.dream-mode-active #villa-3d-container {
   pointer-events: auto;
 }
 
+.dream-realm-fade.spring-mist {
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(154, 198, 224, 0.96) 0%,
+    rgba(78, 126, 158, 0.98) 58%,
+    rgba(36, 66, 92, 0.99) 100%
+  );
+}
+
 /* 5. 许愿气泡输入毛玻璃浮层 */
 .dream-wish-popover {
   position: absolute;
@@ -16912,6 +16978,14 @@ body.dream-mode-active #villa-3d-container {
   .dream-pill-btn {
     padding: 7px 11px;
     font-size: 11.5px;
+  }
+  .dream-bay-controls {
+    padding: 6px 12px 0 12px;
+    gap: 6px;
+  }
+  .dream-bay-seg-btn {
+    padding: 4px 9px;
+    font-size: 11px;
   }
   .dream-joy-zone {
     left: 16px;

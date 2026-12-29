@@ -49,6 +49,7 @@ export class DreamAudioSynth {
   private masterGain: GainNode | null = null;
   private lakeBus: GainNode | null = null;
   private stationBus: GainNode | null = null;
+  private daffodilBus: GainNode | null = null;
   private trainTrackGain: GainNode | null = null;
   private delayNode: DelayNode | null = null;
   private delayFeedback: GainNode | null = null;
@@ -56,6 +57,8 @@ export class DreamAudioSynth {
 
   private noiseSource: AudioBufferSourceNode | null = null;
   private breezeLfo: OscillatorNode | null = null;
+  private daffodilBreezeLfo: OscillatorNode | null = null;
+  private daffodilLapLfo: OscillatorNode | null = null;
   private padOscs: OscillatorNode[] = [];
   private padLfo: OscillatorNode | null = null;
   private stationPadOscs: OscillatorNode[] = [];
@@ -63,6 +66,7 @@ export class DreamAudioSynth {
   private chimeTimer: number | null = null;
   private cricketTimer: number | null = null;
   private trainBeatTimer: number | null = null;
+  private birdTimer: number | null = null;
   private active = false;
   private muted = false;
   private realmMood: DreamRealmId = 'mirror_lake';
@@ -97,7 +101,11 @@ export class DreamAudioSynth {
   public toggleMuted(): boolean {
     this.setMuted(!this.muted);
     if (!this.muted && this.active) {
-      this.playCrystalChime(783.99, 0.065);
+      if (this.realmMood === 'daffodil_bay') {
+        this.playWoodlandBirdChirp();
+      } else {
+        this.playCrystalChime(783.99, 0.065);
+      }
     }
     return this.muted;
   }
@@ -117,7 +125,7 @@ export class DreamAudioSynth {
       this.masterGain.gain.value = 0;
       this.masterGain.connect(this.ctx.destination);
 
-      // Dual ambient crossfade buses: Mirror Lake vs Firefly Starry Station
+      // Triple ambient crossfade buses: Mirror Lake vs Firefly Starry Station vs Lake District Daffodil Bay
       this.lakeBus = this.ctx.createGain();
       this.lakeBus.gain.value = this.realmMood === 'mirror_lake' ? 1 : 0.0001;
       this.lakeBus.connect(this.masterGain);
@@ -125,6 +133,10 @@ export class DreamAudioSynth {
       this.stationBus = this.ctx.createGain();
       this.stationBus.gain.value = this.realmMood === 'starry_library' ? 1 : 0.0001;
       this.stationBus.connect(this.masterGain);
+
+      this.daffodilBus = this.ctx.createGain();
+      this.daffodilBus.gain.value = this.realmMood === 'daffodil_bay' ? 1 : 0.0001;
+      this.daffodilBus.connect(this.masterGain);
 
       this.trainTrackGain = this.ctx.createGain();
       this.trainTrackGain.gain.value = 0.20;
@@ -225,6 +237,7 @@ export class DreamAudioSynth {
 
     const lakeTarget = this.lakeBus ?? this.masterGain;
     const stationTarget = this.stationBus ?? this.masterGain;
+    const daffodilTarget = this.daffodilBus ?? this.masterGain;
 
     noiseSrc.connect(lp);
     lp.connect(noiseGain);
@@ -306,10 +319,54 @@ export class DreamAudioSynth {
     stBreezeLp.connect(stBreezeGain);
     stBreezeGain.connect(stationTarget);
 
-    // 3. Periodic Wind Chimes + Night Crickets + Distant Train Track Cadence
+    // 2c. Lake District Daffodil Bay Soundscape: Spring Meadow Breeze + Gentle Shore Lapping Waves
+    const dfBreezeBp = ctx.createBiquadFilter();
+    dfBreezeBp.type = 'bandpass';
+    dfBreezeBp.frequency.value = 540;
+    dfBreezeBp.Q.value = 1.35;
+    const dfBreezeGain = ctx.createGain();
+    dfBreezeGain.gain.value = 0.24;
+
+    const dfBreezeLfo = ctx.createOscillator();
+    dfBreezeLfo.type = 'sine';
+    dfBreezeLfo.frequency.value = 0.11;
+    const dfBreezeLfoDepth = ctx.createGain();
+    dfBreezeLfoDepth.gain.value = 190;
+    dfBreezeLfo.connect(dfBreezeLfoDepth);
+    dfBreezeLfoDepth.connect(dfBreezeBp.frequency);
+
+    noiseSrc.connect(dfBreezeBp);
+    dfBreezeBp.connect(dfBreezeGain);
+    dfBreezeGain.connect(daffodilTarget);
+    dfBreezeLfo.start(now);
+    this.daffodilBreezeLfo = dfBreezeLfo;
+
+    const dfLapLp = ctx.createBiquadFilter();
+    dfLapLp.type = 'lowpass';
+    dfLapLp.frequency.value = 340;
+    dfLapLp.Q.value = 0.7;
+    const dfLapGain = ctx.createGain();
+    dfLapGain.gain.value = 0.18;
+
+    const dfLapLfo = ctx.createOscillator();
+    dfLapLfo.type = 'sine';
+    dfLapLfo.frequency.value = 0.17;
+    const dfLapLfoGain = ctx.createGain();
+    dfLapLfoGain.gain.value = 0.088;
+    dfLapLfo.connect(dfLapLfoGain);
+    dfLapLfoGain.connect(dfLapGain.gain);
+
+    noiseSrc.connect(dfLapLp);
+    dfLapLp.connect(dfLapGain);
+    dfLapGain.connect(daffodilTarget);
+    dfLapLfo.start(now);
+    this.daffodilLapLfo = dfLapLfo;
+
+    // 3. Periodic Wind Chimes + Night Crickets + Distant Train Track Cadence + Woodland Birdsong
     this.scheduleNextChime(1400);
     this.scheduleNextCricket(1800);
     this.scheduleNextTrainBeat(900);
+    this.scheduleNextWoodlandBird(2200);
   }
 
   private scheduleNextChime(delayMs?: number): void {
@@ -320,7 +377,7 @@ export class DreamAudioSynth {
     const wait = delayMs ?? 2300 + Math.random() * 3100;
     this.chimeTimer = window.setTimeout(() => {
       if (!this.active) return;
-      if (!this.muted) {
+      if (!this.muted && this.realmMood !== 'daffodil_bay') {
         const pool = this.realmMood === 'starry_library' ? LIBRARY_CHIME_NOTES_HZ : CHIME_NOTES_HZ;
         const f1 = pool[Math.floor(Math.random() * pool.length)];
         this.playCrystalChime(f1, 0.052 + Math.random() * 0.022);
@@ -463,21 +520,67 @@ export class DreamAudioSynth {
   }
 
   /**
-   * Smoothly crossfades Web Audio ambience between Mirror Lake (water droplets & airy breeze)
-   * and Firefly Starry Station (nocturnal crickets, railway wind chimes & distant track rhythm).
+   * Smoothly crossfades Web Audio ambience across Mirror Lake, Firefly Starry Station,
+   * and Lake District Daffodil Bay (fading out railway cadence as breeze, lapping waves & birdsong fade in).
    */
   public setRealmMood(realm: DreamRealmId): void {
+    const prevMood = this.realmMood;
     this.realmMood = realm;
     if (!this.ctx || !this.active) return;
     const now = this.ctx.currentTime;
-    const isStation = realm === 'starry_library';
     if (this.lakeBus) {
       this.lakeBus.gain.cancelScheduledValues(now);
-      this.lakeBus.gain.setTargetAtTime(isStation ? 0.0001 : 1.0, now, 0.52);
+      this.lakeBus.gain.setTargetAtTime(realm === 'mirror_lake' ? 1.0 : 0.0001, now, 0.55);
     }
     if (this.stationBus) {
       this.stationBus.gain.cancelScheduledValues(now);
-      this.stationBus.gain.setTargetAtTime(isStation ? 1.0 : 0.0001, now, 0.52);
+      this.stationBus.gain.setTargetAtTime(realm === 'starry_library' ? 1.0 : 0.0001, now, 0.55);
+    }
+    if (this.daffodilBus) {
+      this.daffodilBus.gain.cancelScheduledValues(now);
+      this.daffodilBus.gain.setTargetAtTime(realm === 'daffodil_bay' ? 1.0 : 0.0001, now, 0.55);
+    }
+    if (realm === 'daffodil_bay' && prevMood !== 'daffodil_bay') {
+      this.scheduleNextWoodlandBird(1350);
+    }
+  }
+
+  private scheduleNextWoodlandBird(delayMs?: number): void {
+    if (!this.active) return;
+    if (this.birdTimer !== null) window.clearTimeout(this.birdTimer);
+    const wait = delayMs ?? 5200 + Math.random() * 5800;
+    this.birdTimer = window.setTimeout(() => {
+      if (!this.active) return;
+      if (!this.muted && this.realmMood === 'daffodil_bay' && this.ctx && this.daffodilBus) {
+        this.playWoodlandBirdChirp();
+      }
+      this.scheduleNextWoodlandBird();
+    }, wait);
+  }
+
+  private playWoodlandBirdChirp(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.daffodilBus || this.muted) return;
+    const now = ctx.currentTime;
+    const notes = Math.random() < 0.55 ? 2 : 3;
+    const baseFreq = 2650 + Math.random() * 950;
+    for (let i = 0; i < notes; i++) {
+      const t0 = now + i * (0.14 + Math.random() * 0.08);
+      const dur = 0.09 + Math.random() * 0.05;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const fStart = baseFreq * (i % 2 === 0 ? 1.0 : 1.18);
+      const fEnd = fStart * (0.86 + Math.random() * 0.34);
+      osc.frequency.setValueAtTime(fStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.024, t0 + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g);
+      g.connect(this.daffodilBus);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
     }
   }
 
@@ -760,6 +863,10 @@ export class DreamAudioSynth {
       window.clearTimeout(this.trainBeatTimer);
       this.trainBeatTimer = null;
     }
+    if (this.birdTimer !== null) {
+      window.clearTimeout(this.birdTimer);
+      this.birdTimer = null;
+    }
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
@@ -778,11 +885,15 @@ export class DreamAudioSynth {
       if (this.active) return;
       stopNode(this.noiseSource);
       stopNode(this.breezeLfo);
+      stopNode(this.daffodilBreezeLfo);
+      stopNode(this.daffodilLapLfo);
       stopNode(this.padLfo);
       this.padOscs.forEach((o) => stopNode(o));
       this.stationPadOscs.forEach((o) => stopNode(o));
       this.noiseSource = null;
       this.breezeLfo = null;
+      this.daffodilBreezeLfo = null;
+      this.daffodilLapLfo = null;
       this.padLfo = null;
       this.padOscs = [];
       this.stationPadOscs = [];

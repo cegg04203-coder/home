@@ -1,6 +1,8 @@
 import type { CharacterId } from '../types';
 
-export type DreamRealmId = 'mirror_lake' | 'starry_library';
+export type DreamRealmId = 'mirror_lake' | 'starry_library' | 'daffodil_bay';
+
+export type DaffodilBayMood = 0 | 1;
 
 export type DreamEventPacket =
   | {
@@ -74,6 +76,12 @@ export type DreamEventPacket =
       fromId: string;
       fromName: string;
       summoned: boolean;
+    }
+  | {
+      kind: 'daffodil_mood';
+      mood: DaffodilBayMood;
+      fromId: string;
+      fromName: string;
     };
 
 export interface DreamStatePacket {
@@ -88,5 +96,6 @@ export interface DreamStatePacket {
   realm?: DreamRealmId;
   sitting?: boolean;
   seatIndex?: number;
+  bayMood?: DaffodilBayMood;
   t: number;
 }

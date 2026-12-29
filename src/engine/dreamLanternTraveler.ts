@@ -294,6 +294,10 @@ export function createLanternTravelerEntity(
   scarfRing.position.y = 0.93;
 
   modelHolder.add(cloakMesh, capeMesh, headMesh, hoodMesh, scarfRing);
+  for (const m of [cloakMesh, capeMesh, headMesh, hoodMesh, scarfRing]) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+  }
   cloakMeshes.push(cloakMesh, capeMesh, hoodMesh);
   scarfMeshes.push(scarfRing);
 
@@ -431,6 +435,8 @@ export function createLanternTravelerEntity(
 
       const classifyMesh = (obj: THREE.Object3D) => {
         if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
         const n = obj.name.toLowerCase();
         if (n.includes('cloak') || n.includes('hood')) {
           obj.material = new THREE.MeshStandardMaterial({
@@ -516,7 +522,8 @@ export function updateLanternTravelerVisuals(
   timeSec: number,
   dt: number,
   surfaceY: number,
-  sitting: boolean
+  sitting: boolean,
+  lanternGlowScale = 1
 ): void {
   const movedDist = entity.lastPos.distanceTo(pos);
   const instSpeed = dt > 0.0001 ? Math.min(8, movedDist / dt) : 0;
@@ -547,10 +554,11 @@ export function updateLanternTravelerVisuals(
   entity.lanternHolder.position.set(lx, ly, lz);
   entity.lanternHolder.rotation.z = lanternSwing * (1 - sb);
 
-  // Warm candlelight flicker
+  // Warm candlelight flicker (scaled down subtly during bright spring daylight)
   const flicker = 0.92 + Math.sin(timeSec * 5.3) * 0.05 + Math.sin(timeSec * 11.7) * 0.03;
-  entity.lanternLight.intensity = 1.32 * flicker;
-  (entity.lanternHaloSprite.material as THREE.SpriteMaterial).opacity = 0.62 * flicker;
+  entity.lanternLight.intensity = 1.32 * flicker * lanternGlowScale;
+  (entity.lanternHaloSprite.material as THREE.SpriteMaterial).opacity =
+    0.62 * flicker * (0.35 + 0.65 * lanternGlowScale);
 
   // Dynamic flowing scarf tails behind traveler
   for (const tail of entity.scarfTails) {
@@ -586,7 +594,8 @@ export function updateLanternTravelerVisuals(
   entity.groundGlow.position.set(worldOffX * 0.55, surfaceY - pos.y + 0.026, worldOffZ * 0.55);
   const gScale = Math.max(0.42, (1.0 - heightAboveSurface * 0.14) * (0.96 + 0.06 * flicker));
   entity.groundGlow.scale.setScalar(gScale);
-  (entity.groundGlow.material as THREE.MeshBasicMaterial).opacity = 0.34 * flicker * gScale;
+  (entity.groundGlow.material as THREE.MeshBasicMaterial).opacity =
+    0.34 * flicker * gScale * lanternGlowScale;
 
   // Faint overhead glow bubble when resting on the bench
   entity.sitBubbleSprite.visible = sb > 0.2;
