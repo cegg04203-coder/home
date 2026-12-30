@@ -3,6 +3,7 @@ const FEEDBACK_CACHE_KEY = 'villa150_feedback_cache_v1';
 const MAX_FEEDBACK_ITEMS = 50;
 const FEEDBACK_BROKERS = [
   'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker-cn.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
 ];
 

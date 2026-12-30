@@ -96,7 +96,7 @@ const RECONNECT_GRACE_MS = 15000;
 const FOREGROUND_PROBE_TIMEOUT_MS = 2500;
 /** 断线 / 切后台恢复指数退避重连间隔（防刷屏） */
 const RECONNECT_BACKOFF_MS = [1000, 2000, 4000, 8000] as const;
-const BROKER_CONNECT_TIMEOUT_MS = 6000;
+const BROKER_CONNECT_TIMEOUT_MS = 3800;
 /** 短时间窗口内连续断开次数达到上限时自动切换备用 Broker */
 const RAPID_DISCONNECT_WINDOW_MS = 25000;
 const RAPID_DISCONNECT_FAILOVER_LIMIT = 3;
@@ -140,9 +140,10 @@ export const MQTT_BROKERS: Array<{
   url: string;
   autoFailover?: boolean;
 }> = [
-  { id: 'emqx', label: 'EMQX 节点 (推荐)', url: 'wss://broker.emqx.io:8084/mqtt', autoFailover: true },
+  // 顺序依据实测握手延迟排序（test.mosquitto.org / eclipseprojects 实测不可用，已移除）
+  { id: 'emqx', label: 'EMQX 国际节点 (推荐)', url: 'wss://broker.emqx.io:8084/mqtt', autoFailover: true },
+  { id: 'emqx-cn', label: 'EMQX 国内节点', url: 'wss://broker-cn.emqx.io:8084/mqtt', autoFailover: true },
   { id: 'hivemq', label: 'HiveMQ 备用节点', url: 'wss://broker.hivemq.com:8884/mqtt', autoFailover: true },
-  { id: 'mosquitto', label: 'Mosquitto 国际备选', url: 'wss://test.mosquitto.org:8081/mqtt', autoFailover: true },
 ];
 
 function getAutoFailoverBrokerIndices(): number[] {
@@ -574,6 +575,8 @@ export class VillaNetwork {
   private remoteClientId = '';
   private brokerIndex = 0;
   private brokerFailoverCount = 0;
+  private lastFailure = '';
+  private mqttAttemptCount = 0;
   private consecutiveReconnectFailures = 0;
   private recentDisconnectTimestamps: number[] = [];
   private highLatencyStreak = 0;
@@ -682,7 +685,24 @@ export class VillaNetwork {
       lastEventAt: this.lastDiagEventAt,
       lastForegroundReconnectAt: this.lastForegroundReconnectAt,
       reconnecting: Boolean(this.status.reconnecting),
+      lastFailure: this.lastFailure,
+      attemptCount: this.mqttAttemptCount,
+      online: typeof navigator === 'undefined' ? true : navigator.onLine,
+      hasSession: Boolean(this.activeSession),
     };
+  }
+
+  /** 诊断面板：立即用当前节点重连 */
+  public reconnectNow(): void {
+    if (!this.activeSession) return;
+    const { role, roomCode, autoPair } = this.activeSession;
+    this.lastBrokerSwitchAt = Date.now();
+    this.connectMqttRoom(role, roomCode, this.brokerIndex, Boolean(autoPair));
+  }
+
+  /** 诊断面板：手动切换到下一个节点 */
+  public switchToNextBroker(): void {
+    this.switchBroker(getNextAutoBrokerIndex(this.brokerIndex));
   }
 
   public switchBroker(index: number): void {
@@ -1689,6 +1709,7 @@ export class VillaNetwork {
     this.teardownPeerOnly();
     this.transportMode = 'mqtt';
     this.mqttState = 'connecting';
+    this.mqttAttemptCount += 1;
     this.brokerIndex = ((brokerIdx % MQTT_BROKERS.length) + MQTT_BROKERS.length) % MQTT_BROKERS.length;
     this.emaRtt = null;
     this.lastSentMetaSig = '';
@@ -1730,8 +1751,10 @@ export class VillaNetwork {
     this.brokerSwitchTimer = window.setTimeout(() => {
       if (!this.activeSession || this.activeSession.roomCode !== code || this.transportMode !== 'mqtt') return;
       if (this.client?.connected) return;
+      this.lastFailure = `timeout (${BROKER_CONNECT_TIMEOUT_MS / 1000}s) @ ${broker.url.replace(/^wss:\/\/([^/:]+).*$/, '$1')}`;
+      this.recordDiagEvent(`MQTT ${this.lastFailure}`);
       const autoCount = getAutoFailoverBrokerIndices().length;
-      if (this.brokerFailoverCount < autoCount - 1) {
+      if (autoCount > 1) {
         const nextIdx = getNextAutoBrokerIndex(this.brokerIndex);
         if (nextIdx !== this.brokerIndex) {
           this.brokerFailoverCount += 1;
@@ -1756,7 +1779,7 @@ export class VillaNetwork {
       clean: true,
       keepalive: 30,
       reconnectPeriod: 1500,
-      connectTimeout: 5500,
+      connectTimeout: 3500,
       will:
         !autoPair && role === 'host'
           ? {
@@ -1772,6 +1795,8 @@ export class VillaNetwork {
     client.on('connect', () => {
       if (this.client !== client || !this.activeSession) return;
       this.mqttState = 'connected';
+      this.mqttAttemptCount = 0;
+      this.lastFailure = '';
       this.consecutiveReconnectFailures = 0;
       this.highLatencyStreak = 0;
       this.reconnectAttempt = 0;
@@ -1875,6 +1900,7 @@ export class VillaNetwork {
     client.on('close', () => {
       if (this.client !== client || !this.activeSession) return;
       this.mqttState = 'disconnected';
+      this.lastFailure = `closed @ ${broker.url.replace(/^wss:\/\/([^/:]+).*$/, '$1')}`;
       this.recordDiagEvent(`MQTT disconnect (${broker.label})`);
       this.beginGrace(`🟠 重连中… ${broker.label} 连接中断`);
       this.recordDisconnectAndMaybeFailover('close');
@@ -1884,9 +1910,10 @@ export class VillaNetwork {
       if (this.client !== client || !this.activeSession || this.transportMode !== 'mqtt') return;
       this.mqttState = 'error';
       const detail = err instanceof Error ? err.message : String(err ?? '连接错误');
+      this.lastFailure = `ws error: ${detail.slice(0, 60)} @ ${broker.url.replace(/^wss:\/\/([^/:]+).*$/, '$1')}`;
       this.recordDiagEvent(`MQTT error: ${detail.slice(0, 80)}`);
       const autoCount = getAutoFailoverBrokerIndices().length;
-      if (!client.connected && this.brokerFailoverCount < autoCount - 1) {
+      if (!client.connected && autoCount > 1 && (typeof navigator === 'undefined' || navigator.onLine)) {
         const nextIdx = getNextAutoBrokerIndex(this.brokerIndex);
         if (nextIdx !== this.brokerIndex) {
           this.clearTimers();

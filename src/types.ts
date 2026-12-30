@@ -512,7 +512,7 @@ export interface PersistedSave {
 
 export type ConnectionPhase = 'solo' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 
-export type ChannelType = 'unknown' | 'p2p' | 'emqx' | 'hivemq' | 'mosquitto';
+export type ChannelType = 'unknown' | 'p2p' | 'emqx' | 'emqx-cn' | 'hivemq' | 'mosquitto';
 
 export type MqttSignalState = 'idle' | 'connecting' | 'connected' | 'error' | 'disconnected';
 
@@ -531,6 +531,10 @@ export interface NetworkDiagnostics {
   lastEventAt: number | null;
   lastForegroundReconnectAt: number | null;
   reconnecting: boolean;
+  lastFailure?: string;
+  attemptCount?: number;
+  online?: boolean;
+  hasSession?: boolean;
 }
 
 export interface ConnectionStatus {

@@ -1273,6 +1273,8 @@ class VillaApp {
       }),
       getConnectionStatus: () => this.network.status,
       getNetworkDiagnostics: () => this.network.getDiagnostics(),
+      onDiagReconnect: () => this.network.reconnectNow(),
+      onDiagNextBroker: () => this.network.switchToNextBroker(),
     });
 
     this.miniGames = new MiniGamesModal({
@@ -5441,6 +5443,23 @@ if (
     navigator.serviceWorker
       .register('./sw.js', { scope: './' })
       .then((reg) => {
+        const activateWaiting = (): void => {
+          reg.waiting?.postMessage({ type: 'SKIP_WAITING' });
+        };
+        activateWaiting();
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          nw?.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) activateWaiting();
+          });
+        });
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (reloaded) return;
+          reloaded = true;
+          // 新版 SW 接管后静默刷新一次，确保加载最新代码
+          window.location.reload();
+        });
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             reg.update().catch(() => {});

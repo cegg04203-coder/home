@@ -1,8 +1,12 @@
 /* VILLIA Lightweight PWA Service Worker (Network-First + Silent Update) */
-const CACHE_NAME = 'villia-pwa-v1';
+const CACHE_NAME = 'villia-pwa-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING' || (event.data && event.data.type === 'SKIP_WAITING')) self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -21,7 +25,9 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  // WebSocket(ws/wss)/MQTT never go through fetch handler; also skip any non-http(s) or cross-origin request
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/mqtt')) return;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   // Network-first: always pull latest code/assets when online; fall back to cache only if offline

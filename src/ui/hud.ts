@@ -95,6 +95,8 @@ export interface HudCallbacks {
   getPlayerProfile: () => { name: string; outfit: CharacterId; costume: CostumeId };
   getConnectionStatus: () => ConnectionStatus;
   getNetworkDiagnostics?: () => NetworkDiagnostics;
+  onDiagReconnect?: () => void;
+  onDiagNextBroker?: () => void;
 }
 
 export class VillaHud {
@@ -1176,7 +1178,12 @@ export class VillaHud {
     const pillTextEl = this.root.querySelector<HTMLSpanElement>('#net-diag-pill-text');
     const rttText = diag.pingMs !== null ? `${diag.pingMs} ms` : '-- ms';
     if (pillTextEl) {
-      pillTextEl.textContent = diag.channel === '断开' ? '断开' : `${diag.channel} · ${rttText}`;
+      pillTextEl.textContent =
+        diag.channel === '断开'
+          ? diag.mqttState === 'connecting' || diag.reconnecting
+            ? 'MQTT ···'
+            : '断开'
+          : `${diag.channel} · ${rttText}`;
     }
     if (dotEl) {
       dotEl.className = `net-diag-dot ${
@@ -1219,6 +1226,18 @@ export class VillaHud {
       </div>
       <div class="nd-sub" title="${this.escape(diag.mqttBrokerUrl)}">${this.escape(diag.mqttBrokerLabel || diag.mqttBrokerUrl || '未连接')}</div>
       <div class="nd-row">
+        <span class="nd-k">网络 / 重试</span>
+        <span class="nd-v ${diag.online === false ? 'err' : 'ok'}">${diag.online === false ? 'offline' : 'online'} · 第 ${diag.attemptCount ?? 0} 次</span>
+      </div>
+      <div class="nd-row">
+        <span class="nd-k">最近失败</span>
+        <span class="nd-v">${this.escape(diag.lastFailure || '无')}</span>
+      </div>
+      <div class="nd-row">
+        <button type="button" class="nd-btn" data-nd="reconnect">立即重连</button>
+        <button type="button" class="nd-btn" data-nd="next">切换下一节点</button>
+      </div>
+      <div class="nd-row">
         <span class="nd-k">WebRTC</span>
         <span class="nd-v">ICE: <code>${this.escape(diag.iceConnectionState)}</code> · R: <code>${this.escape(diag.dataChannelState)}</code> · F: <code>${this.escape(diag.fastChannelState ?? 'none')}</code></span>
       </div>
@@ -1231,6 +1250,14 @@ export class VillaHud {
     `;
     this.netDiagPanelEl.querySelector('.nd-title')?.addEventListener('click', () => {
       this.netDiagToggleBtn.click();
+    });
+    this.netDiagPanelEl.querySelectorAll<HTMLButtonElement>('.nd-btn').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (btn.dataset.nd === 'reconnect') this.cb.onDiagReconnect?.();
+        else this.cb.onDiagNextBroker?.();
+        window.setTimeout(() => this.renderNetDiagnostics(), 300);
+      });
     });
   }
 
