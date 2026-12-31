@@ -1652,6 +1652,102 @@ export function computeNormalizedFishTierWeights(
   }));
 }
 
+export const FISH_DYNAMIC_WEIGHT_MUL = {
+  /** 未钓到过的鱼（任意品质）权重倍率 */
+  uncaught: 3.0,
+  /** 已钓到过的 SR 权重倍率 */
+  caughtSR: 0.35,
+  /** 已钓到过的 SSR 权重倍率 */
+  caughtSSR: 0.2,
+  /** 已钓到过的普通 / R（E~S）鱼权重倍率 */
+  caughtCommon: 1.0,
+} as const;
+
+export function getFishDynamicWeightMultiplier(
+  species: FishSpecies,
+  unlockedRecords: Record<string, { count: number; maxCm: number }>
+): number {
+  const caught = (unlockedRecords[species.id]?.count ?? 0) > 0;
+  if (!caught) return FISH_DYNAMIC_WEIGHT_MUL.uncaught;
+  if (species.tier === 'SR') return FISH_DYNAMIC_WEIGHT_MUL.caughtSR;
+  if (species.tier === 'SSR') return FISH_DYNAMIC_WEIGHT_MUL.caughtSSR;
+  return FISH_DYNAMIC_WEIGHT_MUL.caughtCommon;
+}
+
+/**
+ * Computes strictly normalized per-species catch probabilities (sum === 1, all > 0)
+ * by multiplying each species' baseline probability by the dynamic encyclopedia multiplier:
+ * - Uncaught (any tier): × 3.0
+ * - Caught SR: × 0.35
+ * - Caught SSR: × 0.2
+ * - Caught E~S (normal / R): × 1.0
+ */
+export function computeNormalizedFishSpeciesWeights(
+  tod: TimeOfDay,
+  weather: WeatherType,
+  luckBoost: number,
+  options?: Pick<FishRollOptions, 'unlockedRecords' | 'character' | 'hairStyle'>,
+  allowedTiers: readonly FishRarityTier[] = FISH_RARITY_TIERS
+): Array<{ item: FishSpecies; w: number; baseW: number; dynamicMul: number }> {
+  const unlockedRecords = options?.unlockedRecords ?? loadLocalFishDex();
+  const hairStyle: FishingHairStyle | undefined =
+    options?.hairStyle ?? (options?.character ? getFishingHairStyle(options.character) : undefined);
+
+  const tierWeights = computeNormalizedFishTierWeights(luckBoost, hairStyle, allowedTiers);
+  const tierProbMap = new Map<FishRarityTier, number>();
+  for (const entry of tierWeights) {
+    tierProbMap.set(entry.item, entry.w);
+  }
+
+  const calcSpeciesBaseIntraWeight = (sp: FishSpecies) => {
+    let w = 10;
+    if (CUTE_UP_FISH_IDS.has(sp.id)) w *= 3;
+    if (sp.timePref && sp.timePref.includes(tod)) w *= 1.45;
+    if (sp.weatherPref && sp.weatherPref.includes(weather)) w *= 1.55;
+    return Math.max(0.2, w);
+  };
+
+  const rawEntries: Array<{ item: FishSpecies; baseW: number; dynamicMul: number; rawDynamicW: number }> = [];
+
+  for (const tier of allowedTiers) {
+    const tierProb = tierProbMap.get(tier) ?? 0;
+    const tierPool = FISH_SPECIES.filter((sp) => sp.tier === tier);
+    if (tierPool.length === 0) continue;
+
+    const intra = tierPool.map((sp) => ({
+      sp,
+      w: calcSpeciesBaseIntraWeight(sp),
+    }));
+    const intraSum = intra.reduce((acc, x) => acc + x.w, 0);
+
+    for (const { sp, w: intraW } of intra) {
+      const baseW = intraSum > 0 ? tierProb * (intraW / intraSum) : tierProb / tierPool.length;
+      const dynamicMul = getFishDynamicWeightMultiplier(sp, unlockedRecords);
+      // Defensive floor > 0 so every species always remains selectable (even at 100% dex completion)
+      const rawDynamicW = Math.max(1e-6, baseW * dynamicMul);
+      rawEntries.push({ item: sp, baseW, dynamicMul, rawDynamicW });
+    }
+  }
+
+  const totalDynamicW = rawEntries.reduce((acc, x) => acc + x.rawDynamicW, 0);
+  if (totalDynamicW <= 0) {
+    const uniform = 1 / Math.max(1, rawEntries.length);
+    return rawEntries.map((x) => ({
+      item: x.item,
+      w: uniform,
+      baseW: x.baseW,
+      dynamicMul: x.dynamicMul,
+    }));
+  }
+
+  return rawEntries.map((x) => ({
+    item: x.item,
+    w: x.rawDynamicW / totalDynamicW,
+    baseW: x.baseW,
+    dynamicMul: x.dynamicMul,
+  }));
+}
+
 export function rollFishingCatch(
   _zone: 'shallow' | 'deep',
   tod: TimeOfDay,
@@ -1659,50 +1755,27 @@ export function rollFishingCatch(
   luckBoost: number,
   options?: FishRollOptions
 ): FishRollResult {
-  const unlockedRecords = options?.unlockedRecords ?? {};
+  const unlockedRecords = options?.unlockedRecords ?? loadLocalFishDex();
   const currentPity = Math.max(0, options?.pityCount ?? 0);
   const hairStyle: FishingHairStyle | undefined =
     options?.hairStyle ?? (options?.character ? getFishingHairStyle(options.character) : undefined);
-
-  // Hairstyle-based uncollected new species weight multiplier:
-  // - short hair (Milo): lowered uncollected new species weight
-  // - long hair (Lin): boosted uncollected new species weight (+2% direct SSR above)
-  const newSpeciesWeightMul =
-    hairStyle === 'short' ? 0.72 : hairStyle === 'long' ? 3.4 : 2.0;
 
   const isUnlocked = (sp: FishSpecies) => (unlockedRecords[sp.id]?.count ?? 0) > 0;
 
   const isHighTier = (tier: FishRarityTier) =>
     tier === 'S' || tier === 'SR' || tier === 'SSR';
 
-  const calcSpeciesEnvWeight = (sp: FishSpecies, base: number) => {
-    let w = base;
-    if (sp.timePref && sp.timePref.includes(tod)) {
-      w *= 1.45;
-    }
-    if (sp.weatherPref && sp.weatherPref.includes(weather)) {
-      w *= 1.55;
-    }
-    return Math.max(0.2, w);
-  };
-
   // Soft-pity trigger: after 8 consecutive casts without a new species or S+,
-  // guarantee an S / SR / SSR species respecting hairstyle SSR & new-species weights.
+  // guarantee an S / SR / SSR species with dynamic encyclopedia weights.
   if (currentPity >= FISH_PITY_THRESHOLD) {
     const highTiers: readonly FishRarityTier[] = ['S', 'SR', 'SSR'];
-    const chosenHighTier = pickWeighted(
-      computeNormalizedFishTierWeights(luckBoost, hairStyle, highTiers)
+    const weightedHigh = computeNormalizedFishSpeciesWeights(
+      tod,
+      weather,
+      luckBoost,
+      { unlockedRecords, hairStyle },
+      highTiers
     );
-    const tierHighPool = FISH_SPECIES.filter((sp) => sp.tier === chosenHighTier);
-    const weightedHigh = tierHighPool.map((sp) => {
-      let base = 10;
-      if (CUTE_UP_FISH_IDS.has(sp.id)) base *= 3;
-      if (!isUnlocked(sp)) base *= newSpeciesWeightMul;
-      return {
-        item: sp,
-        w: calcSpeciesEnvWeight(sp, base),
-      };
-    });
     const chosen = pickWeighted(weightedHigh);
     const rawCm = chosen.minCm + Math.random() * (chosen.maxCm - chosen.minCm);
     const sizeCm = Math.round(rawCm * 10) / 10;
@@ -1721,23 +1794,17 @@ export function rollFishingCatch(
     return { isBottle: true, nextPityCount: currentPity };
   }
 
-  // Stage 1: Roll rarity tier with normalized probabilities (+2% direct SSR for long hair)
-  const weightedTiers = computeNormalizedFishTierWeights(luckBoost, hairStyle);
-  const chosenTier = pickWeighted(weightedTiers);
-
-  // Stage 2: Roll species inside chosenTier with UP-pool 3x for cute species
-  // and hairstyle-tuned weight multiplier for uncollected new species
-  const tierSpecies = FISH_SPECIES.filter((sp) => sp.tier === chosenTier);
-  const weightedSpecies = tierSpecies.map((sp) => {
-    let w = calcSpeciesEnvWeight(sp, 10);
-    if (CUTE_UP_FISH_IDS.has(sp.id)) {
-      w *= 3;
-    }
-    if (!isUnlocked(sp)) {
-      w *= newSpeciesWeightMul;
-    }
-    return { item: sp, w };
-  });
+  // Dynamic weighted species roll across all tiers:
+  // - Baseline probability comes from normalized tier weights (+2% SSR for long hair)
+  //   and intra-tier cute-UP (×3) + time/weather preferences.
+  // - Multiplied by dynamic encyclopedia weight (uncaught ×3.0, caught SR ×0.35,
+  //   caught SSR ×0.2, caught E~S ×1.0) and strictly normalized with all weights > 0.
+  const weightedSpecies = computeNormalizedFishSpeciesWeights(
+    tod,
+    weather,
+    luckBoost,
+    { unlockedRecords, hairStyle }
+  );
 
   const chosen = pickWeighted(weightedSpecies);
   const rawCm = chosen.minCm + Math.random() * (chosen.maxCm - chosen.minCm);
