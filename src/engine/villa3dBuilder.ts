@@ -473,7 +473,8 @@ export function buildRoom3D(
   world: WorldSyncState,
   assets: LoadedAssets,
   textures: Villa3DTextureBank,
-  xmasActive: boolean
+  xmasActive: boolean,
+  newYearActive = false
 ): BuiltRoom3D {
   const root = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
@@ -1009,9 +1010,66 @@ export function buildRoom3D(
     }
   }
 
+  // === 4b. Lightweight 3D New Year Warm Lanterns & Golden String Lights (1F & Yard) ===
+  if (newYearActive && (map.floor === 1 || map.floor === 'yard')) {
+    const lanternMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd93b34,
+        emissive: 0xff6238,
+        emissiveIntensity: 0.72,
+        roughness: 0.45,
+      })
+    );
+    const goldMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf5cb5c,
+        emissive: 0xffcf56,
+        emissiveIntensity: 0.65,
+        roughness: 0.35,
+      })
+    );
+    const positions: Array<[number, number, number]> =
+      map.floor === 1
+        ? [
+            [0.65, 3.15, 5.2],
+            [0.65, 3.15, 11.4],
+            [6.4, 3.15, 0.65],
+            [15.2, 3.15, 0.65],
+          ]
+        : [
+            [4.0, 2.75, 2.4],
+            [11.6, 2.75, 2.4],
+            [19.2, 2.75, 2.6],
+          ];
+    for (const [lx, ly, lz] of positions) {
+      const lGroup = new THREE.Group();
+      lGroup.position.set(lx, ly, lz);
+      addBox(lGroup, 0.24, 0.08, 0.24, goldMat, 0, 0.24, 0, false, false);
+      addBox(lGroup, 0.38, 0.36, 0.38, lanternMat, 0, 0, 0, false, false);
+      addBox(lGroup, 0.22, 0.07, 0.22, goldMat, 0, -0.22, 0, false, false);
+      addBox(lGroup, 0.06, 0.22, 0.06, lanternMat, 0, -0.36, 0, false, false);
+      const glow = new THREE.PointLight(0xffae5c, 0.65, 5.5, 1.8);
+      glow.position.set(0, -0.05, 0);
+      lGroup.add(glow);
+      root.add(lGroup);
+    }
+    // Golden string fairy bulbs
+    const bulbGeo = trackGeo(new THREE.SphereGeometry(0.06, 6, 6));
+    for (let i = 0; i < 10; i++) {
+      const bulb = new THREE.Mesh(bulbGeo, goldMat);
+      if (map.floor === 1) {
+        bulb.position.set(2.2 + i * 2.0, 3.42 - Math.sin((i / 9) * Math.PI) * 0.22, 0.42);
+      } else {
+        bulb.position.set(4.0 + i * 1.65, 2.95 - Math.sin((i / 9) * Math.PI) * 0.24, 2.4);
+      }
+      root.add(bulb);
+    }
+  }
+
   // === 5. Furniture & Game Room 3D Pedestals (Single-Source Mapped from `map.furniture`) ===
   for (const furn of map.furniture) {
     if (furn.christmasOnly && !xmasActive) continue;
+    if (furn.newYearOnly && !newYearActive) continue;
     const entry = buildFurnitureEntry3D(furn, world, assets, trackGeo, trackMat, ownedTextures);
     root.add(entry.group);
     furnitureEntries.set(furn.id, entry);
@@ -1572,6 +1630,48 @@ function buildFurnitureEntry3D(
             pointLight.position.set(0, 1.4, 0.35);
             group.add(pointLight);
           }
+        } else if (furn.spriteKey === 'ny_wish_jar') {
+          // Warm wooden pedestal + glowing glass wish jar
+          box(0.68, 0.34, 0.68, 0xa86f42, 0, 0.17, 0);
+          const glassMat = trackMat(
+            new THREE.MeshStandardMaterial({
+              color: 0xfff3d4,
+              emissive: 0xffcf6e,
+              emissiveIntensity: 0.48,
+              transparent: true,
+              opacity: 0.85,
+              roughness: 0.25,
+            })
+          );
+          const glassMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.56, 0.42)), glassMat);
+          glassMesh.position.set(0, 0.62, 0);
+          glassMesh.castShadow = true;
+          group.add(glassMesh);
+          box(0.28, 0.12, 0.28, 0xc88c52, 0, 0.96, 0);
+          box(0.46, 0.08, 0.46, 0xd6453b, 0, 0.86, 0);
+          pointLight = new THREE.PointLight(0xffd27a, 0.9, 5.5, 1.8);
+          pointLight.position.set(0, 0.85, 0);
+          group.add(pointLight);
+        } else if (furn.spriteKey === 'ny_fortune_tube') {
+          // Crimson & gold bamboo fortune tube
+          box(0.46, 0.68, 0.46, 0xb9342e, 0, 0.34, 0);
+          box(0.5, 0.08, 0.5, 0xf2c155, 0, 0.64, 0);
+          box(0.5, 0.08, 0.5, 0xf2c155, 0, 0.06, 0);
+          box(0.06, 0.36, 0.06, 0xf7d996, -0.1, 0.82, 0.04);
+          box(0.06, 0.42, 0.06, 0xffe4a8, 0.04, 0.86, -0.05);
+          box(0.06, 0.34, 0.06, 0xe8bd6d, 0.12, 0.8, 0.08);
+          pointLight = new THREE.PointLight(0xffc864, 0.7, 4.8, 1.8);
+          pointLight.position.set(0, 0.9, 0);
+          group.add(pointLight);
+        } else if (furn.spriteKey === 'ny_firework_tube') {
+          // Festive yard firework launcher tube
+          box(0.58, 0.14, 0.58, 0x8d5b34, 0, 0.07, 0);
+          box(0.36, 0.78, 0.36, 0xc83a34, 0, 0.52, 0);
+          box(0.4, 0.08, 0.4, 0xf5cb5c, 0, 0.74, 0);
+          box(0.4, 0.08, 0.4, 0xf5cb5c, 0, 0.36, 0);
+          pointLight = new THREE.PointLight(0xffb85c, 0.85, 5.2, 1.8);
+          pointLight.position.set(0, 1.0, 0);
+          group.add(pointLight);
         } else {
           box(1.05, 0.75, 1.05, 0xa8764b, 0, 0.38, 0);
         }

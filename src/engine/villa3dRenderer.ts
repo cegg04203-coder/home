@@ -45,6 +45,7 @@ export interface Villa3DFrameState {
   remotePropType: string | null;
   remotePropFlip: boolean;
   remoteHideLabel: boolean;
+  newYearActive?: boolean;
 }
 
 export interface Villa3DCallbacks {
@@ -157,6 +158,7 @@ export class Villa3DRenderer {
   private builtRoom: BuiltRoom3D | null = null;
   private builtFloor: FloorId | null = null;
   private builtXmas = false;
+  private builtNewYear = false;
   private builtTableSig = '';
   private builtPaintingSig = '';
 
@@ -519,6 +521,7 @@ export class Villa3DRenderer {
 
   private ensureRoomBuilt(state: Villa3DFrameState): void {
     const xmas = isChristmasActive(state.world.christmasMode);
+    const newYear = Boolean(state.newYearActive);
     const tableSig =
       state.viewFloor === 1
         ? state.world.tableItems.map((t) => `${t.slotIndex}:${t.item}:${t.bitesLeft}`).join('|')
@@ -530,6 +533,7 @@ export class Villa3DRenderer {
       this.builtRoom &&
       this.builtFloor === state.viewFloor &&
       this.builtXmas === xmas &&
+      this.builtNewYear === newYear &&
       this.builtTableSig === tableSig &&
       this.builtPaintingSig === paintingSig
     ) {
@@ -545,9 +549,10 @@ export class Villa3DRenderer {
     this.clearNpcEntities();
 
     const map = getFloorMap(state.viewFloor);
-    this.builtRoom = buildRoom3D(map, state.world, this.assets, this.textures, xmas);
+    this.builtRoom = buildRoom3D(map, state.world, this.assets, this.textures, xmas, newYear);
     this.builtFloor = state.viewFloor;
     this.builtXmas = xmas;
+    this.builtNewYear = newYear;
     this.builtTableSig = tableSig;
     this.builtPaintingSig = paintingSig;
     this.scene.add(this.builtRoom.root);

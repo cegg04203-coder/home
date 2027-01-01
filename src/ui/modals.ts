@@ -80,6 +80,7 @@ import {
   toDateKey,
   unsealWishText,
 } from '../systems/calendar';
+import type { NewYearMode } from '../systems/newYear';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
 import {
   FOOD_CATALOG,
@@ -351,6 +352,11 @@ export interface FeatureModalsHooks {
   onSaveStudioPainting: (painting: Painting) => void;
   onDeletePainting: (id: string) => void;
   onEnvChange: (timeOfDay: TimeOfDay, weather: WeatherType, autoTimeOfDay: boolean) => void;
+  getNewYearMode?: () => NewYearMode;
+  isNewYearActive?: () => boolean;
+  onSetNewYearMode?: (mode: NewYearMode) => void;
+  onStartNewYearSim10s?: () => void;
+  onNewYearCheers?: () => void;
   onPageTurnSfx: () => void;
   onToast: (msg: string) => void;
 }
@@ -4229,6 +4235,8 @@ export class VillaFeatureModals {
     const sysTod = getSystemTimeOfDay();
     const sysMeta = getTimeOfDayMeta(sysTod);
     const clock = formatLocalClock();
+    const nyMode = this.hooks.getNewYearMode?.() ?? 'auto';
+    const nyActive = this.hooks.isNewYearActive?.() ?? false;
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
@@ -4265,6 +4273,26 @@ export class VillaFeatureModals {
             <button type="button" class="env-choice ${env.weather === 'snow' ? 'active' : ''}" data-w="snow">❄️ 轻雪纷飞</button>
           </div>
         </div>
+
+        <div class="env-section ny-env-section">
+          <div class="env-label">
+            🎆 ${tx('2027 元旦主题 / 跨年预览', 'Tema Tahun Baru 2027 / Preview')}
+            <span class="ny-env-status">${nyActive ? tx('· 已开启', '· Aktif') : tx('· 未开启', '· Nonaktif')}</span>
+          </div>
+          <div class="env-btn-group">
+            <button type="button" class="env-choice ${nyMode === 'auto' ? 'active' : ''}" data-ny-mode="auto">🗓️ ${tx('自动 (12/31~1/3)', 'Otomatis')}</button>
+            <button type="button" class="env-choice ${nyMode === 'on' ? 'active' : ''}" data-ny-mode="on">✨ ${tx('开启预览', 'Preview')}</button>
+            <button type="button" class="env-choice ${nyMode === 'off' ? 'active' : ''}" data-ny-mode="off">🌙 ${tx('关闭', 'Nonaktif')}</button>
+          </div>
+          <div class="inline-row" style="margin-top:8px; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-warm" id="btn-ny-sim10" style="flex:1; font-size:12.5px; padding:7px 10px;">
+              ⏱️ ${tx('模拟最后 10 秒倒计时', 'Simulasi 10 Detik Terakhir')}
+            </button>
+            <button type="button" class="btn-secondary" id="btn-ny-cheers-env" style="font-size:12.5px; padding:7px 12px;">
+              🥂 ${tx('干杯 / Bersulang', 'Bersulang')}
+            </button>
+          </div>
+        </div>
       </div>
     `;
 
@@ -4288,6 +4316,20 @@ export class VillaFeatureModals {
         this.hooks.onEnvChange(cur.timeOfDay, b.dataset.w as WeatherType, cur.autoTimeOfDay);
         this.openWindowControl();
       });
+    });
+    this.card.querySelectorAll<HTMLButtonElement>('[data-ny-mode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.hooks.onSetNewYearMode?.(b.dataset.nyMode as NewYearMode);
+        this.openWindowControl();
+      });
+    });
+    this.card.querySelector('#btn-ny-sim10')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onStartNewYearSim10s?.();
+    });
+    this.card.querySelector('#btn-ny-cheers-env')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onNewYearCheers?.();
     });
   }
 

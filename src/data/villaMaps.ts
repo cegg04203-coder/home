@@ -353,6 +353,36 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       interactionRadius: 2.8,
       colliders: [{ x: 18.9, y: 17.6, w: 1.7, h: 1.5 }],
     },
+    {
+      id: 'f1_ny_wish_jar',
+      floor: 1,
+      spriteKey: 'ny_wish_jar',
+      label: '🫙 新年许愿瓶（写下 2027 愿望 / 给对方点小红心）',
+      x: 16.4,
+      y: 13.8,
+      scale: 1.0,
+      occluder: false,
+      lightKey: 'always',
+      interaction: 'ny_wish_jar',
+      interactionRadius: 2.6,
+      colliders: [{ x: 16.0, y: 13.4, w: 0.8, h: 0.8 }],
+      newYearOnly: true,
+    },
+    {
+      id: 'f1_ny_fortune_tube',
+      floor: 1,
+      spriteKey: 'ny_fortune_tube',
+      label: '🎋 元旦幸运签筒（摇一摇抽 2027 趣味运势签）',
+      x: 12.1,
+      y: 7.4,
+      scale: 1.0,
+      occluder: false,
+      lightKey: 'always',
+      interaction: 'ny_fortune_tube',
+      interactionRadius: 2.6,
+      colliders: [{ x: 11.7, y: 7.0, w: 0.8, h: 0.8 }],
+      newYearOnly: true,
+    },
 
     // === 5. 开放式厨房与餐厅 ===
     {
@@ -1934,6 +1964,20 @@ export const FLOOR_YARD_MAP: FloorMapConfig = {
       colliders: [{ x: 10.2, y: 14.0, w: 0.9, h: 0.9 }],
     },
     {
+      id: 'yard_ny_firework',
+      floor: 'yard',
+      spriteKey: 'ny_firework_tube',
+      label: '🎆 元旦小烟花筒（点击燃放跨年像素烟花）',
+      x: 13.4,
+      y: 14.6,
+      occluder: false,
+      lightKey: 'always',
+      interaction: 'ny_firework_tube',
+      interactionRadius: 2.8,
+      colliders: [{ x: 13.0, y: 14.2, w: 0.8, h: 0.8 }],
+      newYearOnly: true,
+    },
+    {
       id: 'yard_east_portal',
       floor: 'yard',
       spriteKey: 'yard_east_gate',
@@ -2409,11 +2453,16 @@ export function getFloorMap(floor: FloorId): FloorMapConfig {
   return FLOOR_1_MAP;
 }
 
-export function getFloorColliders(floor: FloorId, christmasActive = false): FurnitureCollision[] {
+export function getFloorColliders(
+  floor: FloorId,
+  christmasActive = false,
+  newYearActive = false
+): FurnitureCollision[] {
   const map = getFloorMap(floor);
   const all: FurnitureCollision[] = [];
   for (const item of map.furniture) {
     if (item.christmasOnly && !christmasActive) continue;
+    if (item.newYearOnly && !newYearActive) continue;
     if (item.colliders) {
       all.push(...item.colliders);
     }

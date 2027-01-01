@@ -56,7 +56,9 @@ export type CostumeId =
   | 'yellow_raincoat'
   | 'kigurumi_pajama'
   | 'island_resort'
-  | 'detective_trench';
+  | 'detective_trench'
+  | 'ny_red_sweater'
+  | 'ny_gold_festive';
 
 export type HatId =
   | 'none'
@@ -67,7 +69,8 @@ export type HatId =
   | 'bucket_hat'
   | 'sport_headband'
   | 'bear_hood'
-  | 'dino_hood';
+  | 'dino_hood'
+  | 'ny_gold_hairpin';
 
 export type TopId =
   | 'casual_hoodie'
@@ -83,7 +86,9 @@ export type TopId =
   | 'yellow_raincoat'
   | 'kigurumi_pajama'
   | 'island_resort'
-  | 'detective_trench';
+  | 'detective_trench'
+  | 'ny_red_sweater'
+  | 'ny_gold_festive';
 
 export type BottomId =
   | 'denim_jeans'
@@ -608,7 +613,10 @@ export type InteractionKind =
   | 'gym_yoga'
   | 'gym_hydrate'
   | 'pillow_duel'
-  | 'game_npc';
+  | 'game_npc'
+  | 'ny_firework_tube'
+  | 'ny_wish_jar'
+  | 'ny_fortune_tube';
 
 export interface SeatSlot {
   id: string;
@@ -650,4 +658,5 @@ export interface FurnitureInstance {
   foregroundFootYBoost?: number;
   lightKey?: 'left' | 'right' | 'always' | 'fireplace' | 'xmas_tree';
   christmasOnly?: boolean;
+  newYearOnly?: boolean;
 }

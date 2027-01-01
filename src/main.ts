@@ -53,6 +53,19 @@ import { VillaCloudSave } from './systems/cloudSave';
 import { VillaFeedbackBox, buildGitHubIssueUrl } from './systems/feedback';
 import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './systems/calendar';
+import {
+  getBeijingCountdown,
+  isNewYearActive,
+  loadNewYearMode,
+  loadNewYearWishes,
+  mergeNewYearWishes,
+  saveNewYearMode,
+  saveNewYearWishes,
+  type NewYearMode,
+  type NewYearWish,
+} from './systems/newYear';
+import { NewYearFireworkOverlay } from './engine/newYearRenderer';
+import { VillaNewYearUi } from './ui/newYearUi';
 import { CozyAudioEngine } from './systems/audio';
 import { HideSeekController, HS_PROPS, getHsPropLabel, type HsDecoyProp, type HsZoneId } from './systems/hideSeek';
 import { WordSyncManager } from './systems/wordSync';
@@ -136,6 +149,13 @@ class VillaApp {
   private wordSync!: WordSyncManager;
   private partyGames!: PartyGamesHub;
   private dreamWorld!: DreamWorldController;
+  private nyFireworkOverlay!: NewYearFireworkOverlay;
+  private nyUi!: VillaNewYearUi;
+  private newYearMode: NewYearMode = loadNewYearMode();
+  private newYearWishes: NewYearWish[] = loadNewYearWishes();
+  private nySimTargetMs: number | null = null;
+  private nyLastTickSec: number | null = null;
+  private nyMidnightCelebratedKey: string | null = null;
   private was3DBeforeDream = false;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
@@ -618,6 +638,9 @@ class VillaApp {
           this.remotePlayer = incoming;
           this.remoteTarget = { x: incoming.x, y: incoming.y };
           floorChanged = true;
+          if (this.newYearWishes.length > 0) {
+            this.network.send({ type: 'NY_WISH_UPDATE', wishes: this.newYearWishes });
+          }
         } else {
           floorChanged = this.remotePlayer.floor !== incoming.floor;
           this.remoteTarget = { x: incoming.x, y: incoming.y };
@@ -1014,11 +1037,61 @@ class VillaApp {
         break;
       }
       case 'FIREWORK_BURST': {
-        this.audio.playFireworkBurst();
-        if (this.localPlayer.floor === packet.floor) {
-          this.renderer.spawnFireworkShow(packet.tx, packet.ty);
+        if (packet.style === 'new_year') {
+          this.audio.playNewYearFirework();
+          if (this.localPlayer.floor === packet.floor) {
+            this.renderer.spawnFireworkShow(packet.tx, packet.ty);
+          }
+          this.nyFireworkOverlay?.launchSingle(0.32 + Math.random() * 0.36, 0.24 + Math.random() * 0.14);
+          this.toast(
+            tx(
+              `🎆 ${packet.byName} 在${formatFloorCode(packet.floor)}燃放了一发跨年像素烟花！`,
+              `🎆 ${packet.byName} menyalakan kembang api Tahun Baru di ${formatFloorCode(packet.floor)}!`
+            )
+          );
+        } else {
+          this.audio.playFireworkBurst();
+          if (this.localPlayer.floor === packet.floor) {
+            this.renderer.spawnFireworkShow(packet.tx, packet.ty);
+          }
+          this.toast(`🎇 ${packet.byName} 在${formatFloorCode(packet.floor)}点燃了圣诞仙女棒与小烟花！`);
         }
-        this.toast(`🎇 ${packet.byName} 在${formatFloorCode(packet.floor)}点燃了圣诞仙女棒与小烟花！`);
+        break;
+      }
+      case 'NY_WISH_UPDATE': {
+        this.newYearWishes = mergeNewYearWishes(this.newYearWishes, packet.wishes);
+        saveNewYearWishes(this.newYearWishes);
+        this.nyUi?.refreshIfOpen();
+        if (packet.likedByName) {
+          this.audio.playPop(760);
+          this.toast(
+            tx(
+              `❤️ ${packet.likedByName} 给新年愿望点了小红心！`,
+              `❤️ ${packet.likedByName} menyukai harapan Tahun Baru!`
+            )
+          );
+        } else if (this.localPlayer.floor === 1) {
+          this.renderer.spawnBurst(16.4, 13.8, 'star', 6);
+        }
+        break;
+      }
+      case 'NY_CHEERS': {
+        this.audio.playToastClink();
+        if (this.remotePlayer) {
+          this.remotePlayer.bubbleText = tx('🥂 2027 干杯！', '🥂 Bersulang 2027!', ' / ');
+          this.remotePlayer.bubbleUntil = Date.now() + 4500;
+          this.remotePlayer.emote = 'happy';
+          this.remotePlayer.emoteUntil = Date.now() + 3000;
+          if (this.localPlayer.floor === this.remotePlayer.floor) {
+            this.renderer.spawnBurst(this.remotePlayer.x, this.remotePlayer.y, 'star', 8);
+          }
+        }
+        this.toast(
+          tx(
+            `🥂 ${packet.byName} 举杯向你干杯！祝 2027 元旦快乐！`,
+            `🥂 ${packet.byName} mengajakmu bersulang! Selamat Tahun Baru 2027!`
+          )
+        );
         break;
       }
       case 'CAT_PET': {
@@ -1171,6 +1244,8 @@ class VillaApp {
         this.wordSync?.refreshLanguage();
         this.partyGames?.refreshLanguage();
         this.windowView?.syncEnv();
+        this.tickNewYearClock();
+        this.nyUi?.refreshIfOpen();
         this.toast(tx('🌐 语言已切换', '🌐 Bahasa diperbarui'));
       },
       onChangeNickname: (name) => {
@@ -2175,6 +2250,11 @@ class VillaApp {
         const modeText = autoTimeOfDay ? '自动跟随系统时间' : '手动定格';
         this.toast(`🌤️ ${modeText}：「${todMeta.label} · ${wLabel}」`);
       },
+      getNewYearMode: () => this.newYearMode,
+      isNewYearActive: () => this.isNewYearThemeActive(),
+      onSetNewYearMode: (mode) => this.setNewYearMode(mode),
+      onStartNewYearSim10s: () => this.startNewYearSim10s(),
+      onNewYearCheers: () => this.triggerNewYearCheers(),
       onPageTurnSfx: () => this.audio.triggerPageRustle(0.32),
       onToast: (msg) => this.toast(msg),
     });
@@ -2400,6 +2480,7 @@ class VillaApp {
         for (const f of map.furniture) {
           if (f.spriteKey === 'invisible_hotspot') continue;
           if (f.christmasOnly && !xmasOn) continue;
+          if (f.newYearOnly && !this.isNewYearThemeActive()) continue;
           const d = Math.hypot(x - f.x, y - f.y);
           if (d <= bestD) {
             bestD = d;
@@ -2563,6 +2644,199 @@ class VillaApp {
     });
 
     this.hud.updateConnection(this.network.status, this.localPlayer.floor);
+
+    this.nyFireworkOverlay = new NewYearFireworkOverlay();
+    const hudRootEl = document.getElementById('hud-root')!;
+    this.nyUi = new VillaNewYearUi(hudRootEl, {
+      getMode: () => this.newYearMode,
+      isActive: () => this.isNewYearThemeActive(),
+      getPlayerName: () => this.localPlayer.name,
+      getWishes: () => this.newYearWishes,
+      onSetMode: (mode) => this.setNewYearMode(mode),
+      onStartSim10s: () => this.startNewYearSim10s(),
+      onLaunchFirework: () => this.launchNewYearFirework(),
+      onReplayMidnightShow: () => {
+        this.nyFireworkOverlay.launchMidnightShow(() => this.audio.playNewYearFirework());
+        this.renderer.spawnFireworkShow(this.localPlayer.x, this.localPlayer.y);
+      },
+      onCheers: () => this.triggerNewYearCheers(),
+      onAddWish: (text) => this.addNewYearWish(text),
+      onToggleLikeWish: (wishId) => this.toggleLikeNewYearWish(wishId),
+      onFortuneShakeSfx: () => this.audio.playFortuneShake(),
+      onShareFortuneBubble: (line) => {
+        this.audio.playPop(720);
+        this.localPlayer.bubbleText = line;
+        this.localPlayer.bubbleUntil = Date.now() + 5500;
+        this.localPlayer.emote = 'happy';
+        this.localPlayer.emoteUntil = Date.now() + 3000;
+        this.syncPlayerNow(true);
+      },
+    });
+    this.tickNewYearClock();
+    window.setInterval(() => this.tickNewYearClock(), 250);
+  }
+
+  private isNewYearThemeActive(): boolean {
+    return this.nySimTargetMs !== null || isNewYearActive(this.newYearMode);
+  }
+
+  private setNewYearMode(mode: NewYearMode): void {
+    this.newYearMode = mode;
+    if (mode === 'off') {
+      this.nySimTargetMs = null;
+      this.nyUi?.hideCelebrationCard();
+    }
+    saveNewYearMode(mode);
+    this.tickNewYearClock();
+    const msg =
+      mode === 'on'
+        ? tx('🎆 已开启 2027 元旦跨年主题预览！', '🎆 Preview tema Tahun Baru 2027 aktif!')
+        : mode === 'off'
+          ? tx('🌙 已关闭元旦主题装扮', '🌙 Tema Tahun Baru dinonaktifkan')
+          : tx('🗓️ 已切换为自动元旦主题（12/31 ~ 1/3 自动开启）', '🗓️ Mode otomatis aktif (31 Des – 3 Jan)');
+    this.toast(msg);
+  }
+
+  private startNewYearSim10s(): void {
+    if (this.newYearMode === 'off') {
+      this.newYearMode = 'on';
+      saveNewYearMode('on');
+    }
+    this.nySimTargetMs = Date.now() + 10_000;
+    this.nyLastTickSec = null;
+    this.nyUi?.hideCelebrationCard();
+    this.tickNewYearClock();
+    this.toast(
+      tx(
+        '⏱️ 已开启 10 秒跨年倒计时预览（不影响真实系统时间）！',
+        '⏱️ Simulasi hitung mundur 10 detik dimulai!'
+      )
+    );
+  }
+
+  private launchNewYearFirework(txPos?: number, tyPos?: number): void {
+    const fx = txPos ?? this.localPlayer.x;
+    const fy = tyPos ?? this.localPlayer.y;
+    this.audio.playNewYearFirework();
+    this.renderer.spawnFireworkShow(fx, fy);
+    this.nyFireworkOverlay.launchSingle(0.35 + Math.random() * 0.3, 0.24 + Math.random() * 0.14);
+    this.localPlayer.bubbleText = tx('🎆 新年快乐！跨年烟花绽放啦！', '🎆 Selamat Tahun Baru! Kembang api!');
+    this.localPlayer.bubbleUntil = Date.now() + 4200;
+    this.localPlayer.emote = 'happy';
+    this.localPlayer.emoteUntil = Date.now() + 2800;
+    this.network.send({
+      type: 'FIREWORK_BURST',
+      byName: this.localPlayer.name,
+      floor: this.localPlayer.floor,
+      tx: fx,
+      ty: fy,
+      style: 'new_year',
+    });
+    this.syncPlayerNow(true);
+    this.toast(
+      tx(
+        '🎆 像素跨年烟花绽放啦（已同步给联机伙伴）！',
+        '🎆 Kembang api Tahun Baru menyala (tersinkron ke partner)!'
+      )
+    );
+  }
+
+  private triggerNewYearCheers(): void {
+    this.audio.playToastClink();
+    this.localPlayer.bubbleText = tx('🥂 2027 干杯！', '🥂 Bersulang 2027!', ' / ');
+    this.localPlayer.bubbleUntil = Date.now() + 4500;
+    this.localPlayer.emote = 'happy';
+    this.localPlayer.emoteUntil = Date.now() + 3200;
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'star', 8);
+    this.network.send({
+      type: 'NY_CHEERS',
+      byName: this.localPlayer.name,
+      floor: this.localPlayer.floor,
+    });
+    this.syncPlayerNow(true);
+    this.toast(tx('🥂 干杯！祝 2027 元旦快乐！(已同步给队友)', '🥂 Bersulang! Selamat Tahun Baru 2027!'));
+  }
+
+  private addNewYearWish(text: string): void {
+    const clean = text.trim().slice(0, 80);
+    if (!clean) return;
+    const wish: NewYearWish = {
+      id: `nyw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      text: clean,
+      author: this.localPlayer.name,
+      likedBy: [],
+      createdAt: Date.now(),
+    };
+    this.newYearWishes = [wish, ...this.newYearWishes].slice(0, 30);
+    saveNewYearWishes(this.newYearWishes);
+    this.audio.playPop(740);
+    if (this.localPlayer.floor === 1) {
+      this.renderer.spawnBurst(16.4, 13.8, 'star', 8);
+    }
+    this.network.send({ type: 'NY_WISH_UPDATE', wishes: this.newYearWishes });
+    this.toast(tx('🫙 2027 新年愿望已放进许愿瓶并同步给队友！', '🫙 Harapan 2027 tersimpan & disinkronkan!'));
+  }
+
+  private toggleLikeNewYearWish(wishId: string): void {
+    const me = this.localPlayer.name;
+    let likedNow = false;
+    let targetText = '';
+    this.newYearWishes = this.newYearWishes.map((w) => {
+      if (w.id !== wishId) return w;
+      targetText = w.text;
+      const has = w.likedBy.includes(me);
+      likedNow = !has;
+      return {
+        ...w,
+        likedBy: has ? w.likedBy.filter((n) => n !== me) : [...w.likedBy, me],
+      };
+    });
+    saveNewYearWishes(this.newYearWishes);
+    this.audio.playPop(likedNow ? 820 : 520);
+    this.network.send({
+      type: 'NY_WISH_UPDATE',
+      wishes: this.newYearWishes,
+      likedByName: likedNow ? me : undefined,
+      likedWishText: likedNow ? targetText : undefined,
+    });
+  }
+
+  private tickNewYearClock(): void {
+    const active = this.isNewYearThemeActive();
+    const nowMs = Date.now();
+    const cd = getBeijingCountdown(nowMs, this.nySimTargetMs);
+    this.nyUi?.updateCountdown(cd, active);
+    if (!active) {
+      this.nyLastTickSec = null;
+      return;
+    }
+
+    if (cd.isLastTen && this.nyLastTickSec !== cd.totalSec) {
+      this.nyLastTickSec = cd.totalSec;
+      if (cd.totalSec <= 5) {
+        this.audio.playCountdownTick(false);
+      }
+    }
+
+    if (cd.isZero) {
+      const celKey = cd.isSimulating ? `sim-${this.nySimTargetMs}` : `real-${cd.targetYear}`;
+      if (this.nyMidnightCelebratedKey !== celKey) {
+        this.nyMidnightCelebratedKey = celKey;
+        this.nySimTargetMs = null;
+        this.nyLastTickSec = null;
+        this.audio.playCountdownTick(true);
+        this.nyFireworkOverlay?.launchMidnightShow(() => this.audio.playNewYearFirework());
+        this.renderer.spawnFireworkShow(this.localPlayer.x, this.localPlayer.y);
+        this.nyUi?.showCelebrationCard(cd.targetYear);
+        this.pushSystemChat(
+          tx(
+            `🎆 ${cd.targetYear} 元旦快乐！Selamat Tahun Baru ${cd.targetYear}!`,
+            `🎆 Selamat Tahun Baru ${cd.targetYear}! ${cd.targetYear} 元旦快乐！`
+          ),
+          true
+        );
+      }
+    }
   }
 
   private setupInputListeners(): void {
@@ -2575,6 +2849,7 @@ class VillaApp {
         else if (this.diningView?.openState) this.diningView.close();
         else if (this.miniGames.openState) this.miniGames.close();
         else if (this.featureModals.openState) this.featureModals.close();
+        else if (this.nyUi?.isModalOpen()) this.nyUi.closeModal();
         else if (this.hideSeek?.modalOpen) this.hideSeek.closeModal();
         else if (this.wordSync?.openState) this.wordSync.close();
         else if (this.partyGames?.openState) this.partyGames.closeTopModal();
@@ -2746,6 +3021,7 @@ class VillaApp {
       for (const f of map.furniture) {
         if (!f.interaction) continue;
         if (f.christmasOnly && !xmasOn) continue;
+        if (f.newYearOnly && !this.isNewYearThemeActive()) continue;
         const d = Math.hypot(tile.x - f.x, tile.y - f.y);
         if (d < bestDist) {
           bestDist = d;
@@ -2784,6 +3060,7 @@ class VillaApp {
       this.miniGames.openState ||
       this.featureModals.openState ||
       this.hud.roomModalOpen ||
+      Boolean(this.nyUi?.isModalOpen()) ||
       Boolean(this.diningView?.openState) ||
       Boolean(this.windowView?.isOpen) ||
       Boolean(this.hideSeek?.modalOpen) ||
@@ -2888,6 +3165,7 @@ class VillaApp {
       remotePropType: remoteProp?.propType ?? null,
       remotePropFlip: Boolean(remoteProp?.propFlip),
       remoteHideLabel: Boolean(remoteProp?.propType),
+      newYearActive: this.isNewYearThemeActive(),
     };
   }
 
@@ -3523,6 +3801,20 @@ class VillaApp {
         });
         this.syncPlayerNow(true);
         this.toast('🎇 圣诞仙女棒与像素小烟花在夜空绽放啦（已同步给联机伙伴）！');
+        break;
+      }
+      case 'ny_firework_tube': {
+        this.launchNewYearFirework(furn.x, furn.y);
+        break;
+      }
+      case 'ny_wish_jar': {
+        this.audio.playPop(640);
+        this.nyUi?.openWishJar();
+        break;
+      }
+      case 'ny_fortune_tube': {
+        this.audio.playPop(660);
+        this.nyUi?.openFortuneTube();
         break;
       }
       case 'coffee_maker':
@@ -4304,7 +4596,7 @@ class VillaApp {
   private snapLocalToWalkableTileCenter(): { floor: FloorId; x: number; y: number } {
     const floor = this.localPlayer.floor;
     const map = getFloorMap(floor);
-    const colliders = getFloorColliders(floor, isChristmasActive(this.world.christmasMode));
+    const colliders = getFloorColliders(floor, isChristmasActive(this.world.christmasMode), this.isNewYearThemeActive());
     const cx = Math.floor(this.localPlayer.x) + 0.5;
     const cy = Math.floor(this.localPlayer.y) + 0.5;
     const candidates: [number, number][] = [
@@ -4367,7 +4659,7 @@ class VillaApp {
     for (let idx = 0; idx < targetCount; idx++) {
       const floor = shuffledFloors[idx % shuffledFloors.length];
       const map = getFloorMap(floor);
-      const colliders = getFloorColliders(floor, xmasOn);
+      const colliders = getFloorColliders(floor, xmasOn, this.isNewYearThemeActive());
       const minX = Math.ceil(map.bounds.minX + 1.2);
       const maxX = Math.floor(map.bounds.maxX - 1.2);
       const minY = Math.ceil(map.bounds.minY + 1.5);
@@ -4420,7 +4712,7 @@ class VillaApp {
 
   private teleportLocalNearSpot(floor: FloorId, x: number, y: number): void {
     const map = getFloorMap(floor);
-    const colliders = getFloorColliders(floor, isChristmasActive(this.world.christmasMode));
+    const colliders = getFloorColliders(floor, isChristmasActive(this.world.christmasMode), this.isNewYearThemeActive());
     let tx = map.spawnPos.x;
     let ty = map.spawnPos.y;
     const offsets: [number, number][] = [
@@ -4488,7 +4780,7 @@ class VillaApp {
     const moveSpeed = PLAYER_SPEED * (this.hideSeek?.getSpeedMultiplier() ?? 1);
     const map = getFloorMap(this.localPlayer.floor);
     const xmasActive = isChristmasActive(this.world.christmasMode);
-    const colliders = getFloorColliders(this.localPlayer.floor, xmasActive);
+    const colliders = getFloorColliders(this.localPlayer.floor, xmasActive, this.isNewYearThemeActive());
 
     if (hasManualInput) {
       if (this.followingPartner) {
@@ -4638,6 +4930,7 @@ class VillaApp {
     for (const f of map.furniture) {
       if (!f.interaction) continue;
       if (f.christmasOnly && !xmasActive) continue;
+      if (f.newYearOnly && !this.isNewYearThemeActive()) continue;
       const d = Math.hypot(this.localPlayer.x - f.x, this.localPlayer.y - f.y);
       const maxR = f.interactionRadius ?? 2.6;
       if (d <= maxR) {
@@ -4838,6 +5131,8 @@ class VillaApp {
         verifiedFurnitureIds: this.hideSeek?.getVerifiedFurnitureIds(),
         hoveredFurnitureId: this.hoveredGameNpcId,
         isMobileUi: document.body.classList.contains('mobile-mode') || window.innerWidth < 768,
+        newYearActive: this.isNewYearThemeActive(),
+        newYearWishCount: this.newYearWishes.length,
       }
     );
 

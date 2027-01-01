@@ -99,6 +99,13 @@ import {
 import type { GameHallLaunchId } from '../data/gameHallCatalog';
 import { getFloorMap, isPointInPool, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { getChristmasFestivalPhase, isChristmasActive, type FestivalPhase } from '../systems/calendar';
+import {
+  drawNewYearFireworkTube,
+  drawNewYearFortuneTube,
+  drawNewYearLivingRoomDecor,
+  drawNewYearWishJar,
+  drawNewYearYardDecor,
+} from './newYearRenderer';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
 
 const DIR_ROW_INDEX: Record<Dir8, number> = {
@@ -663,10 +670,14 @@ export class VillaRenderer {
       verifiedFurnitureIds?: ReadonlySet<string>;
       hoveredFurnitureId?: string | null;
       isMobileUi?: boolean;
+      newYearActive?: boolean;
+      newYearWishCount?: number;
     }
   ): void {
     const map = getFloorMap(floor);
     const xmasOn = isChristmasActive(world.christmasMode);
+    const newYearOn = Boolean(hsOverlay?.newYearActive);
+    const newYearWishCount = hsOverlay?.newYearWishCount ?? 0;
     const festPhase = getChristmasFestivalPhase(world.christmasMode);
     const effectiveWeather: WeatherType =
       xmasOn && world.weather === 'clear' ? 'snow' : world.weather;
@@ -719,6 +730,9 @@ export class VillaRenderer {
       if (floor === 4) {
         drawPoolDynamic(ctx, world.timeOfDay, effectiveWeather, timeSec);
       }
+      if (floor === 1 && newYearOn) {
+        drawNewYearLivingRoomDecor(ctx, timeSec, world.timeOfDay);
+      }
     }
 
     // 6. Y-Sorted 2.5D entities (furniture, elevator, telescope, double bed + blanket, table items, players)
@@ -736,6 +750,7 @@ export class VillaRenderer {
     for (const furn of map.furniture) {
       if (furn.spriteKey === 'invisible_hotspot') continue;
       if (furn.christmasOnly && !xmasOn) continue;
+      if (furn.newYearOnly && !newYearOn) continue;
       const iso = tileToIso(furn.x, furn.y);
       const isHighlighted = highlightedFurniture?.id === furn.id;
       const baseFootY =
@@ -773,6 +788,12 @@ export class VillaRenderer {
             );
           } else if (furn.spriteKey === 'xmas_sparklers') {
             box = this.drawSparklerStand(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'ny_wish_jar') {
+            box = drawNewYearWishJar(ctx, iso, isHighlighted, timeSec, newYearWishCount);
+          } else if (furn.spriteKey === 'ny_fortune_tube') {
+            box = drawNewYearFortuneTube(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'ny_firework_tube') {
+            box = drawNewYearFireworkTube(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'study_cipher_desk') {
             box = this.drawStudyCipherDesk(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'bilingual_bookshelf') {
@@ -1152,6 +1173,9 @@ export class VillaRenderer {
     // 8. Outdoor Greenhouse Glass Roof / Lake Fireflies / Weather / Particles
     if (floor === 'yard') {
       drawGreenhouseGlassOverlay(ctx, world.timeOfDay, effectiveWeather, timeSec, xmasOn);
+      if (newYearOn) {
+        drawNewYearYardDecor(ctx, timeSec, world.timeOfDay);
+      }
     } else if (floor === 'lake') {
       drawFirefliesOverlay(ctx, world.timeOfDay, timeSec);
     }
@@ -1176,7 +1200,7 @@ export class VillaRenderer {
     this.drawParticles(ctx);
 
     // 9. Warm lamp radial glow + Day / Dusk / Night lighting atmosphere
-    this.drawLightingAtmosphere(ctx, map, world, timeSec);
+    this.drawLightingAtmosphere(ctx, map, world, timeSec, newYearOn);
 
     // 10. Crisp character nameplates, emotes & speech bubbles + Game Hall floating NPC signboards!
     if (floor === 'gameroom') {
@@ -4322,7 +4346,8 @@ export class VillaRenderer {
     ctx: CanvasRenderingContext2D,
     map: FloorMapConfig,
     world: WorldSyncState,
-    timeSec: number
+    timeSec: number,
+    newYearOn = false
   ): void {
     // 1. Smoothly interpolated global Day/Dusk/Night or B1 low-light private cellar tint
     if (this.curTint.a > 0.005) {
@@ -4358,6 +4383,7 @@ export class VillaRenderer {
     for (const furn of map.furniture) {
       if (!furn.lightKey) continue;
       if (furn.christmasOnly && !xmasOn) continue;
+      if (furn.newYearOnly && !newYearOn) continue;
       if (furn.lightKey === 'left' && !world.bedsideLamps.left) continue;
       if (furn.lightKey === 'right' && !world.bedsideLamps.right) continue;
 

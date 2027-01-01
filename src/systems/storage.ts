@@ -50,6 +50,8 @@ const VALID_COSTUMES: CostumeId[] = [
   'kigurumi_pajama',
   'island_resort',
   'detective_trench',
+  'ny_red_sweater',
+  'ny_gold_festive',
 ];
 
 export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [

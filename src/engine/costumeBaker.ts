@@ -22,7 +22,9 @@ export type TopPattern =
   | 'raincoat'
   | 'kigurumi'
   | 'island_resort'
-  | 'trench';
+  | 'trench'
+  | 'ny_sweater'
+  | 'ny_festive';
 
 export interface HatDef {
   id: HatId;
@@ -87,6 +89,7 @@ export const HAT_CATALOG: HatDef[] = [
   { id: 'sport_headband', name: '运动导汗发带', icon: '🏃', tag: '4F 健身', desc: '炭黑荧光绿运动发带，呼应 4F 健身房', swatch: ['#2a3038', '#a8f03a'] },
   { id: 'bear_hood', name: '软萌小熊耳帽', icon: '🧸', tag: '萌趣', desc: '毛茸茸焦糖小熊圆耳帽，软萌治愈', swatch: ['#b57b4a', '#f2d3b1'] },
   { id: 'dino_hood', name: '抹茶恐龙连帽', icon: '🦖', tag: '萌趣', desc: '带小背刺的抹茶绿恐龙绒帽，俏皮可爱', swatch: ['#6da368', '#f0cf5b'] },
+  { id: 'ny_gold_hairpin', name: '金色新年发夹', icon: '✨', tag: '2027 限定', desc: '暖金小星芒与朱红流苏发夹，元旦免费限定头饰', swatch: ['#f5cb5c', '#d64545'] },
 ];
 
 export const TOP_CATALOG: TopDef[] = [
@@ -243,6 +246,28 @@ export const TOP_CATALOG: TopDef[] = [
     inner: [244, 234, 214],
     accent: [92, 64, 40],
     pattern: 'trench',
+  },
+  {
+    id: 'ny_red_sweater',
+    name: '暖红围巾毛衣',
+    tag: '2027 元旦',
+    desc: '暖朱红绞花毛衣配奶油金纹围巾，跨年夜暖烘烘',
+    swatch: ['#c83e3b', '#f7e5be'],
+    top: [200, 62, 59],
+    inner: [250, 235, 200],
+    accent: [245, 203, 92],
+    pattern: 'ny_sweater',
+  },
+  {
+    id: 'ny_gold_festive',
+    name: '跨年鎏金贺岁装',
+    tag: '2027 元旦',
+    desc: '暖奶油鎏金滚边外套配暖红内搭，轻奢温馨跨年感',
+    swatch: ['#f3dfb8', '#d64545'],
+    top: [242, 220, 178],
+    inner: [204, 64, 58],
+    accent: [242, 194, 72],
+    pattern: 'ny_festive',
   },
 ];
 
@@ -488,6 +513,22 @@ export const COSTUME_CATALOG: CostumeDef[] = [
     swatch: ['#faf7f2', '#e4d5be', '#f5dfb8'],
     parts: { hat: 'none', top: 'white_bathrobe', bottom: 'bathrobe_hem', shoes: 'cream_slippers' },
   },
+  {
+    id: 'ny_red_sweater',
+    name: '元旦暖红围巾毛衣',
+    tag: '2027 限定免费',
+    desc: '暖红绞花围巾毛衣 + 金色新年发夹 + 暖杏长裤 + 棕色切尔西靴',
+    swatch: ['#c83e3b', '#f5cb5c', '#cfa87a'],
+    parts: { hat: 'ny_gold_hairpin', top: 'ny_red_sweater', bottom: 'warm_chinos', shoes: 'brown_chelsea' },
+  },
+  {
+    id: 'ny_gold_festive',
+    name: '跨年鎏金贺岁装',
+    tag: '2027 限定免费',
+    desc: '奶油鎏金贺岁外套 + 金色新年发夹 + 深炭灰裤 + 黑白板鞋',
+    swatch: ['#f3dfb8', '#f5cb5c', '#c83e3b'],
+    parts: { hat: 'ny_gold_hairpin', top: 'ny_gold_festive', bottom: 'charcoal_pants', shoes: 'nike_dunk_panda' },
+  },
 ];
 
 export function getCostumeDef(id: CostumeId | string): CostumeDef {
@@ -627,6 +668,15 @@ export function drawPixelHat(
       px(-1, -12, 2, 4, '#f0cf5b');
       px(3, -12, 4, 4, '#3a241b');
       px(4, -11, 2, 3, '#f0cf5b');
+      break;
+    }
+    case 'ny_gold_hairpin': {
+      // Delicate golden New Year star hairpin with tiny warm-red bead accent
+      px(5, -3, 8, 5, '#3a241b');
+      px(6, -2, 6, 3, '#f5cb5c');
+      px(7, -3, 4, 1, '#fff3b8');
+      px(8, -1, 2, 2, '#d64545');
+      px(11, 0, 2, 3, '#e04f48');
       break;
     }
   }
@@ -852,6 +902,18 @@ export class CostumeSpriteBaker {
                     // Khaki trench coat lapel + waist belt + double-breasted buttons
                     if (ly >= neckY + 10 && ly <= neckY + 12) target = topDef.accent;
                     else if ((cx === 3 || cx === 4) && ly > neckY + 3 && (ly - neckY) % 4 === 0) target = topDef.accent;
+                    break;
+                  case 'ny_sweater':
+                    // Warm red sweater with cream-gold scarf wrap & festive gold knit trim
+                    if (ly <= neckY + 4 && cx <= 8) target = (lx + ly) % 3 === 0 ? topDef.accent : topDef.inner;
+                    else if (cx >= 2 && cx <= 4 && ly > neckY + 4 && ly <= neckY + 10) target = topDef.inner;
+                    else if (ly === neckY + 13) target = topDef.accent;
+                    break;
+                  case 'ny_festive':
+                    // Cream festive jacket with warm-red inner collar & gold trim
+                    if (cx <= 3 && ly > neckY && ly <= neckY + 12) target = topDef.inner;
+                    else if (cx === 4 && ly > neckY && ly <= neckY + 13) target = topDef.accent;
+                    else if (ly === neckY + 13) target = topDef.accent;
                     break;
                 }
               }

@@ -815,6 +815,156 @@ export class CozyAudioEngine {
     });
   }
 
+  /** Restrained, cozy New Year pixel firework bloom (soft launch + crackle + warm shimmer) */
+  public playNewYearFirework(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    // Gentle upward whistle
+    const whistle = ctx.createOscillator();
+    whistle.type = 'sine';
+    whistle.frequency.setValueAtTime(480, now);
+    whistle.frequency.exponentialRampToValueAtTime(1260, now + 0.2);
+    const wg = ctx.createGain();
+    wg.gain.setValueAtTime(0.001, now);
+    wg.gain.linearRampToValueAtTime(0.045, now + 0.05);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    whistle.connect(wg);
+    wg.connect(this.masterGain);
+    whistle.start(now);
+    whistle.stop(now + 0.23);
+
+    // Soft filtered air-pop burst
+    const burstAt = now + 0.21;
+    const dur = 0.26;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 2.2);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1350, burstAt);
+    bp.frequency.exponentialRampToValueAtTime(520, burstAt + dur);
+    bp.Q.value = 0.9;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.09, burstAt);
+    ng.gain.exponentialRampToValueAtTime(0.001, burstAt + dur);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.masterGain);
+    noise.start(burstAt);
+
+    // Warm pentatonic sparkle chimes
+    const notes = [880, 1174.66, 1318.51, 1760];
+    notes.forEach((f, idx) => {
+      const t0 = burstAt + 0.02 + idx * 0.04;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.075, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.3);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.32);
+    });
+  }
+
+  /** Crisp celebratory glass clink sound for 「干杯 / Bersulang」 */
+  public playToastClink(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const partials = [
+      { freq: 2217.46, gain: 0.11, dur: 0.42 },
+      { freq: 3322.44, gain: 0.065, dur: 0.34 },
+      { freq: 4434.92, gain: 0.035, dur: 0.22 },
+      { freq: 2489.02, gain: 0.08, dur: 0.38, delay: 0.055 },
+    ];
+    for (const p of partials) {
+      const t0 = now + (p.delay ?? 0);
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(p.freq * 0.992, t0 + p.dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(p.gain, t0 + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + p.dur);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + p.dur + 0.02);
+    }
+  }
+
+  /** Subtle warm chime tick for the final 10 seconds of New Year countdown */
+  public playCountdownTick(isFinal = false): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    if (isFinal) {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, i) => {
+        const t0 = now + i * 0.06;
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.11, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.45);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(t0);
+        osc.stop(t0 + 0.48);
+      });
+      return;
+    }
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(987.77, now);
+    osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.06);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.055, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  /** Soft bamboo rattle for shaking the Lucky Fortune Tube */
+  public playFortuneShake(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [0, 0.08, 0.17, 0.25].forEach((off, i) => {
+      const t0 = now + off;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const base = 420 + (i % 2) * 90 + Math.random() * 45;
+      osc.frequency.setValueAtTime(base, t0);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.55, t0 + 0.045);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.055);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.06);
+    });
+  }
+
   public playBombExplosion(): void {
     const ctx = this.ensureContext();
     if (this.state.masterMute || !this.masterGain) return;
