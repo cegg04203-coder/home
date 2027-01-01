@@ -1673,6 +1673,214 @@ export class CozyAudioEngine {
     osc.stop(now + 0.065);
   }
 
+  /** Card / Tabletop: crisp paper-wood card flip snap */
+  public playCardFlip(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.042);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.2);
+    }
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1950, now);
+    bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.22, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+    n.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.masterGain);
+    n.start(now);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(840, now + 0.045);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(0.11, now + 0.006);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  /** Card / Tabletop: brisk papery card deal / draw flick */
+  public playCardDeal(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.055);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      d[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI) * (1 - t * 0.35);
+    }
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2700, now);
+    hp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.19, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    n.connect(hp);
+    hp.connect(g);
+    g.connect(this.masterGain);
+    n.start(now);
+  }
+
+  /** Card / Tabletop: solid felt slap when playing cards (stronger for bombs/specials) */
+  public playCardPlay(strong = false): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const dur = strong ? 0.085 : 0.05;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, strong ? 1.8 : 2.6);
+    }
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(strong ? 1450 : 1850, now);
+    bp.Q.value = 1.3;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(strong ? 0.3 : 0.2, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    n.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.masterGain);
+    n.start(now);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(strong ? 310 : 420, now);
+    osc.frequency.exponentialRampToValueAtTime(strong ? 110 : 170, now + (strong ? 0.11 : 0.065));
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(strong ? 0.24 : 0.15, now + 0.005);
+    og.gain.exponentialRampToValueAtTime(0.001, now + (strong ? 0.12 : 0.075));
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    if (strong) {
+      const hi = ctx.createOscillator();
+      hi.type = 'sine';
+      hi.frequency.setValueAtTime(740, now + 0.02);
+      hi.frequency.exponentialRampToValueAtTime(1120, now + 0.11);
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.001, now + 0.02);
+      hg.gain.linearRampToValueAtTime(0.11, now + 0.03);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      hi.connect(hg);
+      hg.connect(this.masterGain);
+      hi.start(now + 0.02);
+      hi.stop(now + 0.15);
+    }
+  }
+
+  /** Card / Tabletop: warm golden coin chime when capturing points */
+  public playCardScore(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [587.33, 783.99, 1046.5].forEach((f, idx) => {
+      const t0 = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.26);
+    });
+  }
+
+  /** Card / Tabletop: soft muted wooden double-tap for pass */
+  public playCardPass(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [0, 0.085].forEach((off, idx) => {
+      const t0 = now + off;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 270 : 210, t0);
+      osc.frequency.exponentialRampToValueAtTime(115, t0 + 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.13, t0 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.07);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.08);
+    });
+  }
+
+  /** UNO: sparkling color-shift shimmer */
+  public playWildColor(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, idx) => {
+      const t0 = now + idx * 0.036;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
+  /** UNO: bright upbeat shout horn chime */
+  public playUnoShout(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const notes = [659.25, 880, 1174.66];
+    notes.forEach((f, idx) => {
+      const t0 = now + idx * 0.065;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(idx === 2 ? 0.2 : 0.14, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + (idx === 2 ? 0.36 : 0.18));
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.38);
+    });
+  }
+
   /** Pillow Duel: special move swirl fanfare */
   public playPillowSpecial(): void {
     const ctx = this.ensureContext();

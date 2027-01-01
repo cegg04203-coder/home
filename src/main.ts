@@ -2486,6 +2486,13 @@ class VillaApp {
       onPlayBadmintonNetClip: () => this.audio.playBadmintonNetClip(),
       onPlayBadmintonJump: () => this.audio.playBadmintonJump(),
       onPlayBadmintonPoint: (won) => this.audio.playBadmintonPoint(won),
+      onPlayCardFlip: () => this.audio.playCardFlip(),
+      onPlayCardDeal: () => this.audio.playCardDeal(),
+      onPlayCardPlay: (strong) => this.audio.playCardPlay(strong),
+      onPlayCardScore: () => this.audio.playCardScore(),
+      onPlayCardPass: () => this.audio.playCardPass(),
+      onPlayWildColor: () => this.audio.playWildColor(),
+      onPlayUnoShout: () => this.audio.playUnoShout(),
       onSetScooterEngine: (active, speedRatio, boosting) =>
         this.audio.setScooterEngineActive(active, speedRatio, boosting),
       onPlayCelebration: () => this.audio.playCelebration(),

@@ -34,7 +34,10 @@ export type GameNpcPropKind =
   | 'fishing_rod'
   | 'dice'
   | 'gobblet'
-  | 'gomoku';
+  | 'gomoku'
+  | 'mystery_card'
+  | 'poker_cards'
+  | 'uno_cards';
 
 export interface GameHallEntry {
   id: GameHallLaunchId;
@@ -301,6 +304,56 @@ export const GAME_HALL_CATALOG: readonly GameHallEntry[] = [
     propKind: 'gomoku',
     tx: 21.2,
     ty: 10.2,
+  },
+
+  // === Row 4: Entrance Classic Card & Deduction Lounge — 3 Symmetric Games ===
+  {
+    id: 'guesswho',
+    icon: '🕵️',
+    name: () => tx('猜猜我是谁', 'Tebak Siapa?'),
+    category: 'board',
+    categoryBadge: () => tx('24人推理', '24 Kartu'),
+    categoryColor: '#d98643',
+    pedestalAccent: '#f7b86e',
+    npcChar: 'lin',
+    npcCostume: 'detective_trench',
+    npcHat: 'beret',
+    propKind: 'mystery_card',
+    tx: 14.6,
+    ty: 21.8,
+    featured: true,
+  },
+  {
+    id: 'sevenfive',
+    icon: '🃏',
+    name: () => tx('七王五二三', '7-Joker-5-2-3'),
+    category: 'board',
+    categoryBadge: () => tx('抢分扑克', '100 Poin'),
+    categoryColor: '#c94c4c',
+    pedestalAccent: '#ff8a80',
+    npcChar: 'milo',
+    npcCostume: 'retro_college',
+    npcHat: 'beanie',
+    propKind: 'poker_cards',
+    tx: 21.8,
+    ty: 14.6,
+    featured: true,
+  },
+  {
+    id: 'uno',
+    icon: '🌈',
+    name: () => tx('UNO 卡牌', 'UNO Klasik'),
+    category: 'board',
+    categoryBadge: () => tx('108张', '1v1 UNO'),
+    categoryColor: '#3b8ad9',
+    pedestalAccent: '#ffd454',
+    npcChar: 'lin',
+    npcCostume: 'casual_hoodie',
+    npcHat: 'baseball_cap',
+    propKind: 'uno_cards',
+    tx: 21.4,
+    ty: 21.4,
+    featured: true,
   },
 ];
 

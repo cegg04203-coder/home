@@ -24,7 +24,91 @@ export type PartyGameId =
   | 'badminton'
   | 'tongxin'
   | 'lantern'
-  | 'lanternWalk';
+  | 'lanternWalk'
+  | 'guesswho'
+  | 'sevenfive'
+  | 'uno';
+
+export type SevenFiveSuit = 'S' | 'H' | 'C' | 'D' | 'J';
+export type SevenFiveRank =
+  | '4'
+  | '6'
+  | '8'
+  | '9'
+  | '10'
+  | 'J'
+  | 'Q'
+  | 'K'
+  | 'A'
+  | '3'
+  | '2'
+  | '5'
+  | 'SJ'
+  | 'BJ'
+  | '7';
+
+export interface SevenFiveCard {
+  id: string;
+  rank: SevenFiveRank;
+  suit: SevenFiveSuit;
+}
+
+export interface SevenFiveSyncState {
+  gameId: string;
+  seq: number;
+  bombMode: boolean;
+  phase: 'lobby' | 'playing' | 'finished';
+  turn: PartySlot;
+  hands: { host: SevenFiveCard[]; guest: SevenFiveCard[] };
+  deckCount: number;
+  scores: { host: number; guest: number };
+  trickCards: SevenFiveCard[];
+  trickPoints: number;
+  lastPlay: { slot: PartySlot; cards: SevenFiveCard[]; label: string } | null;
+  lastEvent: string;
+  winner: PartySlot | 'draw' | null;
+}
+
+export type UnoColor = 'red' | 'yellow' | 'blue' | 'green';
+export type UnoCardColor = UnoColor | 'wild';
+export type UnoCardValue =
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | 'skip'
+  | 'reverse'
+  | 'draw2'
+  | 'wild'
+  | 'wild4';
+
+export interface UnoCard {
+  id: string;
+  color: UnoCardColor;
+  value: UnoCardValue;
+}
+
+export interface UnoSyncState {
+  gameId: string;
+  seq: number;
+  phase: 'lobby' | 'playing' | 'finished';
+  turn: PartySlot;
+  activeColor: UnoColor;
+  topCard: UnoCard | null;
+  deckCount: number;
+  hands: { host: UnoCard[]; guest: UnoCard[] };
+  drawnPlayableId: string | null;
+  unoSafe: { host: boolean; guest: boolean };
+  unoVulnerable: PartySlot | null;
+  lastEvent: string;
+  winner: PartySlot | null;
+}
 export type BadmintonCourtId = 'courtyard' | 'seaside' | 'nighthall';
 export type BadmintonRacketSkinId = 'wood' | 'mint' | 'sunset' | 'cyan_night' | 'sakura';
 export type BadmintonScoreLimit = 7 | 11;
@@ -941,7 +1025,155 @@ export type PartyGameMsg =
       serverSlot: PartySlot;
       rallyId: number;
     }
-  | { game: 'badminton'; k: 'exit'; gameId: string | null; byName: string };
+  | { game: 'badminton'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 14. Guess Who? (猜猜我是谁 / Tebak Siapa?) ===
+  | {
+      game: 'guesswho';
+      k: 'start';
+      gameId: string;
+      firstTurn: PartySlot;
+      starterName: string;
+    }
+  | {
+      game: 'guesswho';
+      k: 'ready';
+      gameId: string;
+      slot: PartySlot;
+      remaining: number;
+      senderName: string;
+    }
+  | {
+      game: 'guesswho';
+      k: 'remaining';
+      gameId: string;
+      slot: PartySlot;
+      remaining: number;
+    }
+  | {
+      game: 'guesswho';
+      k: 'ask';
+      gameId: string;
+      seq: number;
+      slot: PartySlot;
+      text: string;
+      traitKey?: string;
+      senderName: string;
+    }
+  | {
+      game: 'guesswho';
+      k: 'answer';
+      gameId: string;
+      seq: number;
+      slot: PartySlot;
+      yes: boolean;
+      senderName: string;
+    }
+  | {
+      game: 'guesswho';
+      k: 'end_turn';
+      gameId: string;
+      seq: number;
+      nextTurn: PartySlot;
+    }
+  | {
+      game: 'guesswho';
+      k: 'guess';
+      gameId: string;
+      seq: number;
+      slot: PartySlot;
+      guessedId: string;
+      mySecretId: string;
+      senderName: string;
+    }
+  | {
+      game: 'guesswho';
+      k: 'guess_reveal';
+      gameId: string;
+      seq: number;
+      responderSlot: PartySlot;
+      responderSecretId: string;
+      correct: boolean;
+    }
+  | { game: 'guesswho'; k: 'sync_req'; gameId: string; slot: PartySlot }
+  | {
+      game: 'guesswho';
+      k: 'sync';
+      gameId: string;
+      seq: number;
+      phase: 'pick' | 'playing' | 'finished';
+      turn: PartySlot;
+      ready: { host: boolean; guest: boolean };
+      remaining: { host: number; guest: number };
+      pendingQuestion: {
+        seq: number;
+        asker: PartySlot;
+        text: string;
+        traitKey?: string;
+        answer: boolean | null;
+      } | null;
+      winner: PartySlot | null;
+      revealedSecrets?: Partial<Record<PartySlot, string>>;
+    }
+  | { game: 'guesswho'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 15. Seven-Jokers-Five-Two-Three (七王五二三) ===
+  | {
+      game: 'sevenfive';
+      k: 'start';
+      state: SevenFiveSyncState;
+      starterName: string;
+    }
+  | {
+      game: 'sevenfive';
+      k: 'state';
+      state: SevenFiveSyncState;
+      sfx?: 'play' | 'strong' | 'pass' | 'score' | 'deal' | 'win';
+    }
+  | {
+      game: 'sevenfive';
+      k: 'action';
+      gameId: string;
+      expectSeq: number;
+      slot: PartySlot;
+      act: 'play' | 'pass';
+      cardIds?: string[];
+      senderName: string;
+    }
+  | {
+      game: 'sevenfive';
+      k: 'rule';
+      bombMode: boolean;
+    }
+  | { game: 'sevenfive'; k: 'sync_req'; gameId: string; slot: PartySlot }
+  | { game: 'sevenfive'; k: 'exit'; gameId: string | null; byName: string }
+
+  // === 16. UNO (经典双人卡牌) ===
+  | {
+      game: 'uno';
+      k: 'start';
+      state: UnoSyncState;
+      starterName: string;
+    }
+  | {
+      game: 'uno';
+      k: 'state';
+      state: UnoSyncState;
+      sfx?: 'play' | 'strong' | 'deal' | 'wild' | 'uno' | 'catch' | 'pass' | 'win';
+    }
+  | {
+      game: 'uno';
+      k: 'action';
+      gameId: string;
+      expectSeq: number;
+      slot: PartySlot;
+      act: 'play' | 'draw' | 'pass_drawn' | 'call_uno' | 'catch_uno';
+      cardId?: string;
+      chosenColor?: UnoColor;
+      senderName: string;
+    }
+  | { game: 'uno'; k: 'sync_req'; gameId: string; slot: PartySlot }
+  | { game: 'uno'; k: 'exit'; gameId: string | null; byName: string };
 
 export interface BadmintonStatePacket {
   gameId: string;
@@ -1069,6 +1301,14 @@ export interface PartyGameHooks {
   onPlayBadmintonNetClip?: () => void;
   onPlayBadmintonJump?: () => void;
   onPlayBadmintonPoint?: (won: boolean) => void;
+  onPlayCardFlip?: () => void;
+  onPlayCardDeal?: () => void;
+  onPlayCardPlay?: (strong?: boolean) => void;
+  onPlayCardScore?: () => void;
+  onPlayCardPass?: () => void;
+  onPlayWildColor?: () => void;
+  onPlayUnoShout?: () => void;
+  onBackToLobby?: () => void;
   onSetScooterEngine?: (active: boolean, speedRatio?: number, boosting?: boolean) => void;
   onPlayCelebration: () => void;
   onCelebrationBurst: () => void;

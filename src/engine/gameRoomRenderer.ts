@@ -967,6 +967,53 @@ export function drawNpcHeldProp(
       ctx.stroke();
       break;
     }
+    case 'mystery_card': {
+      // Warm mystery portrait card with golden "?"
+      ctx.fillStyle = '#4a2f1d';
+      ctx.strokeStyle = '#f5c25b';
+      ctx.lineWidth = 1.6;
+      roundRectPath(ctx, -7, -9, 14, 18, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffe58f';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', 0, 1);
+      break;
+    }
+    case 'poker_cards': {
+      // Twin fanned poker cards with "7" and red heart
+      ctx.fillStyle = '#fff9ee';
+      ctx.strokeStyle = '#5c4230';
+      ctx.lineWidth = 1.4;
+      roundRectPath(ctx, -9, -7, 11, 14, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fffdf7';
+      roundRectPath(ctx, -2, -5, 11, 14, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d93b3b';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('7', 3.5, 2);
+      break;
+    }
+    case 'uno_cards': {
+      // Vivid 3-card red/yellow/blue UNO fan
+      const cols = ['#d93b3b', '#e5b024', '#2c78d4'];
+      cols.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#fff9ed';
+        ctx.lineWidth = 1.3;
+        roundRectPath(ctx, -9 + i * 5, -7 + i * 1.5, 9, 13, 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      break;
+    }
   }
   ctx.restore();
 }

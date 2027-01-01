@@ -3,11 +3,13 @@ import { BadmintonGame } from './badmintonGame';
 import { BombGridGame } from './bombGrid';
 import { EnergyClashGame } from './energyClash';
 import { GobbletGame } from './gobblet';
+import { GuessWhoGame } from './guessWho';
 import { LanternMansionGame } from './lanternMansion';
 import { LanternWalkMansionGame } from './lanternWalkMansion';
 import { PillowDuelGame } from './pillowDuel';
 import { SateGrillGame } from './sateGrill';
 import { ScooterDashGame } from './scooterDash';
+import { SevenFiveGame } from './sevenFive';
 import { SnakesLaddersGame } from './snakesLadders';
 import { TongxinGame } from './tongxinGame';
 import type {
@@ -21,6 +23,7 @@ import type {
   ScooterProgressPacket,
   TongxinStatePacket,
 } from './types';
+import { UnoGame } from './unoGame';
 import { WordChainGame } from './wordChain';
 import { WouldYouRatherGame } from './wouldYouRather';
 
@@ -59,6 +62,9 @@ export class PartyGamesHub {
   private tongxin: TongxinGame;
   private lantern: LanternMansionGame;
   private lanternWalk: LanternWalkMansionGame;
+  private guessWho: GuessWhoGame;
+  private sevenFive: SevenFiveGame;
+  private uno: UnoGame;
 
   private hubOverlay: HTMLDivElement;
   private hubCard: HTMLDivElement;
@@ -66,6 +72,10 @@ export class PartyGamesHub {
 
   constructor(hooks: PartyGamesHubHooks) {
     this.hooks = hooks;
+    const gameHooks: PartyGameHooks = {
+      ...hooks,
+      onBackToLobby: () => this.openHub(),
+    };
     this.snakes = new SnakesLaddersGame(hooks);
     this.gobblet = new GobbletGame(hooks);
     this.wyr = new WouldYouRatherGame(hooks);
@@ -79,6 +89,9 @@ export class PartyGamesHub {
     this.tongxin = new TongxinGame(hooks);
     this.lantern = new LanternMansionGame(hooks);
     this.lanternWalk = new LanternWalkMansionGame(hooks);
+    this.guessWho = new GuessWhoGame(gameHooks);
+    this.sevenFive = new SevenFiveGame(gameHooks);
+    this.uno = new UnoGame(gameHooks);
 
     this.hubOverlay = document.createElement('div');
     this.hubOverlay.className = 'modal-overlay hidden';
@@ -109,7 +122,10 @@ export class PartyGamesHub {
       this.badminton.openState ||
       this.tongxin.openState ||
       this.lantern.openState ||
-      this.lanternWalk.openState
+      this.lanternWalk.openState ||
+      this.guessWho.openState ||
+      this.sevenFive.openState ||
+      this.uno.openState
     );
   }
 
@@ -127,7 +143,10 @@ export class PartyGamesHub {
       this.badminton.isActiveMatch() ||
       this.tongxin.isActiveMatch() ||
       this.lantern.isActiveMatch() ||
-      this.lanternWalk.isActiveMatch()
+      this.lanternWalk.isActiveMatch() ||
+      this.guessWho.isActiveMatch() ||
+      this.sevenFive.isActiveMatch() ||
+      this.uno.isActiveMatch()
     );
   }
 
@@ -160,6 +179,9 @@ export class PartyGamesHub {
     else if (this.tongxin.openState) this.tongxin.close();
     else if (this.lantern.openState) this.lantern.close();
     else if (this.lanternWalk.openState) this.lanternWalk.close();
+    else if (this.guessWho.openState) this.guessWho.close(this.guessWho.isActiveMatch());
+    else if (this.sevenFive.openState) this.sevenFive.close(this.sevenFive.isActiveMatch());
+    else if (this.uno.openState) this.uno.close(this.uno.isActiveMatch());
   }
 
   public openGame(id: PartyGameId, pillowStage?: PillowDuelStage): void {
@@ -203,6 +225,15 @@ export class PartyGamesHub {
         break;
       case 'lanternWalk':
         this.lanternWalk.open();
+        break;
+      case 'guesswho':
+        this.guessWho.open();
+        break;
+      case 'sevenfive':
+        this.sevenFive.open();
+        break;
+      case 'uno':
+        this.uno.open();
         break;
     }
   }
@@ -248,6 +279,15 @@ export class PartyGamesHub {
       case 'lanternWalk':
         this.lanternWalk.handleMessage(msg);
         break;
+      case 'guesswho':
+        this.guessWho.handleMessage(msg);
+        break;
+      case 'sevenfive':
+        this.sevenFive.handleMessage(msg);
+        break;
+      case 'uno':
+        this.uno.handleMessage(msg);
+        break;
     }
   }
 
@@ -286,6 +326,9 @@ export class PartyGamesHub {
     this.tongxin.refreshConnectionState();
     this.lantern.refreshConnectionState();
     this.lanternWalk.refreshConnectionState();
+    this.guessWho.refreshConnectionState();
+    this.sevenFive.refreshConnectionState();
+    this.uno.refreshConnectionState();
   }
 
   public refreshLanguage(): void {
@@ -303,6 +346,9 @@ export class PartyGamesHub {
     this.tongxin.refreshLanguage();
     this.lantern.refreshLanguage();
     this.lanternWalk.refreshLanguage();
+    this.guessWho.refreshLanguage();
+    this.sevenFive.refreshLanguage();
+    this.uno.refreshLanguage();
   }
 
   public resyncOnReconnect(): void {
@@ -319,6 +365,9 @@ export class PartyGamesHub {
     this.tongxin.resyncOnReconnect();
     this.lantern.resyncOnReconnect();
     this.lanternWalk.resyncOnReconnect();
+    this.guessWho.resyncOnReconnect();
+    this.sevenFive.resyncOnReconnect();
+    this.uno.resyncOnReconnect();
   }
 
   private renderHub(): void {
@@ -347,6 +396,21 @@ export class PartyGamesHub {
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">⭐ ${tx('核心精选 · 优先推荐', 'Pilihan Utama')}</div>
           <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new" data-launch="guesswho">
+              <span class="pg-tile-ico">🕵️</span>
+              <span class="pg-tile-name">${tx('猜猜我是谁', 'Tebak Siapa?')}</span>
+              <span class="pg-tile-sub">${tx('24人像素推理 · 翻牌排除', '24 Karakter · Ya/Tidak')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="sevenfive">
+              <span class="pg-tile-ico">🃏</span>
+              <span class="pg-tile-name">${tx('七王五二三', '7-Joker-5-2-3')}</span>
+              <span class="pg-tile-sub">${tx('经典抢分扑克 · 含炸弹开关', 'Poker 100 Poin · Mode Bom')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="uno">
+              <span class="pg-tile-ico">🌈</span>
+              <span class="pg-tile-name">${tx('UNO 经典卡牌', 'UNO Klasik')}</span>
+              <span class="pg-tile-sub">${tx('108张双人 · 喊UNO抓包', '108 Kartu · Teriak UNO!')}</span>
+            </button>
             <button type="button" class="pg-hub-tile new" data-launch="mastermind">
               <span class="pg-tile-ico">🔐</span>
               <span class="pg-tile-name">${tx('颜色密码', 'Kode Warna')}</span>
@@ -435,6 +499,21 @@ export class PartyGamesHub {
         <div class="pg-hub-sec">
           <div class="pg-hub-sec-title">${PARTY_TEXT.catBoard()}</div>
           <div class="pg-hub-grid">
+            <button type="button" class="pg-hub-tile new" data-launch="guesswho">
+              <span class="pg-tile-ico">🕵️</span>
+              <span class="pg-tile-name">${tx('猜猜我是谁', 'Tebak Siapa?')}</span>
+              <span class="pg-tile-sub">${tx('4×6 像素人物', '24 Karakter')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="sevenfive">
+              <span class="pg-tile-ico">🃏</span>
+              <span class="pg-tile-name">${tx('七王五二三', '7-Joker-5-2-3')}</span>
+              <span class="pg-tile-sub">${tx('5/10/K 抢100分', 'Poker 100 Poin')}</span>
+            </button>
+            <button type="button" class="pg-hub-tile new" data-launch="uno">
+              <span class="pg-tile-ico">🌈</span>
+              <span class="pg-tile-name">${tx('UNO 卡牌', 'UNO 1v1')}</span>
+              <span class="pg-tile-sub">${tx('四色变色 · +2/+4', '108 Kartu Klasik')}</span>
+            </button>
             <button type="button" class="pg-hub-tile new" data-launch="energyclash">
               <span class="pg-tile-ico">⚡</span>
               <span class="pg-tile-name">${tx('蓄力对波', 'Adu Energi')}</span>
@@ -484,7 +563,10 @@ export class PartyGamesHub {
           target === 'badminton' ||
           target === 'tongxin' ||
           target === 'lantern' ||
-          target === 'lanternWalk'
+          target === 'lanternWalk' ||
+          target === 'guesswho' ||
+          target === 'sevenfive' ||
+          target === 'uno'
         ) {
           this.openGame(target);
         } else if (target === 'gomoku' || target === 'pictionary' || target === 'memory') {
