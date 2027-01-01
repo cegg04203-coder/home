@@ -58,7 +58,9 @@ export type CostumeId =
   | 'island_resort'
   | 'detective_trench'
   | 'ny_red_sweater'
-  | 'ny_gold_festive';
+  | 'ny_gold_festive'
+  | 'cny_red_padded_jacket'
+  | 'cny_gold_vest';
 
 export type HatId =
   | 'none'
@@ -70,7 +72,8 @@ export type HatId =
   | 'sport_headband'
   | 'bear_hood'
   | 'dino_hood'
-  | 'ny_gold_hairpin';
+  | 'ny_gold_hairpin'
+  | 'cny_lion_hairclip';
 
 export type TopId =
   | 'casual_hoodie'
@@ -88,7 +91,9 @@ export type TopId =
   | 'island_resort'
   | 'detective_trench'
   | 'ny_red_sweater'
-  | 'ny_gold_festive';
+  | 'ny_gold_festive'
+  | 'cny_red_padded_jacket'
+  | 'cny_gold_vest';
 
 export type BottomId =
   | 'denim_jeans'
@@ -616,7 +621,9 @@ export type InteractionKind =
   | 'game_npc'
   | 'ny_firework_tube'
   | 'ny_wish_jar'
-  | 'ny_fortune_tube';
+  | 'ny_fortune_tube'
+  | 'ny_angpao_pouch'
+  | 'cny_tangerine_plate';
 
 export interface SeatSlot {
   id: string;
@@ -659,4 +666,5 @@ export interface FurnitureInstance {
   lightKey?: 'left' | 'right' | 'always' | 'fireplace' | 'xmas_tree';
   christmasOnly?: boolean;
   newYearOnly?: boolean;
+  lunarFestivalOnly?: boolean;
 }

@@ -1,4 +1,5 @@
 import type { PigletState, Vec2 } from '../types';
+import type { ActiveFestival } from '../systems/newYear';
 
 export interface PigBox {
   x: number;
@@ -167,7 +168,8 @@ export function drawMiniPiglet(
   pig: PigletState,
   iso: Vec2,
   highlighted: boolean,
-  timeSec: number
+  timeSec: number,
+  festival: ActiveFestival = 'normal'
 ): PigBox {
   const cx = Math.round(iso.x);
   const cy = Math.round(iso.y);
@@ -284,6 +286,29 @@ export function drawMiniPiglet(
     ctx.fillStyle = '#eb899e';
     ctx.fillRect(-6, -13 + earTwitch, 5, 4);
 
+    // Subtle festival headpiece even while snoozing
+    if (festival === 'new_year') {
+      // Mini golden top hat tilted softly on sleeping piglet's head
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-10, -17, 9, 4);
+      ctx.fillRect(-9, -21, 7, 5);
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-9, -16, 7, 2);
+      ctx.fillRect(-8, -20, 5, 4);
+      ctx.fillStyle = '#d6423a';
+      ctx.fillRect(-8, -17, 5, 1);
+    } else if (festival === 'lunar_eve' || festival === 'spring_festival') {
+      // Mini festive red-gold lion headpiece while snoozing
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-11, -18, 9, 5);
+      ctx.fillStyle = '#d6352e';
+      ctx.fillRect(-10, -17, 7, 3);
+      ctx.fillStyle = '#fff3d4';
+      ctx.fillRect(-10, -15, 7, 1);
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-8, -18, 3, 2);
+    }
+
     // Animated translucent nasal snot bubble!
     const snotR = 2.4 + Math.sin(timeSec * 2.5) * 1.4;
     ctx.fillStyle = 'rgba(210, 242, 255, 0.78)';
@@ -364,7 +389,71 @@ export function drawMiniPiglet(
     ctx.fillRect(-8, -15 + by + headDrop, 3, 2);
 
     // Accessories!
-    if (pig.accessory === 'bowtie') {
+    if (festival === 'lunar_eve' || festival === 'spring_festival') {
+      // 1. Red-gold festive mini vest with golden trim & button over piglet's round body
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-5, -19 + by, 15, 13);
+      ctx.fillStyle = '#c92e2a';
+      ctx.fillRect(-4, -18 + by, 13, 11);
+      // Golden border trim & auspicious button
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-4, -18 + by, 13, 2);
+      ctx.fillRect(-4, -9 + by, 13, 2);
+      ctx.fillRect(-4, -18 + by, 2, 11);
+      ctx.fillRect(7, -18 + by, 2, 11);
+      ctx.fillStyle = '#ffe896';
+      ctx.fillRect(1, -14 + by, 3, 3);
+
+      // 2. Mini red silk ribbon collar with round golden coin charm
+      ctx.fillStyle = '#d93832';
+      ctx.fillRect(-9, -12 + by + headDrop, 8, 2);
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-8, -10 + by + headDrop, 4, 4);
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-7, -9 + by + headDrop, 2, 2);
+
+      // 3. Cute mini red-gold Lion-Dance headpiece / Fu hairclip on top of head
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-12, -28 + by + headDrop, 11, 7);
+      ctx.fillStyle = '#d4332c';
+      ctx.fillRect(-11, -27 + by + headDrop, 9, 5);
+      // Fluffy cream lion trim & golden forehead ornament
+      ctx.fillStyle = '#fff5dc';
+      ctx.fillRect(-11, -23 + by + headDrop, 9, 2);
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-9, -29 + by + headDrop, 5, 2);
+      ctx.fillRect(-8, -26 + by + headDrop, 3, 2);
+      // Tiny white lion eyes on headpiece
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-11, -26 + by + headDrop, 2, 2);
+      ctx.fillRect(-4, -26 + by + headDrop, 2, 2);
+    } else if (festival === 'new_year') {
+      // 1. Mini red-white knit scarf around neck
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-10, -13 + by + headDrop, 10, 4);
+      ctx.fillStyle = '#d43b38';
+      ctx.fillRect(-9, -12 + by + headDrop, 8, 2);
+      ctx.fillStyle = '#fff7e6';
+      ctx.fillRect(-7, -12 + by + headDrop, 2, 2);
+      ctx.fillRect(-3, -12 + by + headDrop, 2, 2);
+      // Scarf tail fluttering gently
+      ctx.fillStyle = '#d43b38';
+      ctx.fillRect(-4, -10 + by + headDrop, 3, 4);
+      ctx.fillStyle = '#fff7e6';
+      ctx.fillRect(-4, -8 + by + headDrop, 3, 1);
+
+      // 2. Golden pixel mini top hat with crimson ribbon band
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-12, -25 + by + headDrop, 11, 3);
+      ctx.fillRect(-10, -31 + by + headDrop, 7, 7);
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-11, -24 + by + headDrop, 9, 1);
+      ctx.fillRect(-9, -30 + by + headDrop, 5, 5);
+      ctx.fillStyle = '#fff0a8';
+      ctx.fillRect(-8, -29 + by + headDrop, 2, 3);
+      ctx.fillStyle = '#d43b38';
+      ctx.fillRect(-9, -26 + by + headDrop, 5, 1);
+    } else if (pig.accessory === 'bowtie') {
       ctx.fillStyle = '#c93e44';
       ctx.fillRect(-7, -11 + by + headDrop, 5, 3);
       ctx.fillStyle = '#f5cb66';
@@ -385,6 +474,24 @@ export function drawMiniPiglet(
   }
 
   ctx.restore();
+
+  // Occasional subtle twinkling mini-star particles above piglet in New Year / Spring Festival mode
+  if (festival !== 'normal' && !isSleeping) {
+    const phase = (timeSec * 1.4) % 3.2;
+    if (phase < 1.8) {
+      const alpha = Math.sin((phase / 1.8) * Math.PI) * 0.78;
+      const sx = cx + Math.sin(timeSec * 2.1) * 8;
+      const sy = cy - 33 - phase * 5;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.fillStyle = festival === 'new_year' ? '#ffe88c' : '#ffcf5c';
+      ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 3, 2, 6);
+      ctx.fillRect(Math.round(sx) - 3, Math.round(sy) - 1, 6, 2);
+      ctx.fillStyle = '#fffaf0';
+      ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 1, 2, 2);
+      ctx.restore();
+    }
+  }
 
   // Bathing white soap bubbles
   if (isBathing) {

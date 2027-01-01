@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GAME_HALL_BY_ID, type GameHallLaunchId } from '../data/gameHallCatalog';
 import { POOL_4F_RECT, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { getFoodDef } from '../data/foodCatalog';
+import { isLunarFestival, type ActiveFestival } from '../systems/newYear';
 import { MAP_COLS, MAP_ROWS } from './iso';
 import type { LoadedAssets } from './assetLoader';
 import type { FloorId, FurnitureInstance, Painting, TimeOfDay, WorldSyncState } from '../types';
@@ -474,8 +475,10 @@ export function buildRoom3D(
   assets: LoadedAssets,
   textures: Villa3DTextureBank,
   xmasActive: boolean,
-  newYearActive = false
+  activeFestival: ActiveFestival = 'normal'
 ): BuiltRoom3D {
+  const newYearActive = activeFestival !== 'normal';
+  const lunarActive = isLunarFestival(activeFestival);
   const root = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -1064,13 +1067,37 @@ export function buildRoom3D(
       }
       root.add(bulb);
     }
+
+    // Spring Festival / Lunar Eve 3D Couplets (春联) & Inverted Fu diamond plaque (倒福) on 1F wall
+    if (lunarActive && map.floor === 1) {
+      const coupletGroup = new THREE.Group();
+      // Top horizontal banner
+      addBox(coupletGroup, 1.35, 0.26, 0.06, lanternMat, 10.8, 2.92, 0.26, false, false);
+      addBox(coupletGroup, 1.15, 0.1, 0.07, goldMat, 10.8, 2.92, 0.27, false, false);
+      // Left & Right vertical couplet scrolls
+      for (const cx of [9.75, 11.85]) {
+        addBox(coupletGroup, 0.24, 1.45, 0.06, lanternMat, cx, 2.05, 0.26, false, false);
+        addBox(coupletGroup, 0.1, 1.15, 0.07, goldMat, cx, 2.05, 0.27, false, false);
+      }
+      // Diamond Fu plaque rotated 45 deg
+      const fuMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.56, 0.06)), lanternMat);
+      fuMesh.position.set(10.8, 2.15, 0.26);
+      fuMesh.rotation.z = Math.PI / 4;
+      coupletGroup.add(fuMesh);
+      const fuGold = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.28, 0.07)), goldMat);
+      fuGold.position.set(10.8, 2.15, 0.27);
+      fuGold.rotation.z = Math.PI / 4;
+      coupletGroup.add(fuGold);
+      root.add(coupletGroup);
+    }
   }
 
   // === 5. Furniture & Game Room 3D Pedestals (Single-Source Mapped from `map.furniture`) ===
   for (const furn of map.furniture) {
     if (furn.christmasOnly && !xmasActive) continue;
     if (furn.newYearOnly && !newYearActive) continue;
-    const entry = buildFurnitureEntry3D(furn, world, assets, trackGeo, trackMat, ownedTextures);
+    if (furn.lunarFestivalOnly && !lunarActive) continue;
+    const entry = buildFurnitureEntry3D(furn, world, assets, trackGeo, trackMat, ownedTextures, activeFestival);
     root.add(entry.group);
     furnitureEntries.set(furn.id, entry);
 
@@ -1114,7 +1141,8 @@ function buildFurnitureEntry3D(
   assets: LoadedAssets,
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T,
-  ownedTextures: THREE.Texture[]
+  ownedTextures: THREE.Texture[],
+  activeFestival: ActiveFestival = 'normal'
 ): BuiltFurnitureEntry3D {
   const group = new THREE.Group();
   group.position.set(furn.x, 0, furn.y);
@@ -1299,16 +1327,42 @@ function buildFurnitureEntry3D(
           box(0.12, 0.8, 0.12, 0x754b2a, lx, 0.4, lz);
         }
       }
-      // Render active 1F table food items if present!
-      for (const item of world.tableItems) {
-        const def = getFoodDef(item.item);
-        const sx = item.slotIndex === 0 ? -0.52 : item.slotIndex === 2 ? 0.52 : 0;
-        const sz = item.slotIndex === 0 ? -0.24 : item.slotIndex === 2 ? 0.24 : 0;
-        box(0.42, 0.04, 0.42, 0xfaf4e8, sx, 0.9, sz);
-        if ((item.bitesLeft ?? 3) > 0) {
-          const foodCol = def.preferCenter ? 0xe68a5c : 0xd4944e;
-          box(0.24, 0.14, 0.24, foodCol, sx, 0.98, sz);
+      // Render active 1F table food items if present, or automatic festival feast spread!
+      if (world.tableItems.length > 0) {
+        for (const item of world.tableItems) {
+          const def = getFoodDef(item.item);
+          const sx = item.slotIndex === 0 ? -0.52 : item.slotIndex === 2 ? 0.52 : 0;
+          const sz = item.slotIndex === 0 ? -0.24 : item.slotIndex === 2 ? 0.24 : 0;
+          box(0.42, 0.04, 0.42, 0xfaf4e8, sx, 0.9, sz);
+          if ((item.bitesLeft ?? 3) > 0) {
+            const foodCol = def.preferCenter ? 0xe68a5c : 0xd4944e;
+            box(0.24, 0.14, 0.24, foodCol, sx, 0.98, sz);
+          }
         }
+      } else if (isLunarFestival(activeFestival)) {
+        // Festive crimson-gold runner + 4 Reunion Dinner dishes (Dumplings, Fish, Meatballs, Tangyuan)
+        box(1.5, 0.02, 0.72, 0xc8342e, 0, 0.89, 0);
+        box(1.54, 0.015, 0.76, 0xf5cb5c, 0, 0.885, 0);
+        // Dumplings
+        box(0.38, 0.04, 0.38, 0xfaf4e8, -0.52, 0.92, -0.24);
+        box(0.24, 0.12, 0.24, 0xfff3d4, -0.52, 0.99, -0.24);
+        // Steamed Fish
+        box(0.52, 0.04, 0.32, 0xfaf4e8, 0.04, 0.92, -0.14);
+        box(0.38, 0.11, 0.18, 0xd8d0c0, 0.04, 0.99, -0.14);
+        // Four-Joy Braised Meatballs
+        box(0.38, 0.04, 0.38, 0xfaf4e8, 0.54, 0.92, 0.2);
+        box(0.22, 0.14, 0.22, 0x8f3b22, 0.54, 1.0, 0.2);
+        // Sweet Tangyuan red bowl
+        box(0.34, 0.12, 0.34, 0xc83a34, -0.18, 0.95, 0.32);
+        box(0.22, 0.06, 0.22, 0xfff5e4, -0.18, 1.02, 0.32);
+      } else if (activeFestival === 'new_year') {
+        // New Year spread: Hot Noodles, Kue Keranjang Rice Cake, Strawberry Cake
+        box(0.36, 0.12, 0.36, 0xc83a34, -0.52, 0.95, -0.22);
+        box(0.26, 0.06, 0.26, 0xffefad, -0.52, 1.02, -0.22);
+        box(0.4, 0.04, 0.4, 0xc83a34, 0, 0.91, 0);
+        box(0.26, 0.13, 0.26, 0xd48334, 0, 0.99, 0);
+        box(0.38, 0.04, 0.38, 0xfaf4e8, 0.52, 0.91, 0.22);
+        box(0.24, 0.15, 0.24, 0xfff2e2, 0.52, 0.99, 0.22);
       }
       break;
     }
@@ -1672,6 +1726,20 @@ function buildFurnitureEntry3D(
           pointLight = new THREE.PointLight(0xffb85c, 0.85, 5.2, 1.8);
           pointLight.position.set(0, 1.0, 0);
           group.add(pointLight);
+        } else if (furn.spriteKey === 'ny_angpao_pouch') {
+          // Tabletop red envelope (Angpao) pouch on warm wooden tray
+          box(0.52, 0.12, 0.42, 0xa86f42, 0, 0.06, 0);
+          box(0.34, 0.42, 0.14, 0xcf302b, 0, 0.32, 0);
+          box(0.14, 0.14, 0.16, 0xf5cb5c, 0, 0.34, 0, { emissive: 0xffcf56, emissiveIntensity: 0.4 });
+        } else if (furn.spriteKey === 'cny_tangerine_plate') {
+          // Festive red-gold tray with bright mandarin oranges
+          box(0.54, 0.12, 0.54, 0xb9342e, 0, 0.06, 0);
+          box(0.58, 0.04, 0.58, 0xf5cb5c, 0, 0.13, 0);
+          box(0.16, 0.14, 0.16, 0xf28724, -0.11, 0.21, -0.06);
+          box(0.16, 0.14, 0.16, 0xf28724, 0.11, 0.21, -0.04);
+          box(0.16, 0.14, 0.16, 0xff9b38, 0, 0.22, 0.1);
+          box(0.14, 0.12, 0.14, 0xf28724, 0, 0.33, 0);
+          box(0.1, 0.04, 0.08, 0x4e9c46, 0.03, 0.4, 0);
         } else {
           box(1.05, 0.75, 1.05, 0xa8764b, 0, 0.38, 0);
         }

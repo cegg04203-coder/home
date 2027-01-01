@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GAME_HALL_BY_ID, GAME_HALL_CATALOG, type GameHallLaunchId } from '../data/gameHallCatalog';
 import { getFloorMap, isPointInPool } from '../data/villaMaps';
 import { isChristmasActive } from '../systems/calendar';
+import type { ActiveFestival } from '../systems/newYear';
 import { tx } from '../i18n';
 import type { LoadedAssets } from './assetLoader';
 import { CostumeSpriteBaker, drawPixelHat, resolveOutfitParts } from './costumeBaker';
@@ -46,6 +47,7 @@ export interface Villa3DFrameState {
   remotePropFlip: boolean;
   remoteHideLabel: boolean;
   newYearActive?: boolean;
+  activeFestival?: ActiveFestival;
 }
 
 export interface Villa3DCallbacks {
@@ -158,7 +160,7 @@ export class Villa3DRenderer {
   private builtRoom: BuiltRoom3D | null = null;
   private builtFloor: FloorId | null = null;
   private builtXmas = false;
-  private builtNewYear = false;
+  private builtFestival: ActiveFestival = 'normal';
   private builtTableSig = '';
   private builtPaintingSig = '';
 
@@ -521,7 +523,8 @@ export class Villa3DRenderer {
 
   private ensureRoomBuilt(state: Villa3DFrameState): void {
     const xmas = isChristmasActive(state.world.christmasMode);
-    const newYear = Boolean(state.newYearActive);
+    const festival: ActiveFestival =
+      state.activeFestival ?? (state.newYearActive ? 'new_year' : 'normal');
     const tableSig =
       state.viewFloor === 1
         ? state.world.tableItems.map((t) => `${t.slotIndex}:${t.item}:${t.bitesLeft}`).join('|')
@@ -533,7 +536,7 @@ export class Villa3DRenderer {
       this.builtRoom &&
       this.builtFloor === state.viewFloor &&
       this.builtXmas === xmas &&
-      this.builtNewYear === newYear &&
+      this.builtFestival === festival &&
       this.builtTableSig === tableSig &&
       this.builtPaintingSig === paintingSig
     ) {
@@ -549,10 +552,10 @@ export class Villa3DRenderer {
     this.clearNpcEntities();
 
     const map = getFloorMap(state.viewFloor);
-    this.builtRoom = buildRoom3D(map, state.world, this.assets, this.textures, xmas, newYear);
+    this.builtRoom = buildRoom3D(map, state.world, this.assets, this.textures, xmas, festival);
     this.builtFloor = state.viewFloor;
     this.builtXmas = xmas;
-    this.builtNewYear = newYear;
+    this.builtFestival = festival;
     this.builtTableSig = tableSig;
     this.builtPaintingSig = paintingSig;
     this.scene.add(this.builtRoom.root);
@@ -725,7 +728,16 @@ export class Villa3DRenderer {
       this.pigGroup.position.set(pig.x, 0.02, pig.y);
       this.pigPlane.rotation.y = camAzimuth;
       this.pigCtx.clearRect(0, 0, 96, 96);
-      drawMiniPiglet(this.pigCtx, pig, { x: 48, y: 82 }, state.nearestFurniture?.interaction === 'piglet', state.timeSec);
+      const pigFestival: ActiveFestival =
+        state.activeFestival ?? (state.newYearActive ? 'new_year' : 'normal');
+      drawMiniPiglet(
+        this.pigCtx,
+        pig,
+        { x: 48, y: 82 },
+        state.nearestFurniture?.interaction === 'piglet',
+        state.timeSec,
+        pigFestival
+      );
       this.pigTex.needsUpdate = true;
     } else {
       this.pigGroup.visible = false;

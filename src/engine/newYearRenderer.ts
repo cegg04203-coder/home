@@ -1,4 +1,5 @@
 import type { TimeOfDay } from '../types';
+import { isLunarFestival, type ActiveFestival } from '../systems/newYear';
 import { tileToIso, WALL_HEIGHT } from './iso';
 
 export interface NewYearBox {
@@ -127,7 +128,8 @@ function drawNewYearWallCharm(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  timeSec: number
+  timeSec: number,
+  invertedFu = false
 ): void {
   const pulse = 0.85 + 0.15 * Math.sin(timeSec * 2.2);
   ctx.save();
@@ -149,12 +151,17 @@ function drawNewYearWallCharm(
   ctx.strokeRect(-8, -8, 16, 16);
   ctx.restore();
 
-  // Stylized pixel gold knot / "福" motif
+  // Stylized pixel gold knot / inverted "福" (福到了) motif
+  ctx.save();
+  if (invertedFu) {
+    ctx.rotate(Math.PI);
+  }
   ctx.fillStyle = '#ffe285';
   ctx.fillRect(-4, -4, 8, 2);
   ctx.fillRect(-1, -6, 2, 12);
   ctx.fillRect(-4, 0, 8, 2);
   ctx.fillRect(-3, 3, 6, 2);
+  ctx.restore();
 
   // Bottom tiny tassel
   ctx.fillStyle = '#f2c155';
@@ -164,16 +171,56 @@ function drawNewYearWallCharm(
   ctx.restore();
 }
 
+function drawSpringCoupletPair(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  spanX: number
+): void {
+  ctx.save();
+  // Horizontal top banner (横批)
+  ctx.fillStyle = '#3a2016';
+  ctx.fillRect(Math.round(cx - 22), Math.round(cy - 10), 44, 12);
+  ctx.fillStyle = '#c8342e';
+  ctx.fillRect(Math.round(cx - 21), Math.round(cy - 9), 42, 10);
+  ctx.fillStyle = '#f5cb5c';
+  for (let i = 0; i < 4; i++) {
+    ctx.fillRect(Math.round(cx - 16 + i * 9), Math.round(cy - 6), 5, 4);
+  }
+
+  // Left & Right vertical red couplet scrolls (上下联)
+  for (const sx of [cx - spanX, cx + spanX]) {
+    const x = Math.round(sx);
+    const y = Math.round(cy + 4);
+    ctx.fillStyle = '#3a2016';
+    ctx.fillRect(x - 6, y, 12, 46);
+    ctx.fillStyle = '#c8342e';
+    ctx.fillRect(x - 5, y + 1, 10, 44);
+    ctx.strokeStyle = '#f5cb5c';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 4.5, y + 1.5, 9, 43);
+    // Golden pixel calligraphy strokes
+    ctx.fillStyle = '#ffe58f';
+    for (let k = 0; k < 5; k++) {
+      ctx.fillRect(x - 2, y + 5 + k * 8, 4, 2);
+      ctx.fillRect(x - 1, y + 7 + k * 8, 3, 2);
+    }
+  }
+  ctx.restore();
+}
+
 /**
- * Lightweight warm-wood pixel New Year decor for 1F Living Room:
- * golden string lights along upper walls, 4 swaying red lanterns, and 2 wall charms.
+ * Lightweight warm-wood pixel New Year / Spring Festival decor for 1F Living Room:
+ * golden string lights along upper walls, swaying red lanterns, inverted "福" charms & Spring couplets.
  */
 export function drawNewYearLivingRoomDecor(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
-  timeOfDay: TimeOfDay
+  timeOfDay: TimeOfDay,
+  festival: ActiveFestival = 'new_year'
 ): void {
-  const glowBoost = timeOfDay === 'night' ? 1.25 : timeOfDay === 'dusk' ? 1.05 : 0.72;
+  const lunar = isLunarFestival(festival);
+  const glowBoost = (timeOfDay === 'night' ? 1.25 : timeOfDay === 'dusk' ? 1.05 : 0.72) * (lunar ? 1.12 : 1);
   const top = tileToIso(0, 0);
   const nwMid = tileToIso(0, 12);
   const neMid = tileToIso(12, 0);
@@ -224,23 +271,36 @@ export function drawNewYearLivingRoomDecor(
   drawPixelLantern(ctx, l3.x - 12, l3.y - WALL_HEIGHT + 16, timeSec, 2.2, glowBoost);
   drawPixelLantern(ctx, l4.x - 12, l4.y - WALL_HEIGHT + 16, timeSec, 3.1, glowBoost);
 
-  // Small New Year diamond wall charms on warm plaster
+  if (lunar) {
+    // Extra festive red lanterns + Spring Festival couplets (春联) on upper wall
+    const l5 = tileToIso(2.4, 0);
+    const l6 = tileToIso(20.0, 0);
+    drawPixelLantern(ctx, l5.x - 8, l5.y - WALL_HEIGHT + 16, timeSec, 0.9, glowBoost);
+    drawPixelLantern(ctx, l6.x - 12, l6.y - WALL_HEIGHT + 16, timeSec, 2.6, glowBoost);
+
+    const cp = tileToIso(10.8, 0);
+    drawSpringCoupletPair(ctx, cp.x - 18, cp.y - WALL_HEIGHT + 44, 34);
+  }
+
+  // Small New Year diamond wall charms / inverted "福" stickers on warm plaster
   const c1 = tileToIso(0, 7.0);
   const c2 = tileToIso(10.8, 0);
-  drawNewYearWallCharm(ctx, c1.x + 22, c1.y - WALL_HEIGHT + 58, timeSec);
-  drawNewYearWallCharm(ctx, c2.x - 18, c2.y - WALL_HEIGHT + 58, timeSec + 1.1);
+  drawNewYearWallCharm(ctx, c1.x + 22, c1.y - WALL_HEIGHT + 58, timeSec, lunar);
+  drawNewYearWallCharm(ctx, c2.x - 18, c2.y - WALL_HEIGHT + 58, timeSec + 1.1, lunar);
 }
 
 /**
- * Lightweight warm New Year decor for the Outdoor Yard:
+ * Lightweight warm New Year / Spring Festival decor for the Outdoor Yard:
  * golden string lights & red lanterns along upper garden borders / greenhouse corner.
  */
 export function drawNewYearYardDecor(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
-  timeOfDay: TimeOfDay
+  timeOfDay: TimeOfDay,
+  festival: ActiveFestival = 'new_year'
 ): void {
-  const glowBoost = timeOfDay === 'night' ? 1.3 : timeOfDay === 'dusk' ? 1.08 : 0.78;
+  const lunar = isLunarFestival(festival);
+  const glowBoost = (timeOfDay === 'night' ? 1.3 : timeOfDay === 'dusk' ? 1.08 : 0.78) * (lunar ? 1.12 : 1);
   const pA = tileToIso(3.2, 2.4);
   const pB = tileToIso(11.6, 2.4);
   const pC = tileToIso(19.6, 2.6);
@@ -251,6 +311,13 @@ export function drawNewYearYardDecor(
   drawPixelLantern(ctx, pA.x + 6, pA.y - 68, timeSec, 0.5, glowBoost);
   drawPixelLantern(ctx, pB.x, pB.y - 68, timeSec, 1.8, glowBoost);
   drawPixelLantern(ctx, pC.x - 6, pC.y - 68, timeSec, 2.9, glowBoost);
+
+  if (lunar) {
+    const pM1 = tileToIso(7.4, 2.4);
+    const pM2 = tileToIso(15.6, 2.5);
+    drawPixelLantern(ctx, pM1.x, pM1.y - 62, timeSec, 1.1, glowBoost);
+    drawPixelLantern(ctx, pM2.x, pM2.y - 62, timeSec, 2.3, glowBoost);
+  }
 }
 
 /** Interactive 1F Living Room prop: Glowing New Year Wishing Jar */
@@ -455,6 +522,124 @@ export function drawNewYearFireworkTube(
   return { x: x - 15, y: y - 40, w: 30, h: 46, footY: y + 4 };
 }
 
+/** Interactive 1F Living Room prop: Pixel Red Envelope (Angpao) Pouch on warm low tray */
+export function drawNewYearAngpaoPouch(
+  ctx: CanvasRenderingContext2D,
+  iso: { x: number; y: number },
+  highlighted: boolean,
+  timeSec: number
+): NewYearBox {
+  const x = Math.round(iso.x);
+  const y = Math.round(iso.y);
+  const bob = Math.sin(timeSec * 3.2) * 1.4;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(42, 24, 16, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 3, 15, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (highlighted) {
+    ctx.strokeStyle = '#ffe58f';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 3, 19, 9, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Warm wooden mini tray
+  ctx.fillStyle = '#3a2216';
+  ctx.fillRect(x - 13, y - 5, 26, 8);
+  ctx.fillStyle = '#a86f42';
+  ctx.fillRect(x - 12, y - 4, 24, 6);
+
+  // Stacked crimson & gold pixel red envelopes (Angpao)
+  const ey = Math.round(y - 24 + bob);
+  ctx.fillStyle = '#3a2016';
+  ctx.fillRect(x - 9, ey, 18, 20);
+  ctx.fillStyle = '#cf302b';
+  ctx.fillRect(x - 8, ey + 1, 16, 18);
+  // Flap fold & golden coin seal
+  ctx.fillStyle = '#a6201c';
+  ctx.fillRect(x - 8, ey + 5, 16, 2);
+  ctx.fillStyle = '#f5cb5c';
+  ctx.fillRect(x - 3, ey + 5, 6, 6);
+  ctx.fillStyle = '#fff3b8';
+  ctx.fillRect(x - 1, ey + 7, 2, 2);
+  // Golden edge trim
+  ctx.fillStyle = '#f5cb5c';
+  ctx.fillRect(x - 8, ey + 16, 16, 2);
+
+  if (Math.sin(timeSec * 4.5) > 0.35) {
+    ctx.fillStyle = '#fff3b8';
+    ctx.fillRect(x + 8, ey - 4, 3, 3);
+  }
+
+  ctx.restore();
+  return { x: x - 15, y: y - 32, w: 30, h: 38, footY: y + 4 };
+}
+
+/** Interactive 1F Living Room prop: Mandarin Orange / Spring Candy Tray (砂糖橘果盘) */
+export function drawTangerineFruitPlate(
+  ctx: CanvasRenderingContext2D,
+  iso: { x: number; y: number },
+  highlighted: boolean,
+  timeSec: number
+): NewYearBox {
+  const x = Math.round(iso.x);
+  const y = Math.round(iso.y);
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(42, 24, 16, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 3, 16, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (highlighted) {
+    ctx.strokeStyle = '#ffe58f';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 3, 20, 10, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Low festive red-gold pedestal stand
+  ctx.fillStyle = '#3a2216';
+  ctx.fillRect(x - 13, y - 6, 26, 9);
+  ctx.fillStyle = '#b9342e';
+  ctx.fillRect(x - 12, y - 5, 24, 7);
+  ctx.fillStyle = '#f5cb5c';
+  ctx.fillRect(x - 12, y - 1, 24, 2);
+
+  // Pile of bright mandarin oranges (砂糖橘) with green leaves
+  const oranges: Array<[number, number]> = [
+    [-6, -9],
+    [0, -9],
+    [6, -9],
+    [-3, -13],
+    [3, -13],
+  ];
+  for (const [ox, oy] of oranges) {
+    ctx.fillStyle = '#3a2216';
+    ctx.fillRect(x + ox - 3, y + oy - 3, 7, 6);
+    ctx.fillStyle = '#f28724';
+    ctx.fillRect(x + ox - 2, y + oy - 2, 5, 4);
+    ctx.fillStyle = '#ffc05c';
+    ctx.fillRect(x + ox - 1, y + oy - 2, 2, 2);
+  }
+  ctx.fillStyle = '#4e9c46';
+  ctx.fillRect(x - 2, y - 18, 4, 2);
+  ctx.fillRect(x + 3, y - 17, 3, 2);
+
+  if (Math.sin(timeSec * 3.8 + 1) > 0.4) {
+    ctx.fillStyle = '#fff3b8';
+    ctx.fillRect(x - 11, y - 17, 2, 2);
+  }
+
+  ctx.restore();
+  return { x: x - 16, y: y - 24, w: 32, h: 30, footY: y + 4 };
+}
+
 interface OverlayParticle {
   x: number;
   y: number;
@@ -495,19 +680,26 @@ export class NewYearFireworkOverlay {
     this.ctx.imageSmoothingEnabled = false;
   }
 
-  public launchSingle(normX = 0.5, normY = 0.28): void {
+  public launchSingle(normX = 0.5, normY = 0.28, theme: 'new_year' | 'spring_festival' = 'new_year'): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cx = w * normX;
     const cy = h * normY;
-    const palettes = [
-      ['#ffe57f', '#ff8c66', '#fff8d6', '#f25c54'],
-      ['#ffd966', '#ff9ecd', '#fff4cc', '#ffb36b'],
-      ['#8ef0c0', '#ffe382', '#a8dcff', '#ffffff'],
-      ['#ff7c7c', '#ffd166', '#ffe9a8', '#ffad70'],
-    ];
+    const palettes =
+      theme === 'spring_festival'
+        ? [
+            ['#ff4d45', '#ffd35c', '#fff4cc', '#e8382f'],
+            ['#ffd152', '#ff6b52', '#fff8d6', '#ff9b42'],
+            ['#ff5e57', '#ffe27a', '#ffad5c', '#ffffff'],
+          ]
+        : [
+            ['#ffe57f', '#ff8c66', '#fff8d6', '#f25c54'],
+            ['#ffd966', '#ff9ecd', '#fff4cc', '#ffb36b'],
+            ['#8ef0c0', '#ffe382', '#a8dcff', '#ffffff'],
+            ['#ff7c7c', '#ffd166', '#ffe9a8', '#ffad70'],
+          ];
     const pal = palettes[Math.floor(Math.random() * palettes.length)];
-    const count = 28;
+    const count = 30;
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
       const spd = 52 + Math.random() * 115;
@@ -525,7 +717,7 @@ export class NewYearFireworkOverlay {
     this.ensureLoop();
   }
 
-  public launchMidnightShow(onBurstSound?: () => void): void {
+  public launchMidnightShow(onBurstSound?: () => void, theme: 'new_year' | 'spring_festival' = 'new_year'): void {
     const spots: Array<[number, number, number]> = [
       [0.5, 0.24, 0],
       [0.28, 0.3, 280],
@@ -537,7 +729,7 @@ export class NewYearFireworkOverlay {
     ];
     for (const [nx, ny, delay] of spots) {
       window.setTimeout(() => {
-        this.launchSingle(nx, ny);
+        this.launchSingle(nx, ny, theme);
         if (onBurstSound && (delay === 0 || delay === 520 || delay === 1180)) {
           onBurstSound();
         }

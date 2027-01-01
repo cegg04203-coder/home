@@ -23,7 +23,15 @@ export type FoodId =
   // 庭院篝火烤制小吃 & 平安夜限定 (3)
   | 'sweet_potato'
   | 'roasted_marshmallow'
-  | 'peace_apple';
+  | 'peace_apple'
+  // 元旦 & 除夕春节年夜饭限定 (7)
+  | 'ny_hot_noodles'
+  | 'ny_rice_cake'
+  | 'cny_dumplings'
+  | 'cny_steamed_fish'
+  | 'cny_braised_meatballs'
+  | 'cny_tangyuan'
+  | 'cny_tangerines';
 
 export interface FoodDef {
   id: FoodId;
@@ -269,6 +277,125 @@ export const FOOD_CATALOG: FoodDef[] = [
     craftStages: ['挑选一颗圆润红亮的平安夜苹果...', '清水轻拭擦出晶莹果皮光泽...', '系上暖金色祝福丝带装盘...'],
     craftSfx: 'bake',
     eatReactions: ['咔嚓好脆甜！平安夜平平安安 🍎❄️', '和你分吃一颗平安果，好运翻倍啦 ❤️❄️', '甜甜的果香伴着雪花飘落，太幸福了 ✨'],
+  },
+
+  // === 5. 元旦 & 除夕春节年夜饭限定 ===
+  {
+    id: 'ny_hot_noodles',
+    category: 'meals',
+    name: '跨年热汤面',
+    icon: '🍜',
+    desc: '清香高汤配顺滑长寿面、溏心蛋与翠绿青菜，跨年夜暖胃又长久',
+    seasonalTag: '元旦限定',
+    isHot: true,
+    craftStages: ['慢熬金黄鲜香跨年骨汤...', '煮出顺滑不断的长寿热面条...', '码上溏心蛋、青菜与葱花出锅...'],
+    craftSfx: 'cook',
+    eatReactions: [
+      '🍜 嗦一口跨年热汤面，新的一年顺顺利利！/ Mie hangat Tahun Baru, makin lancar!',
+      '暖呼呼的热汤面太治愈了，岁岁常安康 ✨ / Hangat & nikmat di malam Tahun Baru!',
+      '面条长长久久，好运也长长久久 💛 / Semoga rezeki & bahagia panjang selalu!',
+    ],
+  },
+  {
+    id: 'ny_rice_cake',
+    category: 'desserts',
+    name: '新春小年糕 (Kue Keranjang)',
+    icon: '🥮',
+    desc: '软糯焦糖香甜小年糕，寓意步步高升、年年甜甜蜜蜜',
+    seasonalTag: '元旦限定',
+    isHot: true,
+    preferCenter: true,
+    craftStages: ['细磨糯米粉调入琥珀红糖浆...', '小火蒸出软糯弹牙的黄金年糕...', '点缀红枣片装进暖金小瓷盘...'],
+    craftSfx: 'bake',
+    eatReactions: [
+      '🥮 咬一口软糯小年糕，年年高升！/ Kue Keranjang manis, rezeki naik terus!',
+      '焦糖红糖香气满满，超Q弹～ ✨ / Kenyal & manis sekali!',
+      '新年吃年糕，好运步步高！💛 / Tahun baru makin tinggi berkahnya!',
+    ],
+  },
+  {
+    id: 'cny_dumplings',
+    category: 'meals',
+    name: '热腾腾的饺子 (Pangsit)',
+    icon: '🥟',
+    desc: '元宝造型手工水饺，热气腾腾配暖香蘸醋，除夕必吃招财进宝',
+    seasonalTag: '年夜饭限定',
+    isHot: true,
+    preferCenter: true,
+    craftStages: ['擀出圆润劲道的白嫩饺子皮...', '包进鲜美馅料捏出元宝花边...', '沸水翻滚煮出热腾腾的白胖饺子...'],
+    craftSfx: 'cook',
+    eatReactions: [
+      '🥟 吃饺子，招财进宝！/ Makan pangsit, rezeki melimpah!',
+      '热腾腾的元宝饺子咬下去一口爆汁！/ Pangsit hangat penuh berkah Imlek!',
+      '哇！好像咬到了好运硬币饺子 ✨ / Wah, dapat pangsit paling hoki!',
+    ],
+  },
+  {
+    id: 'cny_steamed_fish',
+    category: 'meals',
+    name: '清蒸年年有余 (Ikan Kukus)',
+    icon: '🐟',
+    desc: '鲜嫩整条清蒸鱼淋上热油蒸鱼豉油与葱姜丝，寓意年年有余',
+    seasonalTag: '年夜饭限定',
+    isHot: true,
+    preferCenter: true,
+    craftStages: ['铺上姜片葱段将鲜鱼清蒸至嫩滑...', '淋入秘制鲜香蒸鱼豉油...', '浇上一勺滚烫葱油激出热气香气...'],
+    craftSfx: 'cook',
+    eatReactions: [
+      '🐟 清蒸年年有余，岁岁丰足！/ Ikan kukus lezat, rezeki berlimpah setiap tahun!',
+      '鱼肉鲜嫩冒着热气，太有年夜饭氛围啦 ✨ / Ikan kukus hangat khas makan malam Imlek!',
+      '祝我们新的一年年年有余、大吉大利 🧧 / Semoga selalu berkecukupan di tahun baru!',
+    ],
+  },
+  {
+    id: 'cny_braised_meatballs',
+    category: 'meals',
+    name: '四喜红烧丸子 (Bakso Rebus)',
+    icon: '🧆',
+    desc: '酱色油亮的四喜红烧丸子配翠绿菜心，寓意团团圆圆、福禄寿喜',
+    seasonalTag: '年夜饭限定',
+    isHot: true,
+    preferCenter: true,
+    craftStages: ['细细摔打肉馅搓出圆润四喜丸子...', '文火慢焖让浓郁红烧酱汁入味...', '摆上青菜心淋上亮泽酱汁出锅...'],
+    craftSfx: 'cook',
+    eatReactions: [
+      '🧆 吃四喜丸子，团团圆圆！/ Bakso hangat, berkumpul penuh kehangatan!',
+      '酱香浓郁又软嫩多汁，幸福感拉满 💛 / Gurih lembut, nikmat sekali!',
+      '福禄寿喜齐上门，新的一年红红火火！/ Empat berkah menyertai tahun barumu!',
+    ],
+  },
+  {
+    id: 'cny_tangyuan',
+    category: 'desserts',
+    name: '甜汤圆 (Wedang Ronde)',
+    icon: '🍡',
+    desc: '热气腾腾的桂花甜汤圆，黑芝麻与花生流心甜进心坎里',
+    seasonalTag: '年夜饭限定',
+    isHot: true,
+    craftStages: ['揉好软糯糯米团包入香甜流心馅...', '清甜桂花姜糖水小火慢煮...', '盛入暖瓷碗撒上点点金桂花...'],
+    craftSfx: 'bake',
+    eatReactions: [
+      '🍡 喝碗甜汤圆，团圆美满！/ Wedang ronde manis, hangat di hati!',
+      '软糯流心一口爆香，太幸福啦 ✨ / Manis kenyal & menghangatkan malam Imlek!',
+      '愿新的一年像汤圆一样甜甜蜜蜜 🏮 / Semoga tahun baru semanis ronde hangat!',
+    ],
+  },
+  {
+    id: 'cny_tangerines',
+    category: 'desserts',
+    name: '砂糖橘果盘 (Jeruk Mandarin)',
+    icon: '🍊',
+    desc: '金灿灿的砂糖橘与新春糖果果盘，点一下剥个橘子讨个大吉大利',
+    seasonalTag: '新春果盘',
+    isHot: false,
+    preferCenter: true,
+    craftStages: ['挑选圆润饱满的带叶蜜甜砂糖橘...', '整齐码进红金喜庆新春果盘...', '点缀几颗金箔新春酥糖讨好彩头...'],
+    craftSfx: 'bake',
+    eatReactions: [
+      '🍊 吃个砂糖橘，大吉大利！/ Makan jeruk mandarin, semoga penuh hoki!',
+      '清甜爆汁！剥橘子停不下来啦 ✨ / Segar manis sekali jeruk mandarinnya!',
+      '橘香满满，把一整年的好运装进口袋 🧧 / Membawa hoki & rezeki manis!',
+    ],
   },
 ];
 

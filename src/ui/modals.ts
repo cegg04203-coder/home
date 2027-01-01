@@ -80,7 +80,7 @@ import {
   toDateKey,
   unsealWishText,
 } from '../systems/calendar';
-import type { NewYearMode } from '../systems/newYear';
+import type { ActiveFestival, NewYearMode } from '../systems/newYear';
 import { PIXEL_PALETTE, floodFill32 } from './minigames';
 import {
   FOOD_CATALOG,
@@ -353,10 +353,12 @@ export interface FeatureModalsHooks {
   onDeletePainting: (id: string) => void;
   onEnvChange: (timeOfDay: TimeOfDay, weather: WeatherType, autoTimeOfDay: boolean) => void;
   getNewYearMode?: () => NewYearMode;
+  getActiveFestival?: () => ActiveFestival;
   isNewYearActive?: () => boolean;
   onSetNewYearMode?: (mode: NewYearMode) => void;
   onStartNewYearSim10s?: () => void;
   onNewYearCheers?: () => void;
+  onNewYearAngpao?: () => void;
   onPageTurnSfx: () => void;
   onToast: (msg: string) => void;
 }
@@ -4236,7 +4238,15 @@ export class VillaFeatureModals {
     const sysMeta = getTimeOfDayMeta(sysTod);
     const clock = formatLocalClock();
     const nyMode = this.hooks.getNewYearMode?.() ?? 'auto';
-    const nyActive = this.hooks.isNewYearActive?.() ?? false;
+    const activeFestival = this.hooks.getActiveFestival?.() ?? (this.hooks.isNewYearActive?.() ? 'new_year' : 'normal');
+    const festBadge =
+      activeFestival === 'lunar_eve'
+        ? tx('· 当前：除夕模式', '· Aktif: Malam Imlek')
+        : activeFestival === 'spring_festival'
+          ? tx('· 当前：春节模式', '· Aktif: Imlek')
+          : activeFestival === 'new_year'
+            ? tx('· 当前：元旦模式', '· Aktif: Tahun Baru')
+            : tx('· 当前：日常模式', '· Aktif: Harian');
 
     this.card.className = 'modal-card';
     this.card.innerHTML = `
@@ -4276,20 +4286,25 @@ export class VillaFeatureModals {
 
         <div class="env-section ny-env-section">
           <div class="env-label">
-            🎆 ${tx('2027 元旦主题 / 跨年预览', 'Tema Tahun Baru 2027 / Preview')}
-            <span class="ny-env-status">${nyActive ? tx('· 已开启', '· Aktif') : tx('· 未开启', '· Nonaktif')}</span>
+            🏮 ${tx('统一节日主题模式（UTC+8 自动触发）', 'Mode Tema Festival (Otomatis UTC+8)')}
+            <span class="ny-env-status">${festBadge}</span>
           </div>
-          <div class="env-btn-group">
-            <button type="button" class="env-choice ${nyMode === 'auto' ? 'active' : ''}" data-ny-mode="auto">🗓️ ${tx('自动 (12/31~1/3)', 'Otomatis')}</button>
-            <button type="button" class="env-choice ${nyMode === 'on' ? 'active' : ''}" data-ny-mode="on">✨ ${tx('开启预览', 'Preview')}</button>
-            <button type="button" class="env-choice ${nyMode === 'off' ? 'active' : ''}" data-ny-mode="off">🌙 ${tx('关闭', 'Nonaktif')}</button>
+          <div class="env-btn-group ny-mode-grid">
+            <button type="button" class="env-choice ${nyMode === 'auto' ? 'active' : ''}" data-ny-mode="auto">🗓️ ${tx('自动', 'Auto')}</button>
+            <button type="button" class="env-choice ${nyMode === 'normal' ? 'active' : ''}" data-ny-mode="normal">🏡 ${tx('日常', 'Harian')}</button>
+            <button type="button" class="env-choice ${nyMode === 'new_year' ? 'active' : ''}" data-ny-mode="new_year">🎆 ${tx('元旦', 'Thn Baru')}</button>
+            <button type="button" class="env-choice ${nyMode === 'lunar_eve' ? 'active' : ''}" data-ny-mode="lunar_eve">🏮 ${tx('除夕', 'Mlm Imlek')}</button>
+            <button type="button" class="env-choice ${nyMode === 'spring_festival' ? 'active' : ''}" data-ny-mode="spring_festival">🧧 ${tx('春节', 'Imlek')}</button>
           </div>
           <div class="inline-row" style="margin-top:8px; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn-warm" id="btn-ny-sim10" style="flex:1; font-size:12.5px; padding:7px 10px;">
               ⏱️ ${tx('模拟最后 10 秒倒计时', 'Simulasi 10 Detik Terakhir')}
             </button>
-            <button type="button" class="btn-secondary" id="btn-ny-cheers-env" style="font-size:12.5px; padding:7px 12px;">
-              🥂 ${tx('干杯 / Bersulang', 'Bersulang')}
+            <button type="button" class="btn-primary" id="btn-ny-angpao-env" style="font-size:12.5px; padding:7px 11px;">
+              🧧 ${tx('发红包', 'Angpao')}
+            </button>
+            <button type="button" class="btn-secondary" id="btn-ny-cheers-env" style="font-size:12.5px; padding:7px 11px;">
+              🥂 ${tx('干杯', 'Bersulang')}
             </button>
           </div>
         </div>
@@ -4326,6 +4341,10 @@ export class VillaFeatureModals {
     this.card.querySelector('#btn-ny-sim10')?.addEventListener('click', () => {
       this.close();
       this.hooks.onStartNewYearSim10s?.();
+    });
+    this.card.querySelector('#btn-ny-angpao-env')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onNewYearAngpao?.();
     });
     this.card.querySelector('#btn-ny-cheers-env')?.addEventListener('click', () => {
       this.close();

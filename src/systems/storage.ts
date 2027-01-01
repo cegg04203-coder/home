@@ -52,6 +52,8 @@ const VALID_COSTUMES: CostumeId[] = [
   'detective_trench',
   'ny_red_sweater',
   'ny_gold_festive',
+  'cny_red_padded_jacket',
+  'cny_gold_vest',
 ];
 
 export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [

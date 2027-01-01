@@ -965,6 +965,63 @@ export class CozyAudioEngine {
     });
   }
 
+  /** Bright festive coin & pentatonic chime when opening a Pixel Red Envelope (Angpao) */
+  public playAngpaoOpen(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const notes = [659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((f, idx) => {
+      const t0 = now + idx * 0.052;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.095, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.36);
+    });
+  }
+
+  /** Crisp cheerful bite & warm chime for tasting New Year / Reunion Dinner dishes */
+  public playFestiveCrunch(): void {
+    const ctx = this.ensureContext();
+    if (this.state.masterMute || !this.masterGain) return;
+    const now = ctx.currentTime;
+    // Soft crisp crunch pop
+    [0, 0.075].forEach((off, idx) => {
+      const t0 = now + off;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 540 : 720, t0);
+      osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 300 : 420, t0 + 0.055);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.09, t0 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.06);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.065);
+    });
+    // Cheerful festive sparkle note
+    const bell = ctx.createOscillator();
+    bell.type = 'sine';
+    bell.frequency.value = 1174.66;
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.001, now + 0.12);
+    bg.gain.linearRampToValueAtTime(0.065, now + 0.135);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    bell.connect(bg);
+    bg.connect(this.masterGain);
+    bell.start(now + 0.12);
+    bell.stop(now + 0.38);
+  }
+
   public playBombExplosion(): void {
     const ctx = this.ensureContext();
     if (this.state.masterMute || !this.masterGain) return;

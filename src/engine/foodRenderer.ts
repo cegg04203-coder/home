@@ -165,7 +165,11 @@ function drawDrinkItem(ctx: CanvasRenderingContext2D, item: FoodId, bites: numbe
 }
 
 function drawDishItem(ctx: CanvasRenderingContext2D, item: FoodId, bites: number, timeSec: number): void {
-  const isBowl = item === 'mushroom_soup' || item === 'teriyaki_rice';
+  const isBowl =
+    item === 'mushroom_soup' ||
+    item === 'teriyaki_rice' ||
+    item === 'ny_hot_noodles' ||
+    item === 'cny_tangyuan';
   const isBox = item === 'gingerbread_box';
 
   if (isBox) {
@@ -197,9 +201,21 @@ function drawDishItem(ctx: CanvasRenderingContext2D, item: FoodId, bites: number
     // Warm ceramic bowl
     ctx.fillStyle = '#3a241b';
     ctx.fillRect(-11, -5, 22, 10);
-    ctx.fillStyle = item === 'teriyaki_rice' ? '#433834' : '#f8f0e2';
+    const bowlBody =
+      item === 'teriyaki_rice'
+        ? '#433834'
+        : item === 'ny_hot_noodles' || item === 'cny_tangyuan'
+          ? '#c83a34'
+          : '#f8f0e2';
+    const bowlStripe =
+      item === 'teriyaki_rice'
+        ? '#b84238'
+        : item === 'ny_hot_noodles' || item === 'cny_tangyuan'
+          ? '#f5cb5c'
+          : '#dfd2bc';
+    ctx.fillStyle = bowlBody;
     ctx.fillRect(-10, -4, 20, 8);
-    ctx.fillStyle = item === 'teriyaki_rice' ? '#b84238' : '#dfd2bc';
+    ctx.fillStyle = bowlStripe;
     ctx.fillRect(-10, 1, 20, 2);
   } else {
     // Classic ceramic dinner/dessert plate
@@ -423,6 +439,166 @@ function drawDishItem(ctx: CanvasRenderingContext2D, item: FoodId, bites: number
       ctx.fillStyle = '#f5cb5c';
       ctx.fillRect(-6, -3, 12, 2);
       ctx.fillRect(-2, -4, 4, 4);
+      break;
+    }
+    case 'ny_hot_noodles': {
+      // Golden steaming New Year longevity noodles with soft egg & bok choy
+      ctx.fillStyle = '#e5a94c'; // savory broth
+      ctx.fillRect(-9, -4, 18, 4);
+      ctx.fillStyle = '#fff0b8'; // golden noodle strands
+      ctx.fillRect(-8, -5, 11, 3);
+      ctx.fillStyle = '#f2d479';
+      ctx.fillRect(-7, -3, 9, 2);
+      // Soft-boiled egg half
+      ctx.fillStyle = '#fffaf2';
+      ctx.fillRect(2, -7, 6, 4);
+      ctx.fillStyle = '#f29f24';
+      ctx.fillRect(4, -6, 3, 2);
+      // Crisp bok choy & scallion bits
+      ctx.fillStyle = '#5c9c4e';
+      ctx.fillRect(-8, -7, 5, 3);
+      ctx.fillStyle = '#80c266';
+      ctx.fillRect(-3, -6, 2, 1);
+      drawSteam(ctx, timeSec, -13);
+      break;
+    }
+    case 'ny_rice_cake': {
+      // Glossy amber-caramel Kue Keranjang (New Year rice cake) on red lucky paper
+      ctx.fillStyle = '#c83a34'; // festive red coaster sheet
+      ctx.fillRect(-9, -2, 18, 4);
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-7, -8, 14, 8);
+      ctx.fillStyle = '#c4742d'; // caramel glutinous cake body
+      ctx.fillRect(-6, -7, 12, 6);
+      ctx.fillStyle = '#e09544'; // glossy top glaze
+      ctx.fillRect(-5, -7, 10, 3);
+      ctx.fillStyle = '#fff0c8'; // highlight
+      ctx.fillRect(-4, -6, 4, 1);
+      // Tiny red jujube garnish on top
+      ctx.fillStyle = '#a82c2c';
+      ctx.fillRect(-1, -9, 3, 2);
+      drawSteam(ctx, timeSec, -14);
+      break;
+    }
+    case 'cny_dumplings': {
+      // Plump golden-white crescent Jiaozi dumplings + tiny soy-vinegar saucer
+      const dSpots: Array<[number, number]> = [
+        [-6, -4],
+        [0, -5],
+        [5, -4],
+        [-3, -2],
+        [3, -2],
+      ];
+      for (const [dx, dy] of dSpots) {
+        ctx.fillStyle = '#3a241b';
+        ctx.fillRect(dx - 3, dy - 3, 7, 5);
+        ctx.fillStyle = '#fff7e4';
+        ctx.fillRect(dx - 2, dy - 2, 5, 3);
+        ctx.fillStyle = '#edd8b0';
+        ctx.fillRect(dx - 2, dy, 5, 1);
+      }
+      // Mini soy sauce dipping dish on corner
+      ctx.fillStyle = '#c83a34';
+      ctx.fillRect(7, -1, 4, 3);
+      ctx.fillStyle = '#472116';
+      ctx.fillRect(8, 0, 2, 1);
+      drawSteam(ctx, timeSec, -13);
+      break;
+    }
+    case 'cny_steamed_fish': {
+      // Whole steamed fish on platter with soy glaze, ginger & bright scallion shreds
+      ctx.fillStyle = '#3a241b';
+      ctx.fillRect(-11, -6, 22, 8);
+      // Tail fin
+      ctx.fillStyle = '#b98b5b';
+      ctx.fillRect(8, -7, 4, 7);
+      // Fish body
+      ctx.fillStyle = '#dfd8cc';
+      ctx.fillRect(-9, -5, 18, 6);
+      ctx.fillStyle = '#f5f0e4';
+      ctx.fillRect(-7, -4, 13, 3);
+      // Soy glaze pool
+      ctx.fillStyle = '#7a3f1e';
+      ctx.fillRect(-8, 0, 16, 2);
+      // Eye & crimson chili + green scallion strips
+      ctx.fillStyle = '#2b1b14';
+      ctx.fillRect(-8, -4, 2, 2);
+      ctx.fillStyle = '#5da84e';
+      ctx.fillRect(-4, -6, 7, 2);
+      ctx.fillStyle = '#e0483c';
+      ctx.fillRect(-1, -6, 2, 2);
+      drawSteam(ctx, timeSec, -14, 'rgba(255, 250, 236, 0.85)');
+      break;
+    }
+    case 'cny_braised_meatballs': {
+      // Four glossy braised Four-Joy meatballs (四喜丸子) on crisp bok choy leaves
+      ctx.fillStyle = '#4d8c45';
+      ctx.fillRect(-9, -2, 18, 4);
+      const balls: Array<[number, number]> = [
+        [-5, -5],
+        [1, -5],
+        [-2, -8],
+        [4, -3],
+      ];
+      for (const [bx, by] of balls) {
+        ctx.fillStyle = '#3a241b';
+        ctx.fillRect(bx - 3, by - 3, 6, 6);
+        ctx.fillStyle = '#8f3b22';
+        ctx.fillRect(bx - 2, by - 2, 4, 4);
+        ctx.fillStyle = '#c4633a'; // caramelized glaze shine
+        ctx.fillRect(bx - 1, by - 2, 2, 1);
+      }
+      drawSteam(ctx, timeSec, -15);
+      break;
+    }
+    case 'cny_tangyuan': {
+      // Sweet osmanthus syrup bowl with plump white & pink Tangyuan rice balls
+      ctx.fillStyle = '#f2d9a0'; // warm sweet ginger-osmanthus broth
+      ctx.fillRect(-9, -4, 18, 4);
+      const balls: Array<[number, number, string]> = [
+        [-5, -5, '#fffaf2'],
+        [0, -6, '#ffd2dc'],
+        [5, -5, '#fffaf2'],
+        [-1, -3, '#ffe7a6'],
+      ];
+      for (const [bx, by, col] of balls) {
+        ctx.fillStyle = '#3a241b';
+        ctx.fillRect(bx - 3, by - 2, 6, 5);
+        ctx.fillStyle = col;
+        ctx.fillRect(bx - 2, by - 1, 4, 3);
+      }
+      // Golden osmanthus petals
+      ctx.fillStyle = '#f5b82e';
+      ctx.fillRect(-3, -4, 1, 1);
+      ctx.fillRect(3, -5, 1, 1);
+      drawSteam(ctx, timeSec, -13);
+      break;
+    }
+    case 'cny_tangerines': {
+      // Festive red-gold tray piled with bright mandarin oranges & tiny green leaves
+      ctx.fillStyle = '#b82e2a';
+      ctx.fillRect(-10, -2, 20, 4);
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(-10, 1, 20, 1);
+      const oranges: Array<[number, number]> = [
+        [-6, -4],
+        [0, -4],
+        [6, -4],
+        [-3, -7],
+        [3, -7],
+      ];
+      for (const [ox, oy] of oranges) {
+        ctx.fillStyle = '#3a241b';
+        ctx.fillRect(ox - 3, oy - 3, 6, 5);
+        ctx.fillStyle = '#f28724';
+        ctx.fillRect(ox - 2, oy - 2, 4, 3);
+        ctx.fillStyle = '#ffbc52';
+        ctx.fillRect(ox - 1, oy - 2, 2, 1);
+      }
+      // Fresh green citrus leaves
+      ctx.fillStyle = '#4f9946';
+      ctx.fillRect(-2, -11, 4, 2);
+      ctx.fillRect(4, -10, 3, 2);
       break;
     }
   }

@@ -1,39 +1,61 @@
 import { tx } from '../i18n';
 import {
   drawRandomFortune,
+  isLunarFestival,
+  type ActiveFestival,
   type BeijingCountdown,
+  type FestivalMode,
   type NewYearFortune,
-  type NewYearMode,
   type NewYearWish,
+  type PendingAngpao,
 } from '../systems/newYear';
 
 export interface NewYearUiCallbacks {
-  getMode: () => NewYearMode;
+  getMode: () => FestivalMode;
+  getActiveFestival: () => ActiveFestival;
   isActive: () => boolean;
   getPlayerName: () => string;
   getWishes: () => NewYearWish[];
-  onSetMode: (mode: NewYearMode) => void;
+  onSetMode: (mode: FestivalMode) => void;
   onStartSim10s: () => void;
   onLaunchFirework: () => void;
-  onReplayMidnightShow: () => void;
+  onReplayMidnightShow: (kind: 'new_year' | 'spring_festival') => void;
   onCheers: () => void;
+  onSendAngpao: () => void;
+  onOpenAngpao: (angpao: PendingAngpao) => void;
+  onQuickServeFeast: () => void;
   onAddWish: (text: string) => void;
   onToggleLikeWish: (wishId: string) => void;
   onFortuneShakeSfx: () => void;
   onShareFortuneBubble: (text: string) => void;
 }
 
-type ActiveNyModal = 'none' | 'hub' | 'wish_jar' | 'fortune_tube';
+type ActiveNyModal = 'none' | 'hub' | 'wish_jar' | 'fortune_tube' | 'angpao_receive' | 'angpao_opened';
+
+export function getFestivalDisplayName(f: ActiveFestival): string {
+  switch (f) {
+    case 'new_year':
+      return tx('元旦模式', 'Mode Tahun Baru');
+    case 'lunar_eve':
+      return tx('除夕模式', 'Mode Malam Imlek');
+    case 'spring_festival':
+      return tx('春节模式', 'Mode Imlek');
+    default:
+      return tx('日常模式', 'Mode Harian');
+  }
+}
 
 export class VillaNewYearUi {
   private cb: NewYearUiCallbacks;
   private countdownPill: HTMLButtonElement;
   private cheersEmoteBtn: HTMLButtonElement | null = null;
+  private angpaoEmoteBtn: HTMLButtonElement | null = null;
   private overlay: HTMLDivElement;
   private card: HTMLDivElement;
   private celebrationCard: HTMLDivElement;
   private activeModal: ActiveNyModal = 'none';
   private currentFortune: NewYearFortune | null = null;
+  private currentAngpao: PendingAngpao | null = null;
   private shaking = false;
   private lastCountdown: BeijingCountdown | null = null;
 
@@ -46,13 +68,13 @@ export class VillaNewYearUi {
     this.countdownPill.id = 'ny-countdown-pill';
     this.countdownPill.className = 'ny-countdown-pill hidden';
     this.countdownPill.title = tx(
-      '点击打开 2027 元旦活动面板（许愿瓶 / 签筒 / 干杯 / 10秒预览）',
-      'Ketuk untuk panel Tahun Baru 2027 (Harapan / Ramalan / Bersulang / Preview)'
+      '点击打开节日活动小站（主题切换 / 红包 / 许愿瓶 / 签筒 / 10秒预览）',
+      'Ketuk untuk panel Festival (Tema / Angpao / Harapan / Ramalan / Preview)'
     );
     this.countdownPill.addEventListener('click', () => this.openHub());
     hudRoot.appendChild(this.countdownPill);
 
-    // 2. Quick 「🥂 干杯 / Bersulang」 button inside the emote bar when New Year theme is active
+    // 2. Quick 「🥂 干杯」 & 「🧧 发红包」 buttons inside the emote bar when any festival theme is active
     const emoteBar = hudRoot.querySelector('#emote-bar');
     if (emoteBar) {
       const btn = document.createElement('button');
@@ -64,9 +86,19 @@ export class VillaNewYearUi {
       btn.addEventListener('click', () => this.cb.onCheers());
       emoteBar.appendChild(btn);
       this.cheersEmoteBtn = btn;
+
+      const angBtn = document.createElement('button');
+      angBtn.type = 'button';
+      angBtn.className = 'emote-btn ny-angpao-emote-btn hidden';
+      angBtn.id = 'ny-angpao-emote-btn';
+      angBtn.textContent = '🧧';
+      angBtn.title = tx('发送趣味像素红包 (Angpao)', 'Kirim Angpao Piksel!');
+      angBtn.addEventListener('click', () => this.cb.onSendAngpao());
+      emoteBar.appendChild(angBtn);
+      this.angpaoEmoteBtn = angBtn;
     }
 
-    // 3. Modal overlay for Wish Jar / Fortune Tube / New Year Hub
+    // 3. Modal overlay for Festival Hub / Wish Jar / Fortune Tube / Angpao
     this.overlay = document.createElement('div');
     this.overlay.className = 'modal-overlay hidden';
     this.overlay.id = 'ny-modal-overlay';
@@ -78,7 +110,7 @@ export class VillaNewYearUi {
     });
     document.body.appendChild(this.overlay);
 
-    // 4. Floating Midnight Celebration Card ("2027 元旦快乐！/ Selamat Tahun Baru!")
+    // 4. Floating Midnight Celebration Card
     this.celebrationCard = document.createElement('div');
     this.celebrationCard.className = 'ny-celebration-card hidden';
     this.celebrationCard.id = 'ny-celebration-card';
@@ -100,38 +132,71 @@ export class VillaNewYearUi {
     this.overlay.classList.add('hidden');
   }
 
-  public updateCountdown(cd: BeijingCountdown, active: boolean): void {
+  public updateCountdown(cd: BeijingCountdown, activeFestival: ActiveFestival): void {
     this.lastCountdown = cd;
+    const active = activeFestival !== 'normal';
     this.countdownPill.classList.toggle('hidden', !active);
     if (this.cheersEmoteBtn) {
       this.cheersEmoteBtn.classList.toggle('hidden', !active);
       this.cheersEmoteBtn.title = tx('干杯！', 'Bersulang!');
     }
+    if (this.angpaoEmoteBtn) {
+      this.angpaoEmoteBtn.classList.toggle('hidden', !active);
+      this.angpaoEmoteBtn.title = tx('发送趣味像素红包 (Angpao)', 'Kirim Angpao Piksel!');
+    }
     if (!active) return;
 
+    const isSim = cd.isSimulating;
     this.countdownPill.classList.toggle('ny-last-ten', cd.isLastTen);
-    const prefix = tx('距跨年', 'Hitung Mundur', ' / ');
-    const simTag = cd.isSimulating ? `<span class="ny-sim-tag">${tx('预览', 'Preview')}</span>` : '';
-    const timeStr = cd.isSimulating ? cd.formattedHHMMSS : cd.formattedDisplay;
-    this.countdownPill.innerHTML = `<span class="ny-cd-icon">🎆</span><span class="ny-cd-label">${prefix}</span><span class="ny-cd-time">${timeStr}</span>${simTag}`;
+
+    if (activeFestival === 'spring_festival' && !isSim) {
+      this.countdownPill.innerHTML = `<span class="ny-cd-icon">🏮</span><span class="ny-cd-label">${tx('新春快乐', 'Selamat Imlek', ' / ')}</span><span class="ny-cd-time">2027</span>`;
+      return;
+    }
+
+    const isLunar = activeFestival === 'lunar_eve' || cd.kind === 'spring_festival';
+    const icon = isLunar ? '🏮' : '🎆';
+    const prefix = isLunar
+      ? tx('距春节', 'Menuju Imlek', ' / ')
+      : tx('距跨年', 'Hitung Mundur', ' / ');
+    const simTag = isSim ? `<span class="ny-sim-tag">${tx('预览', 'Preview')}</span>` : '';
+    const timeStr = isSim ? cd.formattedHHMMSS : cd.formattedDisplay;
+    this.countdownPill.innerHTML = `<span class="ny-cd-icon">${icon}</span><span class="ny-cd-label">${prefix}</span><span class="ny-cd-time">${timeStr}</span>${simTag}`;
   }
 
-  public showCelebrationCard(year = 2027): void {
+  public showCelebrationCard(year = 2027, kind: 'new_year' | 'spring_festival' = 'new_year'): void {
     const y = Math.max(2027, year);
+    const isSpring = kind === 'spring_festival';
+    const titleZh = isSpring ? `${y} 新春快乐！` : `${y} 元旦快乐！`;
+    const titleId = isSpring ? 'Selamat Tahun Baru Imlek!' : `Selamat Tahun Baru ${y}!`;
+    const desc = isSpring
+      ? tx(
+          '红灯高挂、爆竹辞旧，愿暖木小屋的新一年阖家团圆、大吉大利！',
+          'Semoga tahun baru Imlek di vila kayu hangat penuh rezeki, damai & kebahagiaan!'
+        )
+      : tx(
+          '愿暖木小屋的新一年平安喜乐、好运连连！',
+          'Semoga tahun baru di vila kayu hangat penuh kebahagiaan & keberuntungan!'
+        );
+
     this.celebrationCard.innerHTML = `
-      <div class="ny-cel-badge">✨ UTC+8 · ${y} ✨</div>
-      <div class="ny-cel-title">${y} 元旦快乐！</div>
-      <div class="ny-cel-sub">Selamat Tahun Baru ${y}!</div>
-      <div class="ny-cel-desc">${tx('愿暖木小屋的新一年平安喜乐、好运连连！', 'Semoga tahun baru di vila kayu hangat penuh kebahagiaan & keberuntungan!')}</div>
+      <div class="ny-cel-badge">${isSpring ? '🏮' : '✨'} UTC+8 · ${y} ${isSpring ? '🏮' : '✨'}</div>
+      <div class="ny-cel-title">${titleZh}</div>
+      <div class="ny-cel-sub">${titleId}</div>
+      <div class="ny-cel-desc">${desc}</div>
       <div class="ny-cel-actions">
         <button type="button" class="btn-warm" id="ny-cel-replay">🎇 ${tx('再放一次', 'Lagi')}</button>
+        ${isSpring ? `<button type="button" class="btn-primary" id="ny-cel-angpao">🧧 ${tx('发红包', 'Angpao')}</button>` : ''}
         <button type="button" class="btn-primary" id="ny-cel-cheers">🥂 ${tx('干杯', 'Bersulang')}</button>
         <button type="button" class="btn-secondary" id="ny-cel-close">✕ ${tx('关闭', 'Tutup')}</button>
       </div>
     `;
     this.celebrationCard.classList.remove('hidden');
     this.celebrationCard.querySelector('#ny-cel-replay')?.addEventListener('click', () => {
-      this.cb.onReplayMidnightShow();
+      this.cb.onReplayMidnightShow(kind);
+    });
+    this.celebrationCard.querySelector('#ny-cel-angpao')?.addEventListener('click', () => {
+      this.cb.onSendAngpao();
     });
     this.celebrationCard.querySelector('#ny-cel-cheers')?.addEventListener('click', () => {
       this.cb.onCheers();
@@ -145,6 +210,71 @@ export class VillaNewYearUi {
     this.celebrationCard.classList.add('hidden');
   }
 
+  public showIncomingAngpao(angpao: PendingAngpao): void {
+    this.currentAngpao = angpao;
+    this.activeModal = 'angpao_receive';
+    this.overlay.classList.remove('hidden');
+
+    this.card.className = 'modal-card ny-modal-card ny-angpao-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🧧 ${tx('收到一个新春像素红包！', 'Kamu Menerima Angpao Piksel!')}</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <div class="ny-angpao-body">
+        <div class="ny-angpao-envelope">
+          <div class="ny-angpao-from">${tx(`来自「${angpao.fromName}」的祝福`, `Dari ${angpao.fromName}`)}</div>
+          <button type="button" class="ny-angpao-seal" id="ny-angpao-open-btn">
+            <span>開</span>
+            <small>${tx('点击拆开', 'Buka')}</small>
+          </button>
+          <div class="ny-angpao-sub">${tx('恭喜发财 · 大吉大利', 'Gong Xi Fa Cai · Penuh Hoki')}</div>
+        </div>
+      </div>
+    `;
+    this.card.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+    this.card.querySelector('#ny-angpao-open-btn')?.addEventListener('click', () => {
+      if (!this.currentAngpao) return;
+      this.cb.onOpenAngpao(this.currentAngpao);
+      this.showOpenedAngpao(this.currentAngpao);
+    });
+  }
+
+  private showOpenedAngpao(angpao: PendingAngpao): void {
+    this.activeModal = 'angpao_opened';
+    this.overlay.classList.remove('hidden');
+    const r = angpao.reward;
+
+    this.card.className = 'modal-card ny-modal-card ny-angpao-card';
+    this.card.innerHTML = `
+      <div class="modal-header">
+        <h3>🧧 ${tx('红包已拆开！', 'Angpao Terbuka!')}</h3>
+        <button type="button" class="icon-close-btn" data-close>✕</button>
+      </div>
+      <div class="ny-angpao-reward">
+        <div class="ny-angpao-reward-icon">${r.icon}</div>
+        <div class="ny-angpao-reward-title">${this.escape(r.titleZh)}</div>
+        <div class="ny-angpao-reward-title-id">${this.escape(r.titleId)}</div>
+        <div class="ny-angpao-reward-blessing">
+          <div>${this.escape(r.blessingZh)}</div>
+          <div class="ny-angpao-reward-blessing-id">${this.escape(r.blessingId)}</div>
+        </div>
+        <div class="ny-angpao-bonus-pill">✨ ${this.escape(r.bonusZh)} · ${this.escape(r.bonusId)}</div>
+        <div class="ny-angpao-actions">
+          <button type="button" class="btn-warm" id="ny-angpao-return">🧧 ${tx('回发一个红包', 'Balas Angpao')}</button>
+          <button type="button" class="btn-primary" data-close>${tx('开心收下', 'Terima Hoki!')}</button>
+        </div>
+      </div>
+    `;
+    this.card.querySelectorAll('[data-close]').forEach((el) => {
+      el.addEventListener('click', () => this.closeModal());
+    });
+    this.card.querySelector('#ny-angpao-return')?.addEventListener('click', () => {
+      this.closeModal();
+      this.cb.onSendAngpao();
+    });
+  }
+
   public refreshIfOpen(): void {
     if (this.activeModal === 'hub') this.openHub();
     else if (this.activeModal === 'wish_jar') this.openWishJar();
@@ -155,22 +285,44 @@ export class VillaNewYearUi {
     this.activeModal = 'hub';
     this.overlay.classList.remove('hidden');
     const mode = this.cb.getMode();
+    const activeFestival = this.cb.getActiveFestival();
+    const lunar = isLunarFestival(activeFestival);
     const cd = this.lastCountdown;
     const wishesCount = this.cb.getWishes().length;
+
+    const clockLabel =
+      activeFestival === 'lunar_eve'
+        ? tx('北京时间 · 距 2027 春节零点 (UTC+8)', 'Waktu Beijing · Menuju Imlek 2027 (UTC+8)')
+        : activeFestival === 'spring_festival'
+          ? tx('北京时间 · 2027 新春佳节 (UTC+8)', 'Waktu Beijing · Tahun Baru Imlek 2027 (UTC+8)')
+          : tx('北京时间统一倒计时 (UTC+8)', 'Hitung Mundur Waktu Beijing (UTC+8)');
+    const clockVal =
+      activeFestival === 'spring_festival' && !cd?.isSimulating
+        ? tx('🏮 新春大吉', '🏮 Selamat Imlek')
+        : cd
+          ? cd.isSimulating
+            ? cd.formattedHHMMSS
+            : cd.formattedDisplay
+          : '--:--:--';
 
     this.card.className = 'modal-card ny-modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🎆 ${tx('2027 元旦跨年小站', 'Sudut Tahun Baru 2027')}</h3>
+        <h3>${lunar ? '🏮' : '🎆'} ${tx('暖木节日活动小站', 'Sudut Festival Vila')} · ${getFestivalDisplayName(activeFestival)}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
       <div class="ny-hub-body">
         <div class="ny-hub-clock-box">
-          <div class="ny-hub-tz">🇨🇳 ${tx('北京时间统一倒计时 (UTC+8)', 'Hitung Mundur Waktu Beijing (UTC+8)')}</div>
-          <div class="ny-hub-time">${cd ? (cd.isSimulating ? cd.formattedHHMMSS : cd.formattedDisplay) : '--:--:--'}</div>
+          <div class="ny-hub-tz">🇨🇳 ${clockLabel}</div>
+          <div class="ny-hub-time">${clockVal}</div>
         </div>
 
         <div class="ny-hub-grid">
+          <button type="button" class="ny-action-tile" id="ny-hub-angpao">
+            <span class="ny-tile-icon">🧧</span>
+            <strong>${tx('发像素红包', 'Kirim Angpao')}</strong>
+            <small>${tx('双语吉祥祝福 + 好运 Buff', 'Berkah & buff hoki sync')}</small>
+          </button>
           <button type="button" class="ny-action-tile" id="ny-hub-cheers">
             <span class="ny-tile-icon">🥂</span>
             <strong>${tx('双人干杯', 'Bersulang')}</strong>
@@ -183,22 +335,29 @@ export class VillaNewYearUi {
           </button>
           <button type="button" class="ny-action-tile" id="ny-hub-fortune">
             <span class="ny-tile-icon">🎋</span>
-            <strong>${tx('幸运签筒', 'Tabung Ramalan')}</strong>
-            <small>${tx('摇出 2027 趣味运势签', 'Kocok ramalan hoki 2027')}</small>
+            <strong>${lunar ? tx('新春上上签', 'Ramalan Imlek') : tx('幸运签筒', 'Tabung Ramalan')}</strong>
+            <small>${tx('摇出 2027 双语好运签', 'Kocok ramalan hoki 2027')}</small>
           </button>
           <button type="button" class="ny-action-tile" id="ny-hub-fw">
             <span class="ny-tile-icon">🎇</span>
             <strong>${tx('燃放像素烟花', 'Kembang Api')}</strong>
-            <small>${tx('同步绽放暖色烟花', 'Nyalakan kembang api sync')}</small>
+            <small>${tx('同步绽放红金烟花', 'Nyalakan kembang api sync')}</small>
+          </button>
+          <button type="button" class="ny-action-tile" id="ny-hub-feast">
+            <span class="ny-tile-icon">${lunar ? '🥟' : '🍜'}</span>
+            <strong>${lunar ? tx('一键上齐年夜饭', 'Hidangkan Jamuan') : tx('一键上齐元旦餐', 'Hidangkan Menu')}</strong>
+            <small>${tx('摆上 1F 餐桌一起品尝', 'Sajikan di meja makan 1F')}</small>
           </button>
         </div>
 
         <div class="ny-hub-mode-row">
-          <div class="ny-hub-mode-label">${tx('元旦主题模式（12/31 ~ 1/3 自动开启）', 'Mode Tema Tahun Baru (Otomatis 31 Des – 3 Jan)')}</div>
-          <div class="env-btn-group">
-            <button type="button" class="env-choice ${mode === 'auto' ? 'active' : ''}" data-ny-mode="auto">🗓️ ${tx('自动', 'Otomatis')}</button>
-            <button type="button" class="env-choice ${mode === 'on' ? 'active' : ''}" data-ny-mode="on">✨ ${tx('开启预览', 'Preview')}</button>
-            <button type="button" class="env-choice ${mode === 'off' ? 'active' : ''}" data-ny-mode="off">🌙 ${tx('关闭', 'Nonaktif')}</button>
+          <div class="ny-hub-mode-label">${tx('统一节日主题模式（UTC+8 自动：元旦 12/31~1/3 · 除夕 2/5 · 春节 2/6~2/20）', 'Mode Tema Festival (Otomatis UTC+8)')}</div>
+          <div class="env-btn-group ny-mode-grid">
+            <button type="button" class="env-choice ${mode === 'auto' ? 'active' : ''}" data-ny-mode="auto">🗓️ ${tx('自动', 'Auto')}</button>
+            <button type="button" class="env-choice ${mode === 'normal' ? 'active' : ''}" data-ny-mode="normal">🏡 ${tx('日常', 'Harian')}</button>
+            <button type="button" class="env-choice ${mode === 'new_year' ? 'active' : ''}" data-ny-mode="new_year">🎆 ${tx('元旦', 'Thn Baru')}</button>
+            <button type="button" class="env-choice ${mode === 'lunar_eve' ? 'active' : ''}" data-ny-mode="lunar_eve">🏮 ${tx('除夕', 'Mlm Imlek')}</button>
+            <button type="button" class="env-choice ${mode === 'spring_festival' ? 'active' : ''}" data-ny-mode="spring_festival">🧧 ${tx('春节', 'Imlek')}</button>
           </div>
           <button type="button" class="btn-warm full-w" id="ny-hub-sim10" style="margin-top:8px;">
             ⏱️ ${tx('模拟最后 10 秒倒计时（预览零点烟花）', 'Simulasi 10 Detik Terakhir (Preview Kembang Api)')}
@@ -208,6 +367,10 @@ export class VillaNewYearUi {
     `;
 
     this.card.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
+    this.card.querySelector('#ny-hub-angpao')?.addEventListener('click', () => {
+      this.closeModal();
+      this.cb.onSendAngpao();
+    });
     this.card.querySelector('#ny-hub-cheers')?.addEventListener('click', () => {
       this.cb.onCheers();
       this.closeModal();
@@ -218,13 +381,17 @@ export class VillaNewYearUi {
       this.cb.onLaunchFirework();
       this.closeModal();
     });
+    this.card.querySelector('#ny-hub-feast')?.addEventListener('click', () => {
+      this.cb.onQuickServeFeast();
+      this.closeModal();
+    });
     this.card.querySelector('#ny-hub-sim10')?.addEventListener('click', () => {
       this.closeModal();
       this.cb.onStartSim10s();
     });
     this.card.querySelectorAll<HTMLButtonElement>('[data-ny-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.cb.onSetMode(btn.dataset.nyMode as NewYearMode);
+        this.cb.onSetMode(btn.dataset.nyMode as FestivalMode);
         this.openHub();
       });
     });
@@ -306,17 +473,19 @@ export class VillaNewYearUi {
     this.activeModal = 'fortune_tube';
     this.overlay.classList.remove('hidden');
     const f = this.currentFortune;
+    const activeFestival = this.cb.getActiveFestival();
+    const lunar = isLunarFestival(activeFestival);
 
     this.card.className = 'modal-card ny-modal-card';
     this.card.innerHTML = `
       <div class="modal-header">
-        <h3>🎋 ${tx('元旦幸运签筒', 'Tabung Ramalan Tahun Baru')}</h3>
+        <h3>🎋 ${lunar ? tx('新春上上签筒', 'Tabung Ramalan Imlek') : tx('新年幸运签筒', 'Tabung Ramalan Tahun Baru')}</h3>
         <button type="button" class="icon-close-btn" data-close>✕</button>
       </div>
       <div class="ny-fortune-body">
         <div class="ny-fortune-stage ${this.shaking ? 'shaking' : ''}" id="ny-fortune-stage">
           <div class="ny-tube-icon">🎋</div>
-          <div class="ny-tube-hint">${tx('诚心摇一摇，抽一张 2027 轻松好运签！', 'Kocok tabung untuk ramalan seru Tahun Baru 2027!')}</div>
+          <div class="ny-tube-hint">${lunar ? tx('诚心摇一摇，抽一张 2027 新春上上签！', 'Kocok tabung untuk ramalan hoki Imlek 2027!') : tx('诚心摇一摇，抽一张 2027 轻松好运签！', 'Kocok tabung untuk ramalan seru Tahun Baru 2027!')}</div>
         </div>
         ${
           f
@@ -354,7 +523,7 @@ export class VillaNewYearUi {
       this.openFortuneTube();
       window.setTimeout(() => {
         this.shaking = false;
-        this.currentFortune = drawRandomFortune(this.currentFortune?.id);
+        this.currentFortune = drawRandomFortune(this.currentFortune?.id, this.cb.getActiveFestival());
         if (this.activeModal === 'fortune_tube') {
           this.openFortuneTube();
         }

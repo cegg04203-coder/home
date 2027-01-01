@@ -55,14 +55,18 @@ import { getSystemTimeOfDay, getTimeOfDayMeta } from './systems/timeOfDay';
 import { getChristmasFestivalPhase, isChristmasActive, sealWishText } from './systems/calendar';
 import {
   getBeijingCountdown,
-  isNewYearActive,
+  isLunarFestival,
   loadNewYearMode,
   loadNewYearWishes,
   mergeNewYearWishes,
+  pickRandomAngpaoReward,
+  resolveActiveFestival,
   saveNewYearMode,
   saveNewYearWishes,
-  type NewYearMode,
+  type ActiveFestival,
+  type FestivalMode,
   type NewYearWish,
+  type PendingAngpao,
 } from './systems/newYear';
 import { NewYearFireworkOverlay } from './engine/newYearRenderer';
 import { VillaNewYearUi } from './ui/newYearUi';
@@ -151,11 +155,13 @@ class VillaApp {
   private dreamWorld!: DreamWorldController;
   private nyFireworkOverlay!: NewYearFireworkOverlay;
   private nyUi!: VillaNewYearUi;
-  private newYearMode: NewYearMode = loadNewYearMode();
+  private newYearMode: FestivalMode = loadNewYearMode();
   private newYearWishes: NewYearWish[] = loadNewYearWishes();
   private nySimTargetMs: number | null = null;
+  private nySimKind: 'new_year' | 'spring_festival' = 'new_year';
   private nyLastTickSec: number | null = null;
   private nyMidnightCelebratedKey: string | null = null;
+  private nyFeastCycleIdx = 0;
   private was3DBeforeDream = false;
   private hsSavedFollowPartner = false;
   private hsSavedPigFollow = false;
@@ -1037,17 +1043,26 @@ class VillaApp {
         break;
       }
       case 'FIREWORK_BURST': {
-        if (packet.style === 'new_year') {
+        if (packet.style === 'new_year' || packet.style === 'spring_festival') {
           this.audio.playNewYearFirework();
           if (this.localPlayer.floor === packet.floor) {
             this.renderer.spawnFireworkShow(packet.tx, packet.ty);
           }
-          this.nyFireworkOverlay?.launchSingle(0.32 + Math.random() * 0.36, 0.24 + Math.random() * 0.14);
+          this.nyFireworkOverlay?.launchSingle(
+            0.32 + Math.random() * 0.36,
+            0.24 + Math.random() * 0.14,
+            packet.style === 'spring_festival' ? 'spring_festival' : 'new_year'
+          );
           this.toast(
-            tx(
-              `🎆 ${packet.byName} 在${formatFloorCode(packet.floor)}燃放了一发跨年像素烟花！`,
-              `🎆 ${packet.byName} menyalakan kembang api Tahun Baru di ${formatFloorCode(packet.floor)}!`
-            )
+            packet.style === 'spring_festival'
+              ? tx(
+                  `🏮 ${packet.byName} 在${formatFloorCode(packet.floor)}燃放了红金新春像素烟花！`,
+                  `🏮 ${packet.byName} menyalakan kembang api Imlek di ${formatFloorCode(packet.floor)}!`
+                )
+              : tx(
+                  `🎆 ${packet.byName} 在${formatFloorCode(packet.floor)}燃放了一发跨年像素烟花！`,
+                  `🎆 ${packet.byName} menyalakan kembang api Tahun Baru di ${formatFloorCode(packet.floor)}!`
+                )
           );
         } else {
           this.audio.playFireworkBurst();
@@ -1077,8 +1092,11 @@ class VillaApp {
       }
       case 'NY_CHEERS': {
         this.audio.playToastClink();
+        const lunar = isLunarFestival(this.getActiveFestival());
         if (this.remotePlayer) {
-          this.remotePlayer.bubbleText = tx('🥂 2027 干杯！', '🥂 Bersulang 2027!', ' / ');
+          this.remotePlayer.bubbleText = lunar
+            ? tx('🥂 2027 新春干杯！', '🥂 Bersulang Imlek 2027!', ' / ')
+            : tx('🥂 2027 干杯！', '🥂 Bersulang 2027!', ' / ');
           this.remotePlayer.bubbleUntil = Date.now() + 4500;
           this.remotePlayer.emote = 'happy';
           this.remotePlayer.emoteUntil = Date.now() + 3000;
@@ -1087,9 +1105,59 @@ class VillaApp {
           }
         }
         this.toast(
+          lunar
+            ? tx(
+                `🥂 ${packet.byName} 举杯向你干杯！祝 2027 新春快乐！`,
+                `🥂 ${packet.byName} mengajakmu bersulang! Selamat Tahun Baru Imlek!`
+              )
+            : tx(
+                `🥂 ${packet.byName} 举杯向你干杯！祝 2027 元旦快乐！`,
+                `🥂 ${packet.byName} mengajakmu bersulang! Selamat Tahun Baru 2027!`
+              )
+        );
+        break;
+      }
+      case 'NY_ANGPAO': {
+        this.audio.playPop(780);
+        this.toast(
           tx(
-            `🥂 ${packet.byName} 举杯向你干杯！祝 2027 元旦快乐！`,
-            `🥂 ${packet.byName} mengajakmu bersulang! Selamat Tahun Baru 2027!`
+            `🧧 ${packet.byName} 给你发了一个新春像素红包！快拆开看看吧～`,
+            `🧧 ${packet.byName} mengirim Angpao piksel untukmu! Ayo buka!`
+          )
+        );
+        this.nyUi?.showIncomingAngpao({
+          id: packet.id,
+          fromName: packet.byName,
+          sentAt: Date.now(),
+          reward: packet.reward,
+        });
+        break;
+      }
+      case 'NY_ANGPAO_OPENED': {
+        this.audio.playPop(840);
+        this.toast(
+          tx(
+            `🧧 ${packet.byName} 拆开了你的红包，获得了「${packet.rewardTitle}」！`,
+            `🧧 ${packet.byName} membuka Angpaomu dan mendapat "${packet.rewardTitle}"!`
+          )
+        );
+        break;
+      }
+      case 'NY_FEAST_TASTE': {
+        this.audio.playFestiveCrunch();
+        if (this.remotePlayer) {
+          this.remotePlayer.bubbleText = packet.bubble;
+          this.remotePlayer.bubbleUntil = Date.now() + 4800;
+          this.remotePlayer.emote = 'happy';
+          this.remotePlayer.emoteUntil = Date.now() + 2800;
+        }
+        if (this.localPlayer.floor === packet.floor) {
+          this.renderer.spawnBurst(packet.tx, packet.ty, packet.steam ? 'star' : 'heart', 6);
+        }
+        this.toast(
+          tx(
+            `🍽️ ${packet.byName} 品尝了「${packet.dishName}」！`,
+            `🍽️ ${packet.byName} mencicipi "${packet.dishName}"!`
           )
         );
         break;
@@ -2251,10 +2319,12 @@ class VillaApp {
         this.toast(`🌤️ ${modeText}：「${todMeta.label} · ${wLabel}」`);
       },
       getNewYearMode: () => this.newYearMode,
+      getActiveFestival: () => this.getActiveFestival(),
       isNewYearActive: () => this.isNewYearThemeActive(),
       onSetNewYearMode: (mode) => this.setNewYearMode(mode),
       onStartNewYearSim10s: () => this.startNewYearSim10s(),
       onNewYearCheers: () => this.triggerNewYearCheers(),
+      onNewYearAngpao: () => this.sendNewYearAngpao(),
       onPageTurnSfx: () => this.audio.triggerPageRustle(0.32),
       onToast: (msg) => this.toast(msg),
     });
@@ -2481,6 +2551,7 @@ class VillaApp {
           if (f.spriteKey === 'invisible_hotspot') continue;
           if (f.christmasOnly && !xmasOn) continue;
           if (f.newYearOnly && !this.isNewYearThemeActive()) continue;
+          if (f.lunarFestivalOnly && !isLunarFestival(this.getActiveFestival())) continue;
           const d = Math.hypot(x - f.x, y - f.y);
           if (d <= bestD) {
             bestD = d;
@@ -2649,17 +2720,21 @@ class VillaApp {
     const hudRootEl = document.getElementById('hud-root')!;
     this.nyUi = new VillaNewYearUi(hudRootEl, {
       getMode: () => this.newYearMode,
+      getActiveFestival: () => this.getActiveFestival(),
       isActive: () => this.isNewYearThemeActive(),
       getPlayerName: () => this.localPlayer.name,
       getWishes: () => this.newYearWishes,
       onSetMode: (mode) => this.setNewYearMode(mode),
       onStartSim10s: () => this.startNewYearSim10s(),
       onLaunchFirework: () => this.launchNewYearFirework(),
-      onReplayMidnightShow: () => {
-        this.nyFireworkOverlay.launchMidnightShow(() => this.audio.playNewYearFirework());
+      onReplayMidnightShow: (kind) => {
+        this.nyFireworkOverlay.launchMidnightShow(() => this.audio.playNewYearFirework(), kind);
         this.renderer.spawnFireworkShow(this.localPlayer.x, this.localPlayer.y);
       },
       onCheers: () => this.triggerNewYearCheers(),
+      onSendAngpao: () => this.sendNewYearAngpao(),
+      onOpenAngpao: (angpao) => this.handleOpenAngpao(angpao),
+      onQuickServeFeast: () => this.quickServeFestivalFeast(),
       onAddWish: (text) => this.addNewYearWish(text),
       onToggleLikeWish: (wishId) => this.toggleLikeNewYearWish(wishId),
       onFortuneShakeSfx: () => this.audio.playFortuneShake(),
@@ -2676,51 +2751,86 @@ class VillaApp {
     window.setInterval(() => this.tickNewYearClock(), 250);
   }
 
-  private isNewYearThemeActive(): boolean {
-    return this.nySimTargetMs !== null || isNewYearActive(this.newYearMode);
+  private getActiveFestival(): ActiveFestival {
+    const resolved = resolveActiveFestival(this.newYearMode);
+    if (this.nySimTargetMs !== null && resolved === 'normal') {
+      return this.nySimKind === 'spring_festival' ? 'lunar_eve' : 'new_year';
+    }
+    return resolved;
   }
 
-  private setNewYearMode(mode: NewYearMode): void {
+  private isNewYearThemeActive(): boolean {
+    return this.getActiveFestival() !== 'normal';
+  }
+
+  private setNewYearMode(mode: FestivalMode): void {
     this.newYearMode = mode;
-    if (mode === 'off') {
+    if (mode === 'normal') {
       this.nySimTargetMs = null;
       this.nyUi?.hideCelebrationCard();
     }
     saveNewYearMode(mode);
     this.tickNewYearClock();
+    const active = this.getActiveFestival();
     const msg =
-      mode === 'on'
-        ? tx('🎆 已开启 2027 元旦跨年主题预览！', '🎆 Preview tema Tahun Baru 2027 aktif!')
-        : mode === 'off'
-          ? tx('🌙 已关闭元旦主题装扮', '🌙 Tema Tahun Baru dinonaktifkan')
-          : tx('🗓️ 已切换为自动元旦主题（12/31 ~ 1/3 自动开启）', '🗓️ Mode otomatis aktif (31 Des – 3 Jan)');
+      mode === 'auto'
+        ? tx(
+            '🗓️ 已切换为自动节日模式（UTC+8：元旦 12/31~1/3 · 除夕 2/5 · 春节 2/6~2/20）',
+            '🗓️ Mode Festival Otomatis aktif (UTC+8)'
+          )
+        : active === 'lunar_eve'
+          ? tx('🏮 已切换为除夕模式（开启距春节倒计时、年夜饭桌与小猪新春装扮）！', '🏮 Mode Malam Imlek aktif!')
+          : active === 'spring_festival'
+            ? tx('🧧 已切换为春节模式（红灯笼春联、年夜饭桌与小猪新春装扮）！', '🧧 Mode Imlek aktif!')
+            : active === 'new_year'
+              ? tx('🎆 已切换为元旦模式（跨年倒计时、元旦餐桌与小猪礼帽围巾）！', '🎆 Mode Tahun Baru aktif!')
+              : tx('🏡 已恢复日常模式（保留原有家具、食物与小猪装扮）', '🏡 Kembali ke Mode Harian');
     this.toast(msg);
   }
 
   private startNewYearSim10s(): void {
-    if (this.newYearMode === 'off') {
-      this.newYearMode = 'on';
-      saveNewYearMode('on');
+    const cur = this.getActiveFestival();
+    if (cur === 'lunar_eve' || cur === 'spring_festival') {
+      this.nySimKind = 'spring_festival';
+      if (this.newYearMode === 'normal') {
+        this.newYearMode = 'lunar_eve';
+        saveNewYearMode('lunar_eve');
+      }
+    } else if (cur === 'new_year') {
+      this.nySimKind = 'new_year';
+    } else {
+      this.nySimKind = 'spring_festival';
+      this.newYearMode = 'lunar_eve';
+      saveNewYearMode('lunar_eve');
     }
     this.nySimTargetMs = Date.now() + 10_000;
     this.nyLastTickSec = null;
     this.nyUi?.hideCelebrationCard();
     this.tickNewYearClock();
     this.toast(
-      tx(
-        '⏱️ 已开启 10 秒跨年倒计时预览（不影响真实系统时间）！',
-        '⏱️ Simulasi hitung mundur 10 detik dimulai!'
-      )
+      this.nySimKind === 'spring_festival'
+        ? tx(
+            '⏱️ 已开启 10 秒除夕跨年倒计时预览（不影响真实系统时间）！',
+            '⏱️ Simulasi 10 detik menuju Tahun Baru Imlek dimulai!'
+          )
+        : tx(
+            '⏱️ 已开启 10 秒元旦跨年倒计时预览（不影响真实系统时间）！',
+            '⏱️ Simulasi 10 detik menuju Tahun Baru dimulai!'
+          )
     );
   }
 
   private launchNewYearFirework(txPos?: number, tyPos?: number): void {
     const fx = txPos ?? this.localPlayer.x;
     const fy = tyPos ?? this.localPlayer.y;
+    const lunar = isLunarFestival(this.getActiveFestival());
+    const fwStyle = lunar ? 'spring_festival' : 'new_year';
     this.audio.playNewYearFirework();
     this.renderer.spawnFireworkShow(fx, fy);
-    this.nyFireworkOverlay.launchSingle(0.35 + Math.random() * 0.3, 0.24 + Math.random() * 0.14);
-    this.localPlayer.bubbleText = tx('🎆 新年快乐！跨年烟花绽放啦！', '🎆 Selamat Tahun Baru! Kembang api!');
+    this.nyFireworkOverlay.launchSingle(0.35 + Math.random() * 0.3, 0.24 + Math.random() * 0.14, fwStyle);
+    this.localPlayer.bubbleText = lunar
+      ? tx('🏮 新春快乐！红金烟花绽放啦！', '🏮 Selamat Imlek! Kembang api!')
+      : tx('🎆 新年快乐！跨年烟花绽放啦！', '🎆 Selamat Tahun Baru! Kembang api!');
     this.localPlayer.bubbleUntil = Date.now() + 4200;
     this.localPlayer.emote = 'happy';
     this.localPlayer.emoteUntil = Date.now() + 2800;
@@ -2730,20 +2840,22 @@ class VillaApp {
       floor: this.localPlayer.floor,
       tx: fx,
       ty: fy,
-      style: 'new_year',
+      style: fwStyle,
     });
     this.syncPlayerNow(true);
     this.toast(
-      tx(
-        '🎆 像素跨年烟花绽放啦（已同步给联机伙伴）！',
-        '🎆 Kembang api Tahun Baru menyala (tersinkron ke partner)!'
-      )
+      lunar
+        ? tx('🏮 红金新春像素烟花绽放啦（已同步给联机伙伴）！', '🏮 Kembang api Imlek menyala (tersinkron)!')
+        : tx('🎆 像素跨年烟花绽放啦（已同步给联机伙伴）！', '🎆 Kembang api Tahun Baru menyala (tersinkron)!')
     );
   }
 
   private triggerNewYearCheers(): void {
+    const lunar = isLunarFestival(this.getActiveFestival());
     this.audio.playToastClink();
-    this.localPlayer.bubbleText = tx('🥂 2027 干杯！', '🥂 Bersulang 2027!', ' / ');
+    this.localPlayer.bubbleText = lunar
+      ? tx('🥂 2027 新春干杯！', '🥂 Bersulang Imlek 2027!', ' / ')
+      : tx('🥂 2027 干杯！', '🥂 Bersulang 2027!', ' / ');
     this.localPlayer.bubbleUntil = Date.now() + 4500;
     this.localPlayer.emote = 'happy';
     this.localPlayer.emoteUntil = Date.now() + 3200;
@@ -2754,7 +2866,133 @@ class VillaApp {
       floor: this.localPlayer.floor,
     });
     this.syncPlayerNow(true);
-    this.toast(tx('🥂 干杯！祝 2027 元旦快乐！(已同步给队友)', '🥂 Bersulang! Selamat Tahun Baru 2027!'));
+    this.toast(
+      lunar
+        ? tx('🥂 干杯！祝 2027 新春快乐！(已同步给队友)', '🥂 Bersulang! Selamat Tahun Baru Imlek!')
+        : tx('🥂 干杯！祝 2027 元旦快乐！(已同步给队友)', '🥂 Bersulang! Selamat Tahun Baru 2027!')
+    );
+  }
+
+  private sendNewYearAngpao(): void {
+    const reward = pickRandomAngpaoReward();
+    const id = `angpao-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    this.audio.playPop(760);
+    this.localPlayer.bubbleText = tx('🧧 发红包啦！恭喜发财！', '🧧 Kirim Angpao! Gong Xi Fa Cai!', ' / ');
+    this.localPlayer.bubbleUntil = Date.now() + 4200;
+    this.localPlayer.emote = 'happy';
+    this.localPlayer.emoteUntil = Date.now() + 2600;
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'star', 8);
+    this.syncPlayerNow(true);
+
+    if (this.network.status.phase === 'connected' && this.remotePlayer) {
+      this.network.send({
+        type: 'NY_ANGPAO',
+        id,
+        byName: this.localPlayer.name,
+        reward,
+      });
+      this.toast(
+        tx(
+          `🧧 已向「${this.remotePlayer.name}」发送一个趣味新春红包（Angpao）！`,
+          `🧧 Angpao piksel terkirim ke ${this.remotePlayer.name}!`
+        )
+      );
+    } else {
+      this.toast(
+        tx(
+          '🧧 当前为单人模式，暖木小屋管家回赠了你一个新春幸运红包！',
+          '🧧 Mode solo: Pengurus Vila membalasmu dengan Angpao Hoki!'
+        )
+      );
+      this.nyUi?.showIncomingAngpao({
+        id,
+        fromName: tx('暖木小屋管家', 'Pengurus Vila'),
+        sentAt: Date.now(),
+        reward,
+      });
+    }
+  }
+
+  private handleOpenAngpao(angpao: PendingAngpao): void {
+    this.audio.playAngpaoOpen();
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'confetti', 16);
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'star', 8);
+    if (angpao.reward.buffKind === 'fishing_luck') {
+      this.lakeLuckBoost = Math.min(3, this.lakeLuckBoost + 1);
+    }
+    this.localPlayer.bubbleText = `${angpao.reward.icon} ${tx(angpao.reward.titleZh, angpao.reward.titleId)}`;
+    this.localPlayer.bubbleUntil = Date.now() + 5200;
+    this.localPlayer.emote = 'heart';
+    this.localPlayer.emoteUntil = Date.now() + 3000;
+    this.syncPlayerNow(true);
+
+    if (this.network.status.phase === 'connected' && this.remotePlayer) {
+      this.network.send({
+        type: 'NY_ANGPAO_OPENED',
+        byName: this.localPlayer.name,
+        fromName: angpao.fromName,
+        rewardTitle: tx(angpao.reward.titleZh, angpao.reward.titleId),
+      });
+    }
+  }
+
+  private quickServeFestivalFeast(): void {
+    const active = this.getActiveFestival();
+    const lunar = isLunarFestival(active);
+    const now = Date.now();
+    const nextItems = lunar
+      ? [
+          { slotIndex: 0, item: 'cny_dumplings' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+          { slotIndex: 1, item: 'cny_steamed_fish' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+          { slotIndex: 2, item: 'cny_tangyuan' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+        ]
+      : [
+          { slotIndex: 0, item: 'ny_hot_noodles' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+          { slotIndex: 1, item: 'ny_rice_cake' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+          { slotIndex: 2, item: 'cake' as const, bitesLeft: 3, placedBy: this.localPlayer.name, placedAt: now },
+        ];
+    this.world.tableItems = nextItems;
+    this.audio.playCelebration();
+    if (this.localPlayer.floor === 1) {
+      this.renderer.spawnBurst(8.8, 18.8, 'star', 8);
+      this.renderer.spawnBurst(8.8, 18.8, 'heart', 6);
+    }
+    this.network.send({ type: 'TABLE_ITEMS', tableItems: nextItems }, { reliable: true });
+    this.diningView?.syncTopControls();
+    this.toast(
+      lunar
+        ? tx('🥟 已在 1F 餐桌摆好热腾腾的年夜饭菜品，快坐下一起品尝吧！', '🥟 Hidangan makan malam Imlek sudah siap di meja 1F!')
+        : tx('🍜 已在 1F 餐桌摆好跨年热汤面、小年糕与草莓蛋糕！', '🍜 Menu Tahun Baru sudah siap di meja makan 1F!')
+    );
+  }
+
+  private tasteFestivalFeastDish(
+    dishId: 'ny_hot_noodles' | 'ny_rice_cake' | 'cake' | 'cny_dumplings' | 'cny_steamed_fish' | 'cny_braised_meatballs' | 'cny_tangyuan' | 'cny_tangerines',
+    fxX: number,
+    fxY: number
+  ): void {
+    const def = getFoodDef(dishId);
+    const bubble = def.eatReactions[0] ?? `${def.icon} ${def.name}`;
+    const isSteamy = def.isHot || dishId === 'cny_steamed_fish';
+    this.audio.playFestiveCrunch();
+    this.localPlayer.bubbleText = bubble;
+    this.localPlayer.bubbleUntil = Date.now() + 5000;
+    this.localPlayer.emote = 'happy';
+    this.localPlayer.emoteUntil = Date.now() + 2800;
+    this.renderer.spawnBurst(fxX, fxY, isSteamy ? 'star' : 'heart', 7);
+    this.renderer.spawnBurst(this.localPlayer.x, this.localPlayer.y, 'heart', 4);
+    this.syncPlayerNow(true);
+    this.network.send({
+      type: 'NY_FEAST_TASTE',
+      byName: this.localPlayer.name,
+      floor: this.localPlayer.floor,
+      dishName: def.name,
+      bubble,
+      tx: fxX,
+      ty: fxY,
+      steam: isSteamy,
+    });
+    this.toast(`${def.icon} ${bubble}`);
   }
 
   private addNewYearWish(text: string): void {
@@ -2802,10 +3040,11 @@ class VillaApp {
   }
 
   private tickNewYearClock(): void {
-    const active = this.isNewYearThemeActive();
+    const activeFestival = this.getActiveFestival();
+    const active = activeFestival !== 'normal';
     const nowMs = Date.now();
-    const cd = getBeijingCountdown(nowMs, this.nySimTargetMs);
-    this.nyUi?.updateCountdown(cd, active);
+    const cd = getBeijingCountdown(nowMs, this.nySimTargetMs, activeFestival);
+    this.nyUi?.updateCountdown(cd, activeFestival);
     if (!active) {
       this.nyLastTickSec = null;
       return;
@@ -2818,21 +3057,31 @@ class VillaApp {
       }
     }
 
-    if (cd.isZero) {
-      const celKey = cd.isSimulating ? `sim-${this.nySimTargetMs}` : `real-${cd.targetYear}`;
+    if (cd.isZero && (cd.isSimulating || activeFestival === 'new_year' || activeFestival === 'lunar_eve')) {
+      const celKind: 'new_year' | 'spring_festival' = cd.isSimulating
+        ? this.nySimKind
+        : activeFestival === 'lunar_eve'
+          ? 'spring_festival'
+          : 'new_year';
+      const celKey = cd.isSimulating ? `sim-${this.nySimTargetMs}` : `real-${celKind}-${cd.targetYear}`;
       if (this.nyMidnightCelebratedKey !== celKey) {
         this.nyMidnightCelebratedKey = celKey;
         this.nySimTargetMs = null;
         this.nyLastTickSec = null;
         this.audio.playCountdownTick(true);
-        this.nyFireworkOverlay?.launchMidnightShow(() => this.audio.playNewYearFirework());
+        this.nyFireworkOverlay?.launchMidnightShow(() => this.audio.playNewYearFirework(), celKind);
         this.renderer.spawnFireworkShow(this.localPlayer.x, this.localPlayer.y);
-        this.nyUi?.showCelebrationCard(cd.targetYear);
+        this.nyUi?.showCelebrationCard(cd.targetYear, celKind);
         this.pushSystemChat(
-          tx(
-            `🎆 ${cd.targetYear} 元旦快乐！Selamat Tahun Baru ${cd.targetYear}!`,
-            `🎆 Selamat Tahun Baru ${cd.targetYear}! ${cd.targetYear} 元旦快乐！`
-          ),
+          celKind === 'spring_festival'
+            ? tx(
+                `🏮 ${cd.targetYear} 新春快乐！Selamat Tahun Baru Imlek!`,
+                `🏮 Selamat Tahun Baru Imlek! ${cd.targetYear} 新春快乐！`
+              )
+            : tx(
+                `🎆 ${cd.targetYear} 元旦快乐！Selamat Tahun Baru ${cd.targetYear}!`,
+                `🎆 Selamat Tahun Baru ${cd.targetYear}! ${cd.targetYear} 元旦快乐！`
+              ),
           true
         );
       }
@@ -3022,6 +3271,7 @@ class VillaApp {
         if (!f.interaction) continue;
         if (f.christmasOnly && !xmasOn) continue;
         if (f.newYearOnly && !this.isNewYearThemeActive()) continue;
+        if (f.lunarFestivalOnly && !isLunarFestival(this.getActiveFestival())) continue;
         const d = Math.hypot(tile.x - f.x, tile.y - f.y);
         if (d < bestDist) {
           bestDist = d;
@@ -3166,6 +3416,7 @@ class VillaApp {
       remotePropFlip: Boolean(remoteProp?.propFlip),
       remoteHideLabel: Boolean(remoteProp?.propType),
       newYearActive: this.isNewYearThemeActive(),
+      activeFestival: this.getActiveFestival(),
     };
   }
 
@@ -3817,6 +4068,14 @@ class VillaApp {
         this.nyUi?.openFortuneTube();
         break;
       }
+      case 'ny_angpao_pouch': {
+        this.sendNewYearAngpao();
+        break;
+      }
+      case 'cny_tangerine_plate': {
+        this.tasteFestivalFeastDish('cny_tangerines', furn.x, furn.y);
+        break;
+      }
       case 'coffee_maker':
         this.featureModals.openCraft('coffee');
         break;
@@ -3862,6 +4121,25 @@ class VillaApp {
           this.takeBiteAtTable();
         } else if (this.world.tableItems.length > 0) {
           this.clearEmptyPlates();
+        } else if (isLunarFestival(this.getActiveFestival())) {
+          const feastDishes: Array<'cny_dumplings' | 'cny_steamed_fish' | 'cny_braised_meatballs' | 'cny_tangyuan'> = [
+            'cny_dumplings',
+            'cny_steamed_fish',
+            'cny_braised_meatballs',
+            'cny_tangyuan',
+          ];
+          const dish = feastDishes[this.nyFeastCycleIdx % feastDishes.length];
+          this.nyFeastCycleIdx += 1;
+          this.tasteFestivalFeastDish(dish, furn.x, furn.y);
+        } else if (this.getActiveFestival() === 'new_year') {
+          const nyDishes: Array<'ny_hot_noodles' | 'ny_rice_cake' | 'cake'> = [
+            'ny_hot_noodles',
+            'ny_rice_cake',
+            'cake',
+          ];
+          const dish = nyDishes[this.nyFeastCycleIdx % nyDishes.length];
+          this.nyFeastCycleIdx += 1;
+          this.tasteFestivalFeastDish(dish, furn.x, furn.y);
         } else {
           this.toast('餐桌空空的，去旁边咖啡岛台或烘焙台挑选 16 款美食与特调端上来吧 ☕🍰');
         }
@@ -4931,6 +5209,7 @@ class VillaApp {
       if (!f.interaction) continue;
       if (f.christmasOnly && !xmasActive) continue;
       if (f.newYearOnly && !this.isNewYearThemeActive()) continue;
+      if (f.lunarFestivalOnly && !isLunarFestival(this.getActiveFestival())) continue;
       const d = Math.hypot(this.localPlayer.x - f.x, this.localPlayer.y - f.y);
       const maxR = f.interactionRadius ?? 2.6;
       if (d <= maxR) {
@@ -5132,6 +5411,7 @@ class VillaApp {
         hoveredFurnitureId: this.hoveredGameNpcId,
         isMobileUi: document.body.classList.contains('mobile-mode') || window.innerWidth < 768,
         newYearActive: this.isNewYearThemeActive(),
+        activeFestival: this.getActiveFestival(),
         newYearWishCount: this.newYearWishes.length,
       }
     );

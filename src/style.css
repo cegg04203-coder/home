@@ -18843,6 +18843,133 @@ body.dream-villa-waking #villa-3d-container {
   border-color: rgba(242, 193, 85, 0.85) !important;
   background: linear-gradient(180deg, #fff5dc, #f6d9a6) !important;
 }
+.ny-angpao-emote-btn {
+  border-color: rgba(214, 65, 58, 0.85) !important;
+  background: linear-gradient(180deg, #ffe7de, #f7bdb4) !important;
+}
+.ny-mode-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ny-mode-grid .env-choice {
+  flex: 1 1 auto;
+  min-width: 72px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.ny-angpao-card {
+  border-color: #d6453b !important;
+  background: linear-gradient(180deg, #fff5e6 0%, #fde3ca 100%) !important;
+}
+.ny-angpao-body {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+}
+.ny-angpao-envelope {
+  width: min(100%, 300px);
+  padding: 24px 18px 20px;
+  border-radius: 18px;
+  border: 2.5px solid #f5cb5c;
+  background: linear-gradient(180deg, #d6352e 0%, #a8201b 100%);
+  box-shadow: 0 12px 28px rgba(128, 22, 18, 0.32);
+  text-align: center;
+  color: #fff6dc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.ny-angpao-from {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffe8a3;
+}
+.ny-angpao-seal {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 3px solid #fff0b3;
+  background: radial-gradient(circle at 35% 30%, #ffe685, #e5a934);
+  color: #7d1b16;
+  font-weight: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(72, 16, 12, 0.35);
+  transition: transform 0.16s ease;
+}
+.ny-angpao-seal:hover {
+  transform: scale(1.07);
+}
+.ny-angpao-seal span {
+  font-size: 28px;
+  line-height: 1;
+}
+.ny-angpao-seal small {
+  font-size: 10px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+.ny-angpao-sub {
+  font-size: 12px;
+  color: #ffd89b;
+  letter-spacing: 0.05em;
+}
+.ny-angpao-reward {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+}
+.ny-angpao-reward-icon {
+  font-size: 40px;
+  line-height: 1.1;
+}
+.ny-angpao-reward-title {
+  font-size: 18px;
+  font-weight: 900;
+  color: #b82923;
+}
+.ny-angpao-reward-title-id {
+  font-size: 13px;
+  font-weight: 700;
+  color: #8f4d20;
+}
+.ny-angpao-reward-blessing {
+  background: rgba(255, 252, 244, 0.88);
+  border: 1.5px solid #e6c086;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #4a2818;
+  line-height: 1.5;
+  width: 100%;
+}
+.ny-angpao-reward-blessing-id {
+  font-size: 12px;
+  color: #7c5234;
+  margin-top: 4px;
+}
+.ny-angpao-bonus-pill {
+  font-size: 12px;
+  font-weight: 800;
+  color: #8f3b16;
+  background: #ffe9ad;
+  border: 1px solid #e5b853;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+.ny-angpao-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
 
 .ny-celebration-card {
   position: fixed;

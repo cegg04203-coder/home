@@ -99,12 +99,15 @@ import {
 import type { GameHallLaunchId } from '../data/gameHallCatalog';
 import { getFloorMap, isPointInPool, type FloorMapConfig, type FloorZoneRect } from '../data/villaMaps';
 import { getChristmasFestivalPhase, isChristmasActive, type FestivalPhase } from '../systems/calendar';
+import { isLunarFestival, type ActiveFestival } from '../systems/newYear';
 import {
+  drawNewYearAngpaoPouch,
   drawNewYearFireworkTube,
   drawNewYearFortuneTube,
   drawNewYearLivingRoomDecor,
   drawNewYearWishJar,
   drawNewYearYardDecor,
+  drawTangerineFruitPlate,
 } from './newYearRenderer';
 import { MAP_COLS, MAP_ROWS, TILE_H, TILE_W, WALL_HEIGHT, tileToIso } from './iso';
 
@@ -671,12 +674,16 @@ export class VillaRenderer {
       hoveredFurnitureId?: string | null;
       isMobileUi?: boolean;
       newYearActive?: boolean;
+      activeFestival?: ActiveFestival;
       newYearWishCount?: number;
     }
   ): void {
     const map = getFloorMap(floor);
     const xmasOn = isChristmasActive(world.christmasMode);
-    const newYearOn = Boolean(hsOverlay?.newYearActive);
+    const activeFestival: ActiveFestival =
+      hsOverlay?.activeFestival ?? (hsOverlay?.newYearActive ? 'new_year' : 'normal');
+    const newYearOn = activeFestival !== 'normal';
+    const lunarOn = isLunarFestival(activeFestival);
     const newYearWishCount = hsOverlay?.newYearWishCount ?? 0;
     const festPhase = getChristmasFestivalPhase(world.christmasMode);
     const effectiveWeather: WeatherType =
@@ -731,7 +738,7 @@ export class VillaRenderer {
         drawPoolDynamic(ctx, world.timeOfDay, effectiveWeather, timeSec);
       }
       if (floor === 1 && newYearOn) {
-        drawNewYearLivingRoomDecor(ctx, timeSec, world.timeOfDay);
+        drawNewYearLivingRoomDecor(ctx, timeSec, world.timeOfDay, activeFestival);
       }
     }
 
@@ -751,6 +758,7 @@ export class VillaRenderer {
       if (furn.spriteKey === 'invisible_hotspot') continue;
       if (furn.christmasOnly && !xmasOn) continue;
       if (furn.newYearOnly && !newYearOn) continue;
+      if (furn.lunarFestivalOnly && !lunarOn) continue;
       const iso = tileToIso(furn.x, furn.y);
       const isHighlighted = highlightedFurniture?.id === furn.id;
       const baseFootY =
@@ -794,6 +802,10 @@ export class VillaRenderer {
             box = drawNewYearFortuneTube(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'ny_firework_tube') {
             box = drawNewYearFireworkTube(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'ny_angpao_pouch') {
+            box = drawNewYearAngpaoPouch(ctx, iso, isHighlighted, timeSec);
+          } else if (furn.spriteKey === 'cny_tangerine_plate') {
+            box = drawTangerineFruitPlate(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'study_cipher_desk') {
             box = this.drawStudyCipherDesk(ctx, iso, isHighlighted, timeSec);
           } else if (furn.spriteKey === 'bilingual_bookshelf') {
@@ -1031,19 +1043,81 @@ export class VillaRenderer {
     // Food items placed on 1F dining table (3 zones: NW seat, Center shared, SE seat) with place settings & portions!
     if (floor === 1 && map.diningTableSlots) {
       const tableIsoY = tileToIso(8.8, 18.8).y;
-      for (const ti of world.tableItems) {
-        const slot = map.diningTableSlots[ti.slotIndex % map.diningTableSlots.length];
-        if (!slot) continue;
-        const iso = tileToIso(slot.x, slot.y);
+      if (world.tableItems.length > 0) {
+        for (const ti of world.tableItems) {
+          const slot = map.diningTableSlots[ti.slotIndex % map.diningTableSlots.length];
+          if (!slot) continue;
+          const iso = tileToIso(slot.x, slot.y);
+          drawQueue.push({
+            footY: tableIsoY + 14,
+            draw: () =>
+              drawPixelFood(ctx, ti.item, iso.x, iso.y - 36, timeSec, {
+                bitesLeft: ti.bitesLeft ?? 3,
+                scale: 1.0,
+                showPlaceSetting: true,
+              }),
+          });
+        }
+      } else if (lunarOn) {
+        // Auto Reunion Dinner Feast (年夜饭桌): Dumplings, Steamed Fish, Braised Meatballs, Sweet Tangyuan!
+        const feastSpots: Array<{ x: number; y: number; item: 'cny_dumplings' | 'cny_steamed_fish' | 'cny_braised_meatballs' | 'cny_tangyuan' }> = [
+          { x: 8.2, y: 18.5, item: 'cny_dumplings' },
+          { x: 8.85, y: 18.65, item: 'cny_steamed_fish' },
+          { x: 9.45, y: 18.85, item: 'cny_braised_meatballs' },
+          { x: 8.55, y: 19.25, item: 'cny_tangyuan' },
+        ];
+        const centerIso = tileToIso(8.8, 18.8);
         drawQueue.push({
-          footY: tableIsoY + 14,
-          draw: () =>
-            drawPixelFood(ctx, ti.item, iso.x, iso.y - 36, timeSec, {
-              bitesLeft: ti.bitesLeft ?? 3,
-              scale: 1.0,
-              showPlaceSetting: true,
-            }),
+          footY: tableIsoY + 12,
+          draw: () => {
+            ctx.save();
+            ctx.fillStyle = 'rgba(186, 44, 38, 0.72)';
+            ctx.beginPath();
+            ctx.moveTo(centerIso.x - 28, centerIso.y - 34);
+            ctx.lineTo(centerIso.x + 2, centerIso.y - 48);
+            ctx.lineTo(centerIso.x + 30, centerIso.y - 34);
+            ctx.lineTo(centerIso.x, centerIso.y - 20);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(245, 203, 92, 0.85)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.restore();
+          },
         });
+        for (const fs of feastSpots) {
+          const iso = tileToIso(fs.x, fs.y);
+          drawQueue.push({
+            footY: tableIsoY + 14,
+            draw: () =>
+              drawPixelFood(ctx, fs.item, iso.x, iso.y - 36, timeSec, {
+                bitesLeft: 3,
+                scale: 0.96,
+                showPlaceSetting: false,
+              }),
+          });
+        }
+      } else if (activeFestival === 'new_year') {
+        // Auto New Year Feast: Hot Noodles, Rice Cake (Kue Keranjang), Strawberry Cake!
+        const nySpots: Array<{ slotIdx: number; item: 'ny_hot_noodles' | 'ny_rice_cake' | 'cake' }> = [
+          { slotIdx: 0, item: 'ny_hot_noodles' },
+          { slotIdx: 1, item: 'ny_rice_cake' },
+          { slotIdx: 2, item: 'cake' },
+        ];
+        for (const ns of nySpots) {
+          const slot = map.diningTableSlots[ns.slotIdx];
+          if (!slot) continue;
+          const iso = tileToIso(slot.x, slot.y);
+          drawQueue.push({
+            footY: tableIsoY + 14,
+            draw: () =>
+              drawPixelFood(ctx, ns.item, iso.x, iso.y - 36, timeSec, {
+                bitesLeft: 3,
+                scale: 0.98,
+                showPlaceSetting: true,
+              }),
+          });
+        }
       }
     }
 
@@ -1081,7 +1155,7 @@ export class VillaRenderer {
           Math.hypot(localPlayer.x - pig.x, localPlayer.y - pig.y) <= 2.6;
         drawQueue.push({
           footY: pigIso.y,
-          draw: () => drawMiniPiglet(ctx, pig, pigIso, pigNear, timeSec),
+          draw: () => drawMiniPiglet(ctx, pig, pigIso, pigNear, timeSec, activeFestival),
         });
       }
     }
@@ -1174,7 +1248,7 @@ export class VillaRenderer {
     if (floor === 'yard') {
       drawGreenhouseGlassOverlay(ctx, world.timeOfDay, effectiveWeather, timeSec, xmasOn);
       if (newYearOn) {
-        drawNewYearYardDecor(ctx, timeSec, world.timeOfDay);
+        drawNewYearYardDecor(ctx, timeSec, world.timeOfDay, activeFestival);
       }
     } else if (floor === 'lake') {
       drawFirefliesOverlay(ctx, world.timeOfDay, timeSec);
@@ -1200,7 +1274,7 @@ export class VillaRenderer {
     this.drawParticles(ctx);
 
     // 9. Warm lamp radial glow + Day / Dusk / Night lighting atmosphere
-    this.drawLightingAtmosphere(ctx, map, world, timeSec, newYearOn);
+    this.drawLightingAtmosphere(ctx, map, world, timeSec, newYearOn, lunarOn);
 
     // 10. Crisp character nameplates, emotes & speech bubbles + Game Hall floating NPC signboards!
     if (floor === 'gameroom') {
@@ -4347,7 +4421,8 @@ export class VillaRenderer {
     map: FloorMapConfig,
     world: WorldSyncState,
     timeSec: number,
-    newYearOn = false
+    newYearOn = false,
+    lunarOn = false
   ): void {
     // 1. Smoothly interpolated global Day/Dusk/Night or B1 low-light private cellar tint
     if (this.curTint.a > 0.005) {
@@ -4384,6 +4459,7 @@ export class VillaRenderer {
       if (!furn.lightKey) continue;
       if (furn.christmasOnly && !xmasOn) continue;
       if (furn.newYearOnly && !newYearOn) continue;
+      if (furn.lunarFestivalOnly && !lunarOn) continue;
       if (furn.lightKey === 'left' && !world.bedsideLamps.left) continue;
       if (furn.lightKey === 'right' && !world.bedsideLamps.right) continue;
 

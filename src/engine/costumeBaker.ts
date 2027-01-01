@@ -24,7 +24,9 @@ export type TopPattern =
   | 'island_resort'
   | 'trench'
   | 'ny_sweater'
-  | 'ny_festive';
+  | 'ny_festive'
+  | 'cny_padded'
+  | 'cny_vest';
 
 export interface HatDef {
   id: HatId;
@@ -90,6 +92,7 @@ export const HAT_CATALOG: HatDef[] = [
   { id: 'bear_hood', name: '软萌小熊耳帽', icon: '🧸', tag: '萌趣', desc: '毛茸茸焦糖小熊圆耳帽，软萌治愈', swatch: ['#b57b4a', '#f2d3b1'] },
   { id: 'dino_hood', name: '抹茶恐龙连帽', icon: '🦖', tag: '萌趣', desc: '带小背刺的抹茶绿恐龙绒帽，俏皮可爱', swatch: ['#6da368', '#f0cf5b'] },
   { id: 'ny_gold_hairpin', name: '金色新年发夹', icon: '✨', tag: '2027 限定', desc: '暖金小星芒与朱红流苏发夹，元旦免费限定头饰', swatch: ['#f5cb5c', '#d64545'] },
+  { id: 'cny_lion_hairclip', name: '新春福运金发饰', icon: '🏮', tag: '春节免费', desc: '朱红绒球配暖金小元宝发饰，除夕春节免费限定', swatch: ['#d63834', '#ffd366'] },
 ];
 
 export const TOP_CATALOG: TopDef[] = [
@@ -268,6 +271,28 @@ export const TOP_CATALOG: TopDef[] = [
     inner: [204, 64, 58],
     accent: [242, 194, 72],
     pattern: 'ny_festive',
+  },
+  {
+    id: 'cny_red_padded_jacket',
+    name: '喜庆红棉袄',
+    tag: '2027 春节',
+    desc: '软绵绵朱红唐装棉袄配奶油绒毛领与金色盘扣，年味满满',
+    swatch: ['#c9312e', '#f8e6c2'],
+    top: [201, 49, 46],
+    inner: [248, 232, 200],
+    accent: [245, 201, 84],
+    pattern: 'cny_padded',
+  },
+  {
+    id: 'cny_gold_vest',
+    name: '新春织金马甲',
+    tag: '2027 春节',
+    desc: '暖金滚边绯红拜年马甲叠穿奶油毛衣，利落喜庆',
+    swatch: ['#d13d36', '#f2c45a'],
+    top: [209, 61, 54],
+    inner: [248, 238, 218],
+    accent: [245, 204, 90],
+    pattern: 'cny_vest',
   },
 ];
 
@@ -529,6 +554,22 @@ export const COSTUME_CATALOG: CostumeDef[] = [
     swatch: ['#f3dfb8', '#f5cb5c', '#c83e3b'],
     parts: { hat: 'ny_gold_hairpin', top: 'ny_gold_festive', bottom: 'charcoal_pants', shoes: 'nike_dunk_panda' },
   },
+  {
+    id: 'cny_red_padded_jacket',
+    name: '喜庆新春红棉袄',
+    tag: '春节限定免费',
+    desc: '喜庆红棉袄 + 新春福运金发饰 + 暖杏休闲裤 + 棕色切尔西靴',
+    swatch: ['#c9312e', '#f5c954', '#f8e6c2'],
+    parts: { hat: 'cny_lion_hairclip', top: 'cny_red_padded_jacket', bottom: 'warm_chinos', shoes: 'brown_chelsea' },
+  },
+  {
+    id: 'cny_gold_vest',
+    name: '新春织金拜年马甲',
+    tag: '春节限定免费',
+    desc: '新春织金马甲 + 金色新年发夹 + 墨青阔腿裤 + 黑白板鞋',
+    swatch: ['#d13d36', '#f2c45a', '#f8eed9'],
+    parts: { hat: 'ny_gold_hairpin', top: 'cny_gold_vest', bottom: 'ink_wide_pants', shoes: 'nike_dunk_panda' },
+  },
 ];
 
 export function getCostumeDef(id: CostumeId | string): CostumeDef {
@@ -677,6 +718,20 @@ export function drawPixelHat(
       px(7, -3, 4, 1, '#fff3b8');
       px(8, -1, 2, 2, '#d64545');
       px(11, 0, 2, 3, '#e04f48');
+      break;
+    }
+    case 'cny_lion_hairclip': {
+      // Festive Spring Festival red-gold hairclip with twin fluffy cream pom-poms & mini gold ingot
+      px(-10, -7, 6, 6, '#3a241b');
+      px(-9, -6, 4, 4, '#d63834');
+      px(-8, -7, 2, 2, '#fff2cf');
+      px(4, -7, 6, 6, '#3a241b');
+      px(5, -6, 4, 4, '#d63834');
+      px(6, -7, 2, 2, '#fff2cf');
+      // Center golden crown / ingot band
+      px(-4, -8, 8, 4, '#3a241b');
+      px(-3, -7, 6, 2, '#f5cb5c');
+      px(-1, -8, 2, 2, '#fff4b8');
       break;
     }
   }
@@ -914,6 +969,20 @@ export class CostumeSpriteBaker {
                     if (cx <= 3 && ly > neckY && ly <= neckY + 12) target = topDef.inner;
                     else if (cx === 4 && ly > neckY && ly <= neckY + 13) target = topDef.accent;
                     else if (ly === neckY + 13) target = topDef.accent;
+                    break;
+                  case 'cny_padded':
+                    // Festive crimson padded Tang jacket with cream fur collar, hem & gold frog buttons
+                    if (ly <= neckY + 2 && cx <= 8) target = topDef.inner;
+                    else if (ly >= neckY + 13) target = topDef.inner;
+                    else if (cx <= 2 && ly > neckY + 2 && (ly - neckY) % 3 === 0) target = topDef.accent;
+                    else if ((lx + ly) % 7 === 0 && cx > 3) target = topDef.accent;
+                    break;
+                  case 'cny_vest':
+                    // Crimson brocade vest with golden border over cream sweater sleeves
+                    if (cx >= 7) target = topDef.inner;
+                    else if (cx === 6 || ly === neckY + 13) target = topDef.accent;
+                    else if (ly <= neckY + 3 && cx <= 3) target = topDef.inner;
+                    else if (cx <= 1 && ly > neckY + 3 && (ly - neckY) % 3 === 0) target = topDef.accent;
                     break;
                 }
               }

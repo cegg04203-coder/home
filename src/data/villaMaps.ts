@@ -372,7 +372,7 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       id: 'f1_ny_fortune_tube',
       floor: 1,
       spriteKey: 'ny_fortune_tube',
-      label: '🎋 元旦幸运签筒（摇一摇抽 2027 趣味运势签）',
+      label: '🎋 新年幸运签筒（摇一摇抽 2027 运势与新春上上签）',
       x: 12.1,
       y: 7.4,
       scale: 1.0,
@@ -382,6 +382,34 @@ export const FLOOR_1_MAP: FloorMapConfig = {
       interactionRadius: 2.6,
       colliders: [{ x: 11.7, y: 7.0, w: 0.8, h: 0.8 }],
       newYearOnly: true,
+    },
+    {
+      id: 'f1_ny_angpao_pouch',
+      floor: 1,
+      spriteKey: 'ny_angpao_pouch',
+      label: '🧧 桌面新春红包袋（给队友发一个趣味像素红包 Angpao）',
+      x: 12.6,
+      y: 15.1,
+      scale: 1.0,
+      occluder: false,
+      interaction: 'ny_angpao_pouch',
+      interactionRadius: 2.5,
+      colliders: [],
+      newYearOnly: true,
+    },
+    {
+      id: 'f1_cny_tangerine_plate',
+      floor: 1,
+      spriteKey: 'cny_tangerine_plate',
+      label: '🍊 砂糖橘果盘 / 新春糖果盒（点一下吃个橘子讨个好彩头）',
+      x: 15.2,
+      y: 15.0,
+      scale: 1.0,
+      occluder: false,
+      interaction: 'cny_tangerine_plate',
+      interactionRadius: 2.5,
+      colliders: [],
+      lunarFestivalOnly: true,
     },
 
     // === 5. 开放式厨房与餐厅 ===
@@ -2456,13 +2484,15 @@ export function getFloorMap(floor: FloorId): FloorMapConfig {
 export function getFloorColliders(
   floor: FloorId,
   christmasActive = false,
-  newYearActive = false
+  newYearActive = false,
+  lunarFestivalActive = false
 ): FurnitureCollision[] {
   const map = getFloorMap(floor);
   const all: FurnitureCollision[] = [];
   for (const item of map.furniture) {
     if (item.christmasOnly && !christmasActive) continue;
     if (item.newYearOnly && !newYearActive) continue;
+    if (item.lunarFestivalOnly && !lunarFestivalActive) continue;
     if (item.colliders) {
       all.push(...item.colliders);
     }

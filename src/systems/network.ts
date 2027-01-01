@@ -33,7 +33,7 @@ import type {
 import type { HideSeekMsg } from './hideSeek';
 import type { WordSyncMsg } from './wordSync';
 import type { DreamEventPacket, DreamStatePacket } from './dreamTypes';
-import type { NewYearWish } from './newYear';
+import type { AngpaoReward, NewYearWish } from './newYear';
 import type {
   BadmintonStatePacket,
   LanternWalkStatePacket,
@@ -394,9 +394,12 @@ export type NetPacket =
     }
   | { type: 'CAMPFIRE_ROAST'; byName: string; item: 'sweet_potato' | 'roasted_marshmallow' | 'peace_apple' | 'mulled_cocoa' | 'warm' }
   | { type: 'WISH_CARDS_UPDATE'; wishCards: ChristmasWishCard[]; christmasGiftClaimedBy: string[] }
-  | { type: 'FIREWORK_BURST'; byName: string; floor: FloorId; tx: number; ty: number; style?: 'xmas' | 'new_year' }
+  | { type: 'FIREWORK_BURST'; byName: string; floor: FloorId; tx: number; ty: number; style?: 'xmas' | 'new_year' | 'spring_festival' }
   | { type: 'NY_WISH_UPDATE'; wishes: NewYearWish[]; likedByName?: string; likedWishText?: string }
   | { type: 'NY_CHEERS'; byName: string; floor: FloorId }
+  | { type: 'NY_ANGPAO'; id: string; byName: string; reward: AngpaoReward }
+  | { type: 'NY_ANGPAO_OPENED'; byName: string; fromName: string; rewardTitle: string }
+  | { type: 'NY_FEAST_TASTE'; byName: string; floor: FloorId; dishName: string; bubble: string; tx: number; ty: number; steam?: boolean }
   | { type: 'CAT_PET'; byName: string; at: number; catLine?: string }
   | { type: 'STAR_WISH'; byName: string; wishText: string; at: number }
   | { type: 'BILINGUAL_BOOKMARK_SHARE'; bookmarkId: string; byName: string }
